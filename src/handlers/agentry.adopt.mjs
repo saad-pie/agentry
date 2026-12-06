@@ -1241,6 +1241,7 @@ export default async function agentryAdopt(input, ctx) {
   if (!proposalId) return agentryAdoptUnlocked(input, ctx);
 
   let release;
+  let releaseTarget;
   try {
     release = acquireOperationLock({ dir: ctx?.graph?.dir, namespace: "adopt", key: proposalId });
   } catch (e) {
@@ -1258,9 +1259,40 @@ export default async function agentryAdopt(input, ctx) {
       cost: { time_ms: 0 },
     };
   }
+
+  // Also serialize proposals targeting the same capability/gap. This closes
+  // the cross-proposal race where two different proposals synthesize the
+  // same capability ID concurrently.
+  const proposal = ctx.graph.getCapability(proposalId);
+  const targetKey = input?.id_override || proposal?.gap_wanted_id || proposal?.gap_id;
+  if (targetKey) {
+    try {
+      releaseTarget = acquireOperationLock({
+        dir: ctx.graph.dir, namespace: "adopt-target", key: String(targetKey),
+      });
+    } catch (e) {
+      release();
+      ctx?.events?.emit("adoption.target_lock_failed", {
+        proposal_id: proposalId, target: String(targetKey),
+        error: String(e?.message || e).slice(0, 200),
+      });
+      return {
+        output: { adopted: [], failed: [], retired_gap: null, retired_watches: [], notified: false, reason: "target_lock_failed" },
+        cost: { time_ms: 0 },
+      };
+    }
+    if (!releaseTarget) {
+      release();
+      return {
+        output: { adopted: [], failed: [], retired_gap: null, retired_watches: [], notified: false, reason: "target_in_progress_elsewhere" },
+        cost: { time_ms: 0 },
+      };
+    }
+  }
+
   try {
     return await agentryAdoptUnlocked(input, ctx);
   } finally {
-    release();
+    try { releaseTarget?.(); } finally { release(); }
   }
 }
