@@ -202,6 +202,23 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
+  // accept() is the handler's explicit validation contract. A resolved call
+  // is not sufficient: reject false, null, or malformed results.
+  if (!acceptResult || typeof acceptResult !== "object" || acceptResult.ok !== true) {
+    const detail = acceptResult && typeof acceptResult === "object"
+      ? String(acceptResult.error || acceptResult.reason || "accept() did not return { ok: true }")
+      : "accept() did not return an object";
+    events.emit("trial.accept_contract_failed", {
+      capability_id, session: trialSession, result_type: acceptResult === null ? "null" : typeof acceptResult,
+      error: detail.slice(0, 300),
+    });
+    _retire(ctx, capability_id, "trial accept contract: " + detail.slice(0, 200));
+    return {
+      output: { ok: false, phase: "accept_contract", error: detail.slice(0, 300), session: trialSession, handler_path },
+      cost: { time_ms: Date.now() - started },
+    };
+  }
+
   // ── 4.5 v0.56.18 — magic-byte verification ──
   {
     const _MAGIC = {
@@ -260,6 +277,11 @@ export default async function agentryTrial(input, ctx) {
     });
   } catch (e) {
     events.emit("trial.marker_clear_failed", { capability_id, error: e.message });
+    _retire(ctx, capability_id, "trial marker finalization failed: " + String(e.message || e).slice(0, 200));
+    return {
+      output: { ok: false, phase: "node_finalize", error: String(e.message || e).slice(0, 300), session: trialSession, handler_path },
+      cost: { time_ms: Date.now() - started },
+    };
   }
 
   events.emit("trial.completed", {

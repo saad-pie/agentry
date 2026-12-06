@@ -11,10 +11,56 @@
 //   input:  { capability_id, model_tier? }
 //   output: { ok, promoted, reason, capability_id, attempts, changes? }
 
-import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync, openSync, closeSync, writeSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 
 const DEFAULT_TIMEOUT_MS = 120000;
+
+function acquirePromotionLock(graph, capabilityId) {
+  const digest = createHash("sha256").update(capabilityId).digest("hex");
+  const lockPath = join(graph.dir, ".promotion-" + digest + ".lock");
+  const tryAcquire = () => {
+    const fd = openSync(lockPath, "wx", 0o600);
+    try {
+      writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), capability_id: capabilityId }));
+    } finally {
+      closeSync(fd);
+    }
+    return () => { try { unlinkSync(lockPath); } catch {} };
+  };
+
+  try {
+    return tryAcquire();
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
+
+  // Recover only a lock whose owner process is demonstrably gone. Do not
+  // steal a long-running LLM promotion merely because its timestamp aged.
+  try {
+    const owner = JSON.parse(readFileSync(lockPath, "utf8"));
+    if (Number.isInteger(owner.pid) && owner.pid > 0) {
+      try { process.kill(owner.pid, 0); return null; }
+      catch (e) { if (e.code !== "ESRCH") return null; }
+    } else if (Date.now() - statSync(lockPath).mtimeMs < 600000) {
+      return null;
+    }
+    unlinkSync(lockPath);
+    return tryAcquire();
+  } catch (e) {
+    if (e.code === "EEXIST") return null;
+    // A malformed stale lock may be removed; if that fails, fail closed.
+    try {
+      if (Date.now() - statSync(lockPath).mtimeMs >= 600000) {
+        unlinkSync(lockPath);
+        return tryAcquire();
+      }
+    } catch {}
+    return null;
+  }
+}
 
 // Per-tier hardening chains. Hardening is a hard task — weak tier gets
 // medium-quality models, medium gets sonnet-class, strong/frontier/auto
@@ -187,8 +233,22 @@ export default async function agentryPromote(input, ctx) {
     return { output: { ok: false, promoted: false, reason: "no_handler_file", capability_id }, cost: { time_ms: 0 } };
   }
 
-  try { graph.putCapability({ id: capability_id, promote_in_progress_at: Date.now() }); }
-  catch (e) { events.emit("promote.lock_failed", { capability_id, error: String(e.message || "").slice(0, 200) }); }
+  let releasePromotionLock;
+  try {
+    releasePromotionLock = acquirePromotionLock(graph, capability_id);
+  } catch (e) {
+    events.emit("promote.lock_failed", { capability_id, error: String(e.message || "").slice(0, 200) });
+    return { output: { ok: false, promoted: false, reason: "lock_failed", capability_id }, cost: { time_ms: Date.now() - started } };
+  }
+  if (!releasePromotionLock) {
+    return { output: { ok: false, promoted: false, reason: "in_progress_elsewhere", capability_id }, cost: { time_ms: Date.now() - started } };
+  }
+  try {
+    graph.putCapability({ id: capability_id, promote_in_progress_at: Date.now(), promote_lock_pid: process.pid });
+  } catch (e) {
+    releasePromotionLock();
+    return { output: { ok: false, promoted: false, reason: "lock_state_write_failed", capability_id }, cost: { time_ms: Date.now() - started } };
+  }
 
   const _tierHint = _inputTier || cap.tier_hint || "auto";
   const _chain = resolveHardenChain(_tierHint);
@@ -204,8 +264,11 @@ export default async function agentryPromote(input, ctx) {
   const _fail = (reason, extra = {}) => {
     const attempts = priorAttempts + 1;
     try {
-      graph.putCapability({
+      graph.invalidateCache?.();
+      if (graph.getCapability(capability_id)) graph.putCapability({
         id: capability_id,
+        promote_in_progress_at: null,
+        promote_lock_pid: null,
         promote_attempts: attempts,
         last_promote_error: String(reason).slice(0, 500),
         last_promote_at: Date.now(),
@@ -214,6 +277,7 @@ export default async function agentryPromote(input, ctx) {
       });
     } catch {}
     events.emit("promote.failed", { capability_id, reason: String(reason).slice(0, 300), attempts, tier_hint: _tierHint, ...extra });
+    try { releasePromotionLock?.(); } catch {}
     return { output: { ok: false, promoted: false, reason: String(reason).slice(0, 300), capability_id, attempts, max_attempts: cfg.maxAttempts }, cost: { time_ms: Date.now() - started } };
   };
 
@@ -369,10 +433,26 @@ export default async function agentryPromote(input, ctx) {
       promote_changes: Array.isArray(improvedMeta?.changes) ? improvedMeta.changes.slice(0, 20) : null,
       promote_edge_cases: Array.isArray(improvedMeta?.edge_cases_tested) ? improvedMeta.edge_cases_tested.slice(0, 20) : null,
       promote_trial_session: trialRes.output?.session || null,
+      promote_in_progress_at: null,
+      promote_lock_pid: null,
     });
   } catch (e) {
+    // The handler file has already been swapped. Restore the original before
+    // reporting failure so disk and graph cannot silently disagree.
+    try {
+      if (existsSync(prevPath)) unlinkSync(prevPath);
+      if (existsSync(ephemeralPath)) renameSync(ephemeralPath, prevPath);
+    } catch (rollbackError) {
+      events.emit("promote.file_rollback_failed", {
+        capability_id,
+        error: String(rollbackError.message || rollbackError).slice(0, 200),
+      });
+    }
     events.emit("promote.graph_write_failed", { capability_id, error: String(e.message || "").slice(0, 200) });
+    return _fail("graph_write_failed: " + String(e.message || "").slice(0, 200));
   }
+
+  try { releasePromotionLock?.(); } catch {}
 
   events.emit("promote.succeeded", {
     capability_id,
