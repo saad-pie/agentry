@@ -4,7 +4,7 @@ import { EventLog } from "./events.mjs";
 import { loadConfig } from "./config.mjs";
 import { loadSeed } from "./seed.mjs";
 import { invoke } from "./invoke.mjs";
-import { startRollupTimer } from "./graph/runs.mjs";
+import { startRollupTimer, readRuns } from "./graph/runs.mjs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -23,6 +23,7 @@ export class Runtime {
     this.running = false;
     this.tickTimer = null;
     this.tickCount = 0;
+    this.lastPromotionTickAt = 0;
   }
 
   async boot() {
@@ -176,20 +177,72 @@ export class Runtime {
       const last = Number(cap.last_poll_at) || 0;
       if (now - last >= interval) due.push(cap);
     }
-    // v0.60.0-phase2 — Pass 4: promote tick (gated by config.promotion).
-    await this._maybePromoteTick();
+    if (due.length) {
+      const max = Math.max(1, Number(this.config.runtime.watchMaxConcurrent) || 1);
+      const batch = due.slice(0, max);
+      const results = await Promise.allSettled(batch.map(w => watcher.pollWatch(this.deps, w)));
+      const summary = results.map((r, i) => ({
+        watch_id: batch[i].id,
+        ok: r.status === "fulfilled",
+        ...(r.status === "fulfilled" ? r.value : { error: r.reason?.message }),
+      }));
+      this.events.emit("runtime.tick.watches_polled", { count: batch.length, summary });
+    }
 
-    if (!due.length) return;
+    // Promotion is a separate best-effort pass. A promotion scheduler
+    // failure must never prevent watcher polling on this or later ticks.
+    try {
+      await this._maybePromoteTick(now);
+    } catch (e) {
+      this.events.emit("runtime.promotion_tick_failed", {
+        error: String(e && e.message || e).slice(0, 300),
+      });
+    }
+  }
 
-    const max = this.config.runtime.watchMaxConcurrent;
-    const batch = due.slice(0, max);
-    const results = await Promise.allSettled(batch.map(w => watcher.pollWatch(this.deps, w)));
-    const summary = results.map((r, i) => ({
-      watch_id: batch[i].id,
-      ok: r.status === "fulfilled",
-      ...(r.status === "fulfilled" ? r.value : { error: r.reason?.message }),
+  async _maybePromoteTick(now = Date.now()) {
+    const cfg = this.config.promotion || {};
+    if (cfg.enabled === false) return { skipped: "disabled" };
+
+    const intervalMs = Math.max(1000, Number(cfg.intervalMs) || 60000);
+    if (now - this.lastPromotionTickAt < intervalMs) return { skipped: "interval" };
+    this.lastPromotionTickAt = now;
+
+    const minSuccessfulRuns = Math.max(1, Number(cfg.minSuccessfulRuns) || 3);
+    const maxPerTick = Math.max(1, Number(cfg.maxPerTick) || 2);
+    this.graph.invalidateCache?.();
+
+    const successes = new Map();
+    for (const run of readRuns(this.graph)) {
+      if (run.ok === true) successes.set(run.capability_id, (successes.get(run.capability_id) || 0) + 1);
+    }
+
+    const due = [];
+    for (const cap of this.graph.capabilities().values()) {
+      if (cap.retired_at || cap.tier !== "ephemeral") continue;
+      if (!cap.first_succeeded_at || cap.promoted_at) continue;
+      if (Number(cap.promote_attempts || 0) >= Math.max(1, Number(cfg.maxAttempts) || 3)) continue;
+      if (cap.promote_in_progress_at && now - Number(cap.promote_in_progress_at) < Math.max(1000, Number(cfg.staleLockMs) || 600000)) continue;
+      if ((successes.get(cap.id) || 0) < minSuccessfulRuns) continue;
+      due.push(cap);
+    }
+
+    const batch = due.slice(0, maxPerTick);
+    if (!batch.length) return { considered: due.length, promoted: 0 };
+    const results = await Promise.allSettled(batch.map(cap =>
+      this.invoke("agentry.promote", { capability_id: cap.id }, { tenant: "local", by: "runtime.promotion_tick" })
+    ));
+    const summary = results.map((result, i) => ({
+      capability_id: batch[i].id,
+      ok: result.status === "fulfilled" && result.value?.ok === true && result.value?.output?.promoted === true,
+      ...(result.status === "rejected" ? { error: String(result.reason?.message || result.reason).slice(0, 200) } : {}),
+      ...(result.status === "fulfilled" && !result.value?.ok ? { error: result.value?.error?.message || "promotion invocation failed" } : {}),
     }));
-    this.events.emit("runtime.tick.watches_polled", { count: batch.length, summary });
+    this.events.emit("runtime.promotion_tick_completed", {
+      considered: due.length, attempted: batch.length, summary,
+      min_successful_runs: minSuccessfulRuns,
+    });
+    return { considered: due.length, attempted: batch.length, summary };
   }
 
   invoke(capabilityId, input, context = {}) {

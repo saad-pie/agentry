@@ -198,6 +198,8 @@ export function loadConfig(overrides = {}) {
       intervalMs: Number(env("AGENTRY_PROMOTION_MS", "60000")),
       maxAttempts: Number(env("AGENTRY_PROMOTION_MAX_ATTEMPTS", "3")),
       maxPerTick: Number(env("AGENTRY_PROMOTION_MAX_PER_TICK", "2")),
+      // Require repeated successful executions before automatic hardening.
+      minSuccessfulRuns: Number(env("AGENTRY_PROMOTION_MIN_SUCCESSFUL_RUNS", "3")),
       dshTimeoutMs: Number(env("AGENTRY_PROMOTION_DSH_TIMEOUT_MS", "180000")),
       staleLockMs: Number(env("AGENTRY_PROMOTION_STALE_MS", "600000")),
     },
