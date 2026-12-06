@@ -251,6 +251,10 @@ export default async function agentryPromote(input, ctx) {
     return { output: { ok: false, promoted: false, reason: "lock_state_write_failed", capability_id }, cost: { time_ms: Date.now() - started } };
   }
 
+  let promotionPaths = null;
+  let originalMoved = false;
+  let stagedInstalled = false;
+  try {
   const _tierHint = _inputTier || cap.tier_hint || "auto";
   const _chain = resolveHardenChain(_tierHint);
 
@@ -411,9 +415,12 @@ export default async function agentryPromote(input, ctx) {
   // Commit: rename orig -> ephemeral, staged -> orig
   const prevPath = cap.handler_file;
   const ephemeralPath = prevPath.replace(/\.mjs$/, ".ephemeral.mjs");
+  promotionPaths = { prevPath, ephemeralPath, stagedPath };
   try {
     renameSync(prevPath, ephemeralPath);
+    originalMoved = true;
     renameSync(stagedPath, prevPath);
+    stagedInstalled = true;
   } catch (e) {
     try { if (existsSync(stagedPath)) unlinkSync(stagedPath); } catch {}
     try { if (existsSync(ephemeralPath) && !existsSync(prevPath)) renameSync(ephemeralPath, prevPath); } catch {}
@@ -487,4 +494,55 @@ export default async function agentryPromote(input, ctx) {
     },
     cost: { time_ms: Date.now() - started },
   };
+  } catch (e) {
+    // Unexpected throws must not strand the file lock. If the durable graph
+    // write already landed, report that committed state rather than undo it.
+    try { graph.invalidateCache?.(); } catch {}
+    let current = null;
+    try { current = graph.getCapability(capability_id); } catch {}
+    if (current?.tier === "durable" && current.promoted_at) {
+      try { invalidateHandler(cap.handler || capability_id); } catch {}
+      return {
+        output: {
+          ok: true, promoted: true, capability_id,
+          handler_file: current.handler_file || cap.handler_file,
+          prev_handler_file: current.promoted_from || null,
+          attempts: current.promote_attempts || priorAttempts + 1,
+          changes: current.promote_changes || null,
+        },
+        cost: { time_ms: Date.now() - started },
+      };
+    }
+
+    if (originalMoved && promotionPaths) {
+      try {
+        if (stagedInstalled && existsSync(promotionPaths.prevPath)) unlinkSync(promotionPaths.prevPath);
+        if (existsSync(promotionPaths.ephemeralPath)) renameSync(promotionPaths.ephemeralPath, promotionPaths.prevPath);
+      } catch (rollbackError) {
+        try { events.emit("promote.file_rollback_failed", {
+          capability_id, error: String(rollbackError.message || rollbackError).slice(0, 200),
+        }); } catch {}
+      }
+    }
+    try {
+      graph.invalidateCache?.();
+      if (graph.getCapability(capability_id)) graph.putCapability({
+        id: capability_id,
+        promote_in_progress_at: null,
+        promote_lock_pid: null,
+        promote_attempts: priorAttempts + 1,
+        last_promote_error: String(e.message || e).slice(0, 500),
+        last_promote_at: Date.now(),
+      });
+    } catch {}
+    try { events.emit("promote.unhandled_error", {
+      capability_id, error: String(e.message || e).slice(0, 300),
+    }); } catch {}
+    return {
+      output: { ok: false, promoted: false, reason: "unexpected_error", capability_id },
+      cost: { time_ms: Date.now() - started },
+    };
+  } finally {
+    try { releasePromotionLock?.(); } catch {}
+  }
 }
