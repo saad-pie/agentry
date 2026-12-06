@@ -681,6 +681,15 @@ async function agentryAdoptUnlocked(input, ctx) {
   const failed = [];
   const now = Date.now();
 
+  // Recover partial commits: if capability writes succeeded but the proposal
+  // state write failed, reconstruct the adopted result from node provenance.
+  const committedByCandidate = new Map();
+  for (const cap of graph.capabilities().values()) {
+    const provenance = cap.adopted_from;
+    if (provenance?.proposal_id !== proposal.id || !provenance?.candidate_id) continue;
+    committedByCandidate.set(provenance.candidate_id, cap);
+  }
+
   // ── Batch 14: synthesize → trial → adopt on pass ──
   const synthCap = graph.getCapability("agentry.synthesize");
   const trialCap = graph.getCapability("agentry.trial");
@@ -696,6 +705,22 @@ async function agentryAdoptUnlocked(input, ctx) {
   }
 
   for (const { candidateId } of approved) {
+    const committed = committedByCandidate.get(candidateId);
+    if (committed) {
+      adopted.push({
+        candidate_id: candidateId,
+        candidate_url: committed.adopted_from?.candidate_url || null,
+        capability_id: committed.id,
+        kind: committed.kind,
+        handler_path: committed.handler_file || null,
+        trial_session: committed.adopted_from?.trial_session || null,
+        already_adopted: true,
+      });
+      events.emit("adoption.capability_already_committed", {
+        proposal_id, candidate_id: candidateId, capability_id: committed.id,
+      });
+      continue;
+    }
     const candidate = candidateById.get(candidateId);
     if (!candidate) {
       events.emit("adoption.candidate_missing", { proposal_id, candidate_id: candidateId });

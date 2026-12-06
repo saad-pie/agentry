@@ -103,10 +103,13 @@ export async function pollWatch(deps, watch) {
     if (!seen.has(key)) { fresh.push({ key, candidate: c }); seen.add(key); }
   }
 
-  const _consecutive = errorMsg ? Number(watch.consecutive_failures || 0) + 1 : 0;
   const _now = Date.now();
   const _retry_after_ms = errorMeta && errorMeta.retry_after_ms ? Number(errorMeta.retry_after_ms) : null;
   const _shouldDefer = Boolean(errorMsg && (_retry_after_ms !== null || (errorMeta && errorMeta.retryable === true)));
+  // Retryable/transient errors do not consume the permanent-failure budget.
+  const _consecutive = errorMsg
+    ? Number(watch.consecutive_failures || 0) + (_shouldDefer ? 0 : 1)
+    : 0;
   const _next_poll_at = _now + (_shouldDefer
     ? (_retry_after_ms !== null ? _retry_after_ms : (Number(watch.interval_ms) || 60000))
     : (Number(watch.interval_ms) || 60000));
@@ -206,7 +209,7 @@ export async function pollWatch(deps, watch) {
   let notified = 0;
   if (fresh.length > 0) {
     try {
-      await invoke(deps, watch.on_new, {
+      const notifyResult = await invoke(deps, watch.on_new, {
         subject: `[agentry] ${fresh.length} new from ${watch.source}`,
         body_markdown: renderBatch(watch, fresh),
         priority: "normal",
@@ -215,12 +218,19 @@ export async function pollWatch(deps, watch) {
           .map(f => f.candidate?.id || f.candidate?.url || null)
           .filter(Boolean),
       }, { task_id: null, tenant: "local", by: "runtime" });
-      notified = 1;
-      events.emit("watch.notified", {
-        watch_id: watch.id,
-        source: watch.source,
-        candidate_count: fresh.length,
-      });
+      if (notifyResult.ok) {
+        notified = 1;
+        events.emit("watch.notified", {
+          watch_id: watch.id,
+          source: watch.source,
+          candidate_count: fresh.length,
+        });
+      } else {
+        events.emit("watch.notify_failed", {
+          watch_id: watch.id,
+          error: String(notifyResult.error?.message || "notification returned not-ok").slice(0, 200),
+        });
+      }
     } catch (e) {
       events.emit("watch.notify_failed", { watch_id: watch.id, error: e.message });
     }
