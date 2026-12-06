@@ -25,7 +25,7 @@ import { readFileSync } from "node:fs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
 
 export default async function agentryTrial(input, ctx) {
-  const { capability_id, handler_path, seed_path, session } = input || {};
+  const { capability_id, handler_path, seed_path, session, proposal_id, candidate_id } = input || {};
   if (!capability_id) throw new Error("agentry.trial requires capability_id");
   if (!handler_path) throw new Error("agentry.trial requires handler_path");
   if (typeof ctx.invoke !== "function") throw new Error("agentry.trial requires ctx.invoke");
@@ -60,6 +60,9 @@ export default async function agentryTrial(input, ctx) {
     notes: seedSpec?.notes || null,
     trial: true,
     trial_started_at: Date.now(),
+    trial_proposal_id: proposal_id || null,
+    trial_candidate_id: candidate_id || null,
+    trial_seed_path: seed_path || null,
   };
 
   try {

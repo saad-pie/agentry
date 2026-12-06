@@ -29,7 +29,7 @@
 // survives a crash before the next autosave tick.
 
 import { link, RELATIONS } from "../graph/edges.mjs";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { emitTrace, formatTraceEmail } from "./synthesize/outcomes.mjs";
 import { acquireOperationLock } from "../operation_lock.mjs";
@@ -345,6 +345,8 @@ async function tryRepairAndRetrial(ctx, { proposal_id, proposal, candidate, synt
       handler_path: repaired_path,
       seed_path: synthesis.seed_path,
       session: synthesis.repo_session || undefined,
+      proposal_id,
+      candidate_id: candidate.id,
     }, { tenant: "local", by: "agentry.adopt" });
   } catch (e) {
     events.emit("adoption.repair_trial_threw", {
@@ -689,6 +691,11 @@ async function agentryAdoptUnlocked(input, ctx) {
     if (provenance?.proposal_id !== proposal.id || !provenance?.candidate_id) continue;
     committedByCandidate.set(provenance.candidate_id, cap);
   }
+  const trialByCandidate = new Map();
+  for (const cap of graph.capabilities().values()) {
+    if (cap.trial !== true || cap.trial_proposal_id !== proposal.id || !cap.trial_candidate_id) continue;
+    trialByCandidate.set(cap.trial_candidate_id, cap);
+  }
 
   // ── Batch 14: synthesize → trial → adopt on pass ──
   const synthCap = graph.getCapability("agentry.synthesize");
@@ -725,6 +732,73 @@ async function agentryAdoptUnlocked(input, ctx) {
     if (!candidate) {
       events.emit("adoption.candidate_missing", { proposal_id, candidate_id: candidateId });
       continue;
+    }
+
+    // Recover a trial that passed just before a process interruption. This
+    // must happen before synthesis because the gap may already be retired.
+    const passedTrial = trialByCandidate.get(candidateId);
+    if (passedTrial) {
+      if (passedTrial.trial_passed_at && passedTrial.handler_file && existsSync(passedTrial.handler_file)) {
+        const recoveredNode = {
+          ...passedTrial,
+          trial: false,
+          tier: "ephemeral",
+          tier_hint: proposal.model_tier || "balanced",
+          source: "synthesized:recovered_trial:" + candidateId,
+          notes: candidate.url || null,
+          adopted_from: {
+            proposal_id: proposal.id,
+            candidate_id: candidate.id,
+            candidate_name: candidate.name || null,
+            candidate_url: candidate.url || null,
+            candidate_kind: candidate.kind || null,
+            synthesized_at: passedTrial.trial_started_at || now,
+            handler_path: passedTrial.handler_file,
+            seed_path: passedTrial.trial_seed_path || null,
+            trial_session: passedTrial.trial_session || null,
+            recovered_after_interruption: true,
+          },
+          adoption_recovered_at: Date.now(),
+        };
+        try {
+          graph.putCapability(recoveredNode);
+          adopted.push({
+            candidate_id: candidateId,
+            candidate_url: candidate.url || null,
+            capability_id: recoveredNode.id,
+            kind: recoveredNode.kind,
+            handler_path: recoveredNode.handler_file,
+            trial_session: recoveredNode.trial_session || null,
+            recovered: true,
+          });
+          events.emit("adoption.trial_recovered", {
+            proposal_id, candidate_id: candidateId, capability_id: recoveredNode.id,
+          });
+        } catch (e) {
+          failed.push({
+            candidate_id: candidateId, capability_id: passedTrial.id,
+            phase: "recovery_node_write", error: String(e.message || e),
+            handler_path: passedTrial.handler_file,
+          });
+        }
+        continue;
+      }
+
+      // A matching but incomplete trial belongs to an interrupted invocation.
+      // The target lock guarantees its former owner is no longer active.
+      try {
+        graph.retireCapability(passedTrial.id, "interrupted adoption trial; retrying");
+        graph.invalidateCache?.();
+        events.emit("adoption.interrupted_trial_retired", {
+          proposal_id, candidate_id: candidateId, capability_id: passedTrial.id,
+        });
+      } catch (e) {
+        failed.push({
+          candidate_id: candidateId, capability_id: passedTrial.id,
+          phase: "interrupted_trial_cleanup", error: String(e.message || e),
+        });
+        continue;
+      }
     }
 
     // Never publish a placeholder as an adopted capability. If synthesis
@@ -833,6 +907,8 @@ async function agentryAdoptUnlocked(input, ctx) {
         handler_path: synthesis.handler_path,
         seed_path: synthesis.seed_path,
         session: synthesis.repo_session || undefined,
+        proposal_id,
+        candidate_id: candidateId,
       }, { tenant: "local", by: "agentry.adopt" });
 
       if (!trialRes.ok || !trialRes.output?.ok) {
