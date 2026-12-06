@@ -32,6 +32,7 @@ import { link, RELATIONS } from "../graph/edges.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { emitTrace, formatTraceEmail } from "./synthesize/outcomes.mjs";
+import { acquireOperationLock } from "../operation_lock.mjs";
 
 const DEFAULT_NOTIFY = "notify.email.gmail";
 const REASON_SEP = "::";
@@ -530,7 +531,7 @@ async function tryRepairAndRetrial(ctx, { proposal_id, proposal, candidate, synt
   };
 }
 
-export default async function agentryAdopt(input, ctx) {
+async function agentryAdoptUnlocked(input, ctx) {
   const { proposal_id, id_override } = input || {};
   if (!proposal_id) throw new Error("agentry.adopt requires proposal_id");
   if (typeof ctx.invoke !== "function") {
@@ -701,30 +702,20 @@ export default async function agentryAdopt(input, ctx) {
       continue;
     }
 
-    // ── Fallback path: no synthesis available ──
+    // Never publish a placeholder as an adopted capability. If synthesis
+    // is unavailable, keep the gap open and record a retryable failure.
     if (!synthesisAvailable) {
-      const node = buildPlaceholderCapability({
-        proposal, candidate,
-        reason: !SYNTHESIS_ENABLED ? "synthesis_disabled" : "synthesis_capabilities_missing",
+      const capabilityId = proposal.gap_wanted_id || proposal.gap_id;
+      const reason = !SYNTHESIS_ENABLED ? "synthesis_disabled" : "synthesis_capabilities_missing";
+      failed.push({
+        candidate_id: candidateId,
+        capability_id: capabilityId,
+        phase: "synthesis_unavailable",
+        error: reason,
       });
-      try {
-        graph.putCapability(node);
-        adopted.push({
-          candidate_id: candidateId,
-          candidate_url: candidate.url || null,
-          capability_id: node.id,
-          kind: node.kind,
-          placeholder: true,
-        });
-        events.emit("adoption.capability_added_placeholder", {
-          proposal_id, candidate_id: candidateId,
-          capability_id: node.id, kind: node.kind, source: node.source,
-          reason: node.placeholder_reason,
-        });
-      } catch (e) {
-        events.emit("adoption.capability_add_failed", { proposal_id, candidate_id: candidateId, error: e.message });
-        failed.push({ candidate_id: candidateId, capability_id: node.id, phase: "node_write", error: e.message });
-      }
+      events.emit("adoption.synthesis_unavailable_for_candidate", {
+        proposal_id, candidate_id: candidateId, capability_id: capabilityId, reason,
+      });
       continue;
     }
 
@@ -766,6 +757,25 @@ export default async function agentryAdopt(input, ctx) {
         capability_id: proposal.gap_wanted_id || proposal.gap_id,
         phase: "synthesize",
         error: e.message,
+      });
+      continue;
+    }
+
+    // A synthesized ID must not overwrite an existing live capability.
+    // agentry.trial retires its ID on failure, so only proceed when the ID
+    // is genuinely unused before the trial node is written.
+    graph.invalidateCache?.();
+    const existingCapability = graph.getCapability(synthesis.capability_id);
+    if (existingCapability) {
+      const conflict = "capability_id_conflict: refusing to overwrite an existing live capability";
+      events.emit("adoption.capability_id_conflict", {
+        proposal_id, candidate_id: candidateId, capability_id: synthesis.capability_id,
+      });
+      recordSynthesisAttempt(ctx, { proposal, candidate, phase: "capability_id_conflict", error: conflict, synthesis });
+      failed.push({
+        candidate_id: candidateId, capability_id: synthesis.capability_id,
+        phase: "capability_id_conflict", error: conflict,
+        handler_path: synthesis.handler_path,
       });
       continue;
     }
@@ -1182,4 +1192,35 @@ export default async function agentryAdopt(input, ctx) {
     },
     cost: { time_ms: Date.now() - started },
   };
+}
+
+// Serialize adoption per proposal across processes. A second discovery tick
+// cannot synthesize/adopt the same proposal while the first invocation runs.
+export default async function agentryAdopt(input, ctx) {
+  const proposalId = input?.proposal_id;
+  if (!proposalId) return agentryAdoptUnlocked(input, ctx);
+
+  let release;
+  try {
+    release = acquireOperationLock({ dir: ctx?.graph?.dir, namespace: "adopt", key: proposalId });
+  } catch (e) {
+    ctx?.events?.emit("adoption.lock_failed", {
+      proposal_id: proposalId, error: String(e?.message || e).slice(0, 200),
+    });
+    return {
+      output: { adopted: [], failed: [], retired_gap: null, retired_watches: [], notified: false, reason: "lock_failed" },
+      cost: { time_ms: 0 },
+    };
+  }
+  if (!release) {
+    return {
+      output: { adopted: [], failed: [], retired_gap: null, retired_watches: [], notified: false, reason: "in_progress_elsewhere" },
+      cost: { time_ms: 0 },
+    };
+  }
+  try {
+    return await agentryAdoptUnlocked(input, ctx);
+  } finally {
+    release();
+  }
 }
