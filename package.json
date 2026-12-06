@@ -24,7 +24,7 @@
   ],
   "scripts": {
     "test": "node --test",
-    "lint": "find src bin -name '*.mjs' -exec node --check {} \\;"
+    "lint": "find src bin test -name '*.mjs' -exec node --check {} \\;"
   },
   "keywords": [
     "agent",

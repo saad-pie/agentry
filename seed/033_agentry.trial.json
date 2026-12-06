@@ -18,5 +18,5 @@
   "cost": { "money_usd": 0, "time_ms": 60000 },
   "limits": {},
   "source": "seeded:agentry",
-  "notes": "Writes a trial node, prepares the trial session, imports the handler, runs accept(). On pass, clears the trial marker. On fail, retires the trial node."
+  "notes": "Writes a quarantined trial node, prepares the trial session, imports the handler, runs accept(), and requires {ok:true}. On pass, leaves the node quarantined until adoption commits it. On fail, retires the trial node."
 }

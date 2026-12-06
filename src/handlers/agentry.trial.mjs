@@ -266,7 +266,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ── 5. Pass. Clear the trial marker. ──
+  // ── 5. Pass. Keep the trial node quarantined until adoption commits. ──
   try {
     graph.putCapability({
       id: capability_id,
