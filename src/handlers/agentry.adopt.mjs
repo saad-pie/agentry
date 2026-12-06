@@ -744,6 +744,7 @@ async function agentryAdoptUnlocked(input, ctx) {
           trial: false,
           tier: "ephemeral",
           tier_hint: proposal.model_tier || "balanced",
+          seed_path: passedTrial.trial_seed_path || null,
           source: "synthesized:recovered_trial:" + candidateId,
           notes: candidate.url || null,
           adopted_from: {
@@ -771,6 +772,28 @@ async function agentryAdoptUnlocked(input, ctx) {
             trial_session: recoveredNode.trial_session || null,
             recovered: true,
           });
+          try {
+            if (proposal.gap_id) link(graph, {
+              from: recoveredNode.id, to: proposal.gap_id,
+              relation: RELATIONS.CAPABILITY_SATISFIES_GAP,
+              meta: { via_proposal: proposal.id, candidate_id: candidate.id, recovered: true },
+            });
+            if (candidate.id) link(graph, {
+              from: recoveredNode.id, to: candidate.id,
+              relation: RELATIONS.CAPABILITY_SOURCED_FROM,
+              meta: { candidate_url: candidate.url || null, candidate_kind: candidate.kind || null, recovered: true },
+            });
+            link(graph, {
+              from: proposal.id, to: recoveredNode.id,
+              relation: RELATIONS.PROPOSAL_ADOPTED_CAPABILITY,
+              meta: { via_candidate_id: candidate.id, recovered: true },
+            });
+          } catch (edgeError) {
+            events.emit("adoption.recovery_edge_write_failed", {
+              proposal_id, candidate_id: candidateId, capability_id: recoveredNode.id,
+              error: String(edgeError.message || edgeError).slice(0, 200),
+            });
+          }
           events.emit("adoption.trial_recovered", {
             proposal_id, candidate_id: candidateId, capability_id: recoveredNode.id,
           });
