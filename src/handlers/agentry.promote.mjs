@@ -309,20 +309,36 @@ export default async function agentryPromote(input, ctx) {
     return _fail("syntax_error: " + String(chk.stderr || "").slice(0, 200), { via: succeededWith });
   }
 
-  // Trial
-  events.emit("promote.trial_started", { capability_id, staged_path: stagedPath, via: succeededWith });
+  // Trial under a temporary identity. agentry.trial retires its capability_id
+  // on failure; using the production ID here could retire the working capability.
+  const trialCapabilityId = "promote_trial_" + capability_id.replace(/[^a-z0-9_.-]/gi, "_") + "_" + Date.now().toString(36);
+  events.emit("promote.trial_started", { capability_id, trial_capability_id: trialCapabilityId, staged_path: stagedPath, via: succeededWith });
   let trialRes;
   try {
-    trialRes = await ctx.invoke("agentry.trial", { capability_id, handler_path: stagedPath, seed_path: cap.seed_path || undefined }, { tenant: "local", by: "agentry.promote" });
+    trialRes = await ctx.invoke("agentry.trial", { capability_id: trialCapabilityId, handler_path: stagedPath, seed_path: cap.seed_path || undefined }, { tenant: "local", by: "agentry.promote" });
   } catch (e) {
     try { unlinkSync(stagedPath); } catch {}
     return _fail("trial_threw: " + String(e.message || "").slice(0, 200));
+  } finally {
+    // A successful trial leaves its node live; a failed trial may already
+    // have retired it. Retire any remaining temporary node in either case.
+    try {
+      if (graph.getCapability(trialCapabilityId)) {
+        graph.retireCapability(trialCapabilityId, "promotion trial complete");
+      }
+    } catch (e) {
+      events.emit("promote.trial_node_cleanup_failed", {
+        capability_id,
+        trial_capability_id: trialCapabilityId,
+        error: String(e.message || "").slice(0, 200),
+      });
+    }
   }
   if (!trialRes.ok || !trialRes.output || trialRes.output.ok !== true) {
     const phase = trialRes.output?.phase || "trial";
     const errMsg = trialRes.output?.error || trialRes.error?.message || "unknown";
     try { unlinkSync(stagedPath); } catch {}
-    events.emit("promote.trial_failed", { capability_id, phase, error: String(errMsg).slice(0, 300) });
+    events.emit("promote.trial_failed", { capability_id, trial_capability_id: trialCapabilityId, phase, error: String(errMsg).slice(0, 300) });
     return _fail("trial_failed_" + phase + ": " + String(errMsg).slice(0, 200), { via: succeededWith });
   }
 
