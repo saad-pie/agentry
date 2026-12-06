@@ -311,6 +311,7 @@ export default async function agentryPromote(input, ctx) {
 
   // Trial under a temporary identity. agentry.trial retires its capability_id
   // on failure; using the production ID here could retire the working capability.
+  // Timestamp suffix keeps concurrent promotion attempts on distinct trial nodes.
   const trialCapabilityId = "promote_trial_" + capability_id.replace(/[^a-z0-9_.-]/gi, "_") + "_" + Date.now().toString(36);
   events.emit("promote.trial_started", { capability_id, trial_capability_id: trialCapabilityId, staged_path: stagedPath, via: succeededWith });
   let trialRes;
