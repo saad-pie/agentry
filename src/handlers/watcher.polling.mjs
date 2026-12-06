@@ -54,8 +54,9 @@ export default async function watcherPolling(input, ctx) {
 export function dueWatches(now = Date.now()) {
   const due = [];
   for (const w of watches.values()) {
-    const last = w.last_poll_at || 0;
-    if (now - last >= w.interval_ms) due.push(w);
+    const next = Number(w.next_poll_at) || 0;
+    const last = Number(w.last_poll_at) || 0;
+    if (next ? now >= next : now - last >= w.interval_ms) due.push(w);
   }
   return due;
 }
@@ -106,14 +107,17 @@ export async function pollWatch(deps, watch) {
   const _now = Date.now();
   const _retry_after_ms = errorMeta && errorMeta.retry_after_ms ? Number(errorMeta.retry_after_ms) : null;
   const _shouldDefer = Boolean(errorMsg && (_retry_after_ms !== null || (errorMeta && errorMeta.retryable === true)));
-  const _next_poll_at = _shouldDefer
-    ? _now + (_retry_after_ms !== null ? _retry_after_ms : (Number(watch.interval_ms) || 60000))
-    : _now;
-  const _shouldRetire = _consecutive >= 3;
+  const _next_poll_at = _now + (_shouldDefer
+    ? (_retry_after_ms !== null ? _retry_after_ms : (Number(watch.interval_ms) || 60000))
+    : (Number(watch.interval_ms) || 60000));
+  // Retryable failures (including 429s) are deferred, not counted toward
+  // permanent retirement. Non-retryable failures retain the 3-strike cap.
+  const _shouldRetire = _consecutive >= 3 && !_shouldDefer;
   const updated = {
     ...watch,
     seen_ids: Array.from(seen).slice(-10000),
-    last_poll_at: _next_poll_at,
+    last_poll_at: _now,
+    next_poll_at: _next_poll_at,
     last_error: errorMsg,
     consecutive_failures: _consecutive,
     updated_at: _now,
@@ -130,6 +134,7 @@ export async function pollWatch(deps, watch) {
     id: watch.id, kind: "watch_instance",
     seen_ids: updated.seen_ids,
     last_poll_at: updated.last_poll_at,
+    next_poll_at: updated.next_poll_at,
     last_error: updated.last_error,
     consecutive_failures: _consecutive,
     updated_at: updated.updated_at,

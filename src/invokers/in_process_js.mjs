@@ -27,6 +27,12 @@ export function listHandlers() {
   return Array.from(HANDLERS.keys());
 }
 
+// Promotion replaces a handler file in place. Drop the cached function so
+// the next invocation lazy-loads the committed handler from disk.
+export function invalidateHandler(id) {
+  return HANDLERS.delete(id);
+}
+
 /**
  * Dynamically load a handler module from disk.
  * Used by discovery: when a new capability arrives that is a JS module,

@@ -766,6 +766,21 @@ async function agentryAdoptUnlocked(input, ctx) {
     // is genuinely unused before the trial node is written.
     graph.invalidateCache?.();
     const existingCapability = graph.getCapability(synthesis.capability_id);
+    if (existingCapability?.adopted_from?.proposal_id === proposal.id) {
+      adopted.push({
+        candidate_id: candidateId,
+        candidate_url: candidate.url || null,
+        capability_id: synthesis.capability_id,
+        kind: existingCapability.kind,
+        handler_path: existingCapability.handler_file || synthesis.handler_path,
+        trial_session: existingCapability.adopted_from?.trial_session || null,
+        already_adopted: true,
+      });
+      events.emit("adoption.capability_already_committed", {
+        proposal_id, candidate_id: candidateId, capability_id: synthesis.capability_id,
+      });
+      continue;
+    }
     if (existingCapability) {
       const conflict = "capability_id_conflict: refusing to overwrite an existing live capability";
       events.emit("adoption.capability_id_conflict", {

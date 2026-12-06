@@ -175,7 +175,8 @@ export class Runtime {
       if (!/^(discovery|agentry)\./.test(src)) continue;
       const interval = Number(cap.interval_ms) || 300000;
       const last = Number(cap.last_poll_at) || 0;
-      if (now - last >= interval) due.push(cap);
+      const next = Number(cap.next_poll_at) || 0;
+      if (next ? now >= next : now - last >= interval) due.push(cap);
     }
     if (due.length) {
       const max = Math.max(1, Number(this.config.runtime.watchMaxConcurrent) || 1);

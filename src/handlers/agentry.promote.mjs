@@ -14,6 +14,7 @@
 import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync, openSync, closeSync, writeSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { invalidateHandler } from "../invokers/in_process_js.mjs";
 import { spawnSync } from "node:child_process";
 
 const DEFAULT_TIMEOUT_MS = 120000;
@@ -453,6 +454,15 @@ export default async function agentryPromote(input, ctx) {
   }
 
   try { releasePromotionLock?.(); } catch {}
+
+  try {
+    invalidateHandler(cap.handler || capability_id);
+    events.emit("promote.handler_cache_invalidated", { capability_id, handler_id: cap.handler || capability_id });
+  } catch (e) {
+    events.emit("promote.handler_cache_invalidation_failed", {
+      capability_id, error: String(e.message || e).slice(0, 200),
+    });
+  }
 
   events.emit("promote.succeeded", {
     capability_id,

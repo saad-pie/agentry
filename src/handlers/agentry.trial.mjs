@@ -271,7 +271,8 @@ export default async function agentryTrial(input, ctx) {
     graph.putCapability({
       id: capability_id,
       kind: trialNode.kind,
-      trial: false,
+      // Keep the node quarantined until the adopter commits the real node.
+      trial: true,
       trial_passed_at: Date.now(),
       trial_session: trialSession,
     });

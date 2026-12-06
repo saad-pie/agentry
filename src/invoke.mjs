@@ -51,6 +51,14 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     return { ...fail(err), ms: Date.now() - startedAt };
   }
 
+  // Trial nodes are graph-visible for preparation/diagnostics but must never
+  // be callable as live capabilities before adoption commits them.
+  if (cap.trial === true) {
+    const err = errors.invalidSpec(capabilityId, "capability is quarantined while its trial is in progress");
+    events.emit("invoke.trial_quarantined", { capability_id: capabilityId, task_id: context.task_id ?? null });
+    return { ...fail(err), ms: Date.now() - startedAt };
+  }
+
   // 2. Resolve the invoker
   const invokerFn = INVOKERS.get(cap.invoked_via);
   if (!invokerFn) {
