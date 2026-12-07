@@ -5,7 +5,7 @@
 **Agentry is not currently certified for untrusted multi-tenant deployment.** The following are release blockers, not optional hardening:
 
 1. Generated JavaScript handlers are loaded by the in-process invoker. They are not confined by the child-process environment allowlist and can access the Agentry process's filesystem, network and privileges.
-2. The auth bridge currently returns a DSH handoff URL containing the DSH user API key in a query parameter. Browser history, referrers, reverse-proxy logs and analytics can expose it.
+2. Authentication handoff has two confirmed unsafe code paths: the Agentry library bridge returns a DSH API key in a URL query parameter; the Space deployment bridge accepts a Firebase ID token in a GET query and writes the DSH session cookie through JavaScript, making it non-HttpOnly.
 3. The auth bridge is not yet connected to a production identity-to-MCP-principal resolver and kernel tenant-token issuer.
 4. Node path checks and symlink defenses reduce risk but do not provide race-free OS-level filesystem isolation.
 5. CPU, memory, disk, process and network-egress quotas are not yet enforced by an OS/container boundary.
@@ -30,7 +30,7 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 
 ## Secrets and identity
 
-- DSH_ADMIN_TOKEN must be injected by deployment configuration. There is no built-in fallback.
+- Agentry's auth-bridge config refuses to start without an injected DSH_ADMIN_TOKEN. However, the public Space deployment entrypoint contains a known fallback for this variable; the deployed environment must override it, and any potentially used value must be rotated.
 - FIREBASE_API_KEY identifies a Firebase project; it is not a user credential and must not be treated as authentication.
 - Never place DSH API keys, bearer tokens, provider keys or session secrets in logs, URLs, referrers or analytics.
 - A trusted principal must be derived from verified credentials, never from a caller-supplied tenant field.
@@ -58,4 +58,4 @@ A secure release requires:
 
 ## Authentication handoff release blocker
 
-The auth bridge currently returns a DSH user API key in a URL query parameter. This is a confirmed credential-exposure risk. The target design is documented in AUTH-HANDOFF-DESIGN.md; it requires DSH-side one-time code issuance and atomic redemption. Until both sides are implemented and tested, do not treat this auth bridge as production-ready for multi-user use.
+The Space deployment bridge currently accepts Firebase ID tokens in a GET query parameter, provisions/logs in with fixed or UID-derived passwords, and sets the DSH session cookie through JavaScript. Separately, Agentry's library bridge returns a DSH API key in a URL query parameter; the inspected Space Nginx configuration does not route to that Agentry endpoint. The public Space entrypoint also contains a known DSH admin-token fallback and persists a startup token into an autosaved token.txt file. See AUTH-HANDOFF-DESIGN.md. Rotate potentially exposed credentials, inspect the storage repository and history, and do not treat authentication as production-ready until both flows and deployment secrets are corrected and tested.

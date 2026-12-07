@@ -58,12 +58,15 @@ Implementation status: `TenantRuntimeRegistry`, normalized per-request principal
 - [x] Remove the hard-coded DSH admin-token fallback; require injected secret configuration and fail closed (local verification pending).
 - [ ] Review Firebase API-key handling and document that API keys are identifiers, not user authentication.
 - [ ] Validate Firebase token issuer, audience, expiry, subject, and any required email/verification policy.
-- [ ] Replace the DSH API key in the auth-bridge handoff URL with a short-lived secure exchange; prevent key leakage in URLs, logs, referrers, or analytics. Requirements are specified in AUTH-HANDOFF-DESIGN.md; implementation depends on confirming/adding a compatible DSH-side exchange endpoint.
+- [ ] Fix the Space deployment bridge: accept Firebase ID tokens only in bounded POST bodies, remove fixed/UID-derived passwords, and set a verified server-side HttpOnly session cookie or use a DSH-supported one-time exchange.
+- [ ] Fix the separate Agentry library bridge: remove DSH API keys from URL responses and integrate only a verified DSH exchange contract.
+- [ ] Remove the public DSH admin-token fallback and startup-token persistence to autosaved token.txt; rotate potentially exposed credentials and inspect storage repository history.
+- [ ] Verify session expiry, revocation, Secure/HttpOnly/SameSite flags, CSRF behavior, log redaction, and replay/expiry behavior. See AUTH-HANDOFF-DESIGN.md.
 - [x] Add per-client/process-local rate limits, request timeouts and bounded concurrency for MCP, auth bridge and kernel (tests/local verification pending).
 - [x] Enforce bounded request bodies and return controlled 400/413 responses across auth bridge, MCP, and kernel; drain rejected request streams (tests pending).
 - [ ] Add authentication, CORS, origin, replay, expiry, and abuse tests.
 
-**Next active implementation section:** Phase 2.2 credential handoff redesign. Current code returns a URL containing the DSH user API key. Do not invent an endpoint or merely move the same long-lived key to another query parameter. DSH must atomically redeem a one-time opaque code and establish a secure session.
+**Next active implementation section:** Phase 2.2 authentication-path reconciliation. The imported Space repo exposes a different active bridge than Agentry's library bridge: the Space bridge receives Firebase ID tokens in a GET query and writes a DSH session cookie with JavaScript; Agentry's separate bridge returns a DSH API key in a URL. The public entrypoint also contains a known admin-token fallback and autosaves a startup token. Fix and test each actual path; do not invent a DSH endpoint or assume the library bridge is currently routed.
 
 ## Phase 2.3 — Kernel execution containment (P0)
 
