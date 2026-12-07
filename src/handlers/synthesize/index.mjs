@@ -573,11 +573,31 @@ export default async function agentrySynthesize(input, ctx) {
   // invocation paths: agentry via ctx.invoke, or DSH UI via /skillname.
   if (isSkillWrapper && spec.skill && spec.skill.body) {
     try {
-      const _agentsDir = process.env.DSH_AGENTS_HOME
-        ? join(process.env.DSH_AGENTS_HOME, "skills")
-        : join(process.env.HOME || "/tmp/home", ".agents", "skills");
-      const _skillDir = join(_agentsDir, String(spec.capability.id).replace(/[^a-zA-Z0-9_.-]/g, "_"));
-      mkdirSync(_skillDir, { recursive: true });
+      const _tenantScoped = Boolean(ctx?.config?.tenantId && ctx?.config?.dir);
+      const _agentsDir = _tenantScoped
+        ? join(ctx.config.dir, "skills")
+        : (process.env.DSH_AGENTS_HOME
+          ? join(process.env.DSH_AGENTS_HOME, "skills")
+          : join(process.env.HOME || "/tmp/home", ".agents", "skills"));
+      const _skillName = _tenantScoped
+        ? capabilityFileName(spec.capability.id, "")
+        : String(spec.capability.id).replace(/[^a-zA-Z0-9_.-]/g, "_");
+      if (!_skillName || _skillName === "." || _skillName === "..") throw new Error("unsafe skill directory name");
+      mkdirSync(_agentsDir, { recursive: true, mode: 0o700 });
+      if (_tenantScoped) {
+        if (lstatSync(_agentsDir).isSymbolicLink()) throw new Error("tenant skills directory cannot be a symbolic link");
+        const baseReal = realpathSync(ctx.config.dir);
+        const agentsReal = realpathSync(_agentsDir);
+        const baseRel = relative(baseReal, agentsReal);
+        if (baseRel.startsWith("..") || isAbsolute(baseRel)) throw new Error("tenant skills directory escapes runtime directory");
+      }
+      const _skillDir = join(_agentsDir, _skillName);
+      mkdirSync(_skillDir, { recursive: true, mode: 0o700 });
+      if (lstatSync(_skillDir).isSymbolicLink()) throw new Error("skill directory cannot be a symbolic link");
+      const skillReal = realpathSync(_skillDir);
+      const agentsReal = realpathSync(_agentsDir);
+      const skillRel = relative(agentsReal, skillReal);
+      if (!skillRel || skillRel.startsWith("..") || isAbsolute(skillRel)) throw new Error("skill directory escapes skills root");
       const _fm = spec.skill.frontmatter || {};
       const _frontmatter = [
         "---",
