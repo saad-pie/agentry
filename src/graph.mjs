@@ -13,9 +13,32 @@
 //     open-ended — a gap node can carry `hits`, a watch node can carry
 //     `seen_ids`, and the graph doesn't need to know about either.
 
-import { appendFileSync, readFileSync, writeFileSync, existsSync, mkdirSync, statSync, copyFileSync, readdirSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { constants, appendFileSync, readFileSync, writeFileSync, existsSync, mkdirSync, statSync, copyFileSync, readdirSync, unlinkSync, openSync, closeSync, fsyncSync, renameSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { randomBytes } from "node:crypto";
+import { withFileLockSync } from "./storage/file_lock.mjs";
 import { errors } from "./errors.mjs";
+
+function atomicWriteFile(path, data) {
+  const temp = path + ".tmp-" + randomBytes(8).toString("hex");
+  let fd;
+  try {
+    fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    writeFileSync(fd, data);
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    renameSync(temp, path);
+    try {
+      const dirFd = openSync(dirname(path), constants.O_RDONLY);
+      try { fsyncSync(dirFd); } finally { closeSync(dirFd); }
+    } catch {}
+  } catch (error) {
+    if (fd !== undefined) { try { closeSync(fd); } catch {} }
+    try { unlinkSync(temp); } catch {}
+    throw error;
+  }
+}
 
 export class CapabilityGraph {
   /**
@@ -29,6 +52,8 @@ export class CapabilityGraph {
     this.tasksFile = join(dir, "tasks.jsonl");
     mkdirSync(dir, { recursive: true });
     this._cache = null;
+    this._capsStat = null;
+    this._tasksStat = null;
   }
 
   // ---------- cache ----------
@@ -41,15 +66,23 @@ export class CapabilityGraph {
    */
   invalidateCache() {
     this._cache = null;
+    this._capsStat = null;
+    this._tasksStat = null;
   }
 
   // ---------- low-level: append + read ----------
   _append(file, obj) {
+    return withFileLockSync(file, () => this._appendUnlocked(file, obj));
+  }
+
+  _appendUnlocked(file, obj) {
     appendFileSync(file, JSON.stringify(obj) + "\n");
-    if (this._cache?.caps && obj.id && file === this.capsFile) {
-      const existing = this._cache.caps.get(obj.id);
-      if (obj.retired_at) this._cache.caps.delete(obj.id);
-      else this._cache.caps.set(obj.id, { ...(existing || {}), ...obj });
+    if (file === this.capsFile) {
+      this._cache = null;
+      this._capsStat = existsSync(file) ? statSync(file) : null;
+    } else if (file === this.tasksFile) {
+      this._cache = null;
+      this._tasksStat = existsSync(file) ? statSync(file) : null;
     } else {
       this._cache = null;
     }
@@ -84,7 +117,14 @@ export class CapabilityGraph {
    * a bumped `version`. The last line wins for that id.
    */
   capabilities() {
-    if (this._cache?.caps) return this._cache.caps;
+    return withFileLockSync(this.capsFile, () => this._capabilitiesUnlocked());
+  }
+
+  _capabilitiesUnlocked() {
+    const currentStat = existsSync(this.capsFile) ? statSync(this.capsFile) : null;
+    if (this._cache?.caps && currentStat && this._capsStat?.size === currentStat.size && this._capsStat?.mtimeMs === currentStat.mtimeMs) {
+      return this._cache.caps;
+    }
     const map = new Map();
     for (const line of this._readAll(this.capsFile)) {
       if (!line.id) continue;
@@ -96,6 +136,7 @@ export class CapabilityGraph {
       live.set(id, cap);
     }
     this._cache = { ...(this._cache || {}), caps: live };
+    this._capsStat = currentStat;
     return live;
   }
 
@@ -121,7 +162,9 @@ export class CapabilityGraph {
    */
   putCapability(cap) {
     if (!cap?.id) throw errors.invalidCapability("<no id>", { reason: "id required" });
-    const existing = this.getCapability(cap.id);
+    return withFileLockSync(this.capsFile, () => {
+    this._cache = null;
+    const existing = this._capabilitiesUnlocked().get(cap.id) || null;
     const now = Date.now();
 
     // Order matters:
@@ -153,8 +196,9 @@ export class CapabilityGraph {
       retired_at: cap.retired_at ?? existing?.retired_at ?? null,
     };
 
-    this._append(this.capsFile, node);
+    this._appendUnlocked(this.capsFile, node);
     return node;
+    });
   }
 
   /**
@@ -171,20 +215,20 @@ export class CapabilityGraph {
    * Safe to call on any size — skips below 10 MB.
    */
   compact({ thresholdMb = 10, keepArchives = 1 } = {}) {
+    return withFileLockSync(this.capsFile, () => {
     const st = existsSync(this.capsFile) ? statSync(this.capsFile) : null;
     if (!st) return { compacted: false, reason: "no_file" };
     const size_mb = st.size / 1024 / 1024;
     if (size_mb < thresholdMb) return { compacted: false, reason: "under_threshold", size_mb: Number(size_mb.toFixed(2)) };
-    const archive = join(this.dir, "capabilities.pre-compact-" + Date.now() + ".jsonl");
+    const archive = join(this.dir, "capabilities.pre-compact-" + Date.now() + "-" + randomBytes(3).toString("hex") + ".jsonl");
     copyFileSync(this.capsFile, archive);
+    const records = this._readAll(this.capsFile);
     const lines = readFileSync(this.capsFile, "utf8").split("\n").filter(Boolean);
     const byId = new Map();
     let parse_errors = 0;
-    for (const line of lines) {
-      try {
-        const o = JSON.parse(line);
-        if (o.id) byId.set(o.id, line);
-      } catch { parse_errors++; }
+    for (let index = 0; index < records.length; index++) {
+      const record = records[index];
+      if (record.id) byId.set(record.id, JSON.stringify(record));
     }
     if (parse_errors > 0) {
       const error = new Error(`refusing to compact ${this.capsFile}: ${parse_errors} malformed JSONL record(s); original data and archive preserved`);
@@ -193,8 +237,9 @@ export class CapabilityGraph {
       error.parse_errors = parse_errors;
       throw error;
     }
-    writeFileSync(this.capsFile, Array.from(byId.values()).join("\n") + "\n");
+    atomicWriteFile(this.capsFile, Array.from(byId.values()).join("\n") + "\n");
     this._cache = null;
+    this._capsStat = null;
     // Bound archive retention
     try {
       const all = readdirSync(this.dir)
@@ -213,11 +258,14 @@ export class CapabilityGraph {
       parse_errors,
       archive: archive.split("/").pop(),
     };
+    });
   }
 
   /** Retire a capability. Data stays; it just stops being selected. */
   retireCapability(id, reason = null) {
-    const existing = this.getCapability(id);
+    return withFileLockSync(this.capsFile, () => {
+    this._cache = null;
+    const existing = this._capabilitiesUnlocked().get(id) || null;
     if (!existing) throw errors.invalidCapability(id);
     const node = {
       ...existing,
@@ -226,8 +274,9 @@ export class CapabilityGraph {
       retired_reason: reason,
       updated_at: Date.now(),
     };
-    this._append(this.capsFile, node);
+    this._appendUnlocked(this.capsFile, node);
     return node;
+    });
   }
 
   /**
@@ -254,13 +303,21 @@ export class CapabilityGraph {
   // ---------- task views ----------
   /** Fold tasks.jsonl into current tasks. Same model as capabilities. */
   tasks() {
-    if (this._cache?.tasks) return this._cache.tasks;
+    return withFileLockSync(this.tasksFile, () => this._tasksUnlocked());
+  }
+
+  _tasksUnlocked() {
+    const currentStat = existsSync(this.tasksFile) ? statSync(this.tasksFile) : null;
+    if (this._cache?.tasks && currentStat && this._tasksStat?.size === currentStat.size && this._tasksStat?.mtimeMs === currentStat.mtimeMs) {
+      return this._cache.tasks;
+    }
     const map = new Map();
     for (const line of this._readAll(this.tasksFile)) {
       if (!line.id) continue;
       map.set(line.id, { ...(map.get(line.id) || {}), ...line });
     }
     this._cache = { ...(this._cache || {}), tasks: map };
+    this._tasksStat = currentStat;
     return map;
   }
 
