@@ -57,6 +57,6 @@ export async function goRun(sessions, { session, code, file, args = [], cwd, env
 }
 
 export async function goVersion() {
-  const r = await runSync("go", ["version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
+  const r = await runSync("go", ["version"], { timeout: 10000, env: buildSessionChildEnv({ hostEnv: process.env }) });
   return { version: (r.stdout || r.stderr || "").trim(), exit_code: r.exit_code };
 }
