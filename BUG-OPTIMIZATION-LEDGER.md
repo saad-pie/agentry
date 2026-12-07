@@ -19,7 +19,7 @@
 | BUG-009 | BUG | P0 | Auth bridge secrets | `src/runtime/auth_bridge.mjs` had a hard-coded default for `DSH_ADMIN_TOKEN`. | Removed fallback; startup now fails closed without injected `DSH_ADMIN_TOKEN`; covered by config tests. Commit `00cd8ac8`. | Implemented; local verification pending |
 | BUG-010 | BUG | P1 | Auth bridge CORS | Auth bridge returned wildcard CORS headers. | Added exact `AUTH_BRIDGE_ALLOWED_ORIGINS` allowlist; unlisted browser origins are rejected and no wildcard is emitted. Commit `00cd8ac8`. | Implemented; local verification pending |
 | BUG-011 | BUG | P2 | Documentation | The header comment in `src/mcp/tools.mjs` says “Seven primitives” while the registry includes eight tools (reason, check, search, build, build_from_plan, invoke, status, trace). | Correct the stale source comment and add a registry-count test. | Open |
-| BUG-012 | BUG | P0 | Auth bridge credential exposure | Provisioning response embeds the DSH user API key in a URL query parameter (`/?token=...`), which can leak through browser history, logs, analytics, and referrers. | Trace the external DSH client contract and replace query-token transport with a short-lived one-time exchange without breaking login. | Confirmed; P0 blocker |
+| BUG-012 | BUG | P0 | Auth bridge credential exposure | Provisioning response embeds the DSH user API key in a URL query parameter (`/?token=...`), which can leak through browser history, logs, analytics, and referrers. | Implement DSH-side one-time opaque-code redemption and secure session establishment specified in AUTH-HANDOFF-DESIGN.md; do not invent an unsupported endpoint. | Confirmed; P0 blocker; design started |
 | BUG-013 | BUG | P0 | Kernel API perimeter | Kernel HTTP API had no request authentication and accepted configurable host binding; every session/filesystem/process/language route was exposed to any reachable client if bound remotely. | Remote binding now requires either a single-tenant `AGENTRY_KERNEL_AUTH_TOKEN` or `AGENTRY_KERNEL_TENANT_TOKENS` mapping; every route resolves a tenant and uses scoped sessions/process ownership, active-request caps and per-tenant/IP rate limits. Commit `ee22066e` plus tenant-scope commits; local verification pending. | Partially implemented; local verification pending |
 | BUG-014 | BUG | P1 | HTTP request handling | Auth bridge accumulated the full request before enforcing its size cap; MCP/kernel destroyed sockets on oversized bodies instead of consistently draining and returning bounded errors. | Added shared bounded streaming reader, stable `BODY_TOO_LARGE` errors, request/header timeouts, active-request caps and per-client rate limits across auth bridge, MCP and kernel. Tests pending. | Implemented; local verification pending |
 | BUG-015 | BUG | P0 | Generated handler execution | `in_process_js` dynamically imports generated JavaScript into the Agentry process. Environment filtering and tenant data directories do not constrain the code's filesystem, network or process privileges. | Move generated handlers out of the Agentry process into an OS/container-isolated worker with explicit mounts, egress policy and resource limits before multi-tenant release. | Confirmed; P0 blocker |
@@ -40,7 +40,7 @@
 | RISK-007 | RISK | P1 | Graph | Graph replay skipped malformed JSONL lines; compaction also silently omitted malformed records. | Replay now fails closed with `GRAPH_CORRUPT` and file/line metadata; compaction refuses to rewrite corrupt input after preserving an archive. Two regression tests added. Commit `b331b902`; local verification pending. | Implemented; recovery tooling still open |
 | RISK-008 | RISK | P1 | Graph | Graph reads, capability read-modify-write, append, retirement and compaction now use a cross-process lock; cache refresh checks file size/mtime. | Run multi-process append/update/compact/read stress tests and crash injection. | Implemented; local verification pending |
 | RISK-009 | RISK | P1 | Events | Event rotation rewrites live log and prunes archives; concurrent writers may race. | Concurrent append/rotation and crash injection remain open. Separately, `EventLog.all()` and `recent()` now report malformed complete records instead of silently skipping them; two tests added in `aa097968`. | Partially mitigated; rotation race open |
-| RISK-010 | RISK | P1 | Session store | Session index writes use temp-write/fsync/rename and fail closed on corruption; session workspaces receive a seven-day recovery window. Cross-process index mutation serialization remains unverified. | Add multi-process create/update/reap tests and crash injection. | Partially mitigated; verification pending |
+| RISK-010 | RISK | P1 | Session store | Session index writes use temp-write/fsync/rename and fail closed on corruption; session workspaces receive a seven-day recovery window. Cross-process index mutation now uses the shared file lock. | Add crash injection, stale-lock/PID-reuse tests and concurrent create/update/reap coverage. | Cross-process create and lock exclusion verified repeatedly on Termux; crash recovery still open |
 | RISK-011 | RISK | P1 | Process supervisor | Restart policy, process limits, log bounds, and stop timeout need edge-case tests. | Added bounded restart count (default 5, max 50), capped exponential delay, pending-restart cancellation on stop, and a restart-limit test. Process-tree handling also added. Commit `31674629`; full local verification pending. | Partially mitigated; limits/log flood still need tests |
 | RISK-017 | RISK | P1 | MCP protocol | Batch requests are handled serially; SSE session lifecycle and notifications need conformance tests. | MCP conformance and concurrent client tests. | Open |
 | RISK-013 | RISK | P1 | Model registry | Refresh now preserves the last valid map on HTTP, parse, malformed and empty responses; snapshot exposes age/staleness and missing metadata counts. | Test provider outage, stale-age thresholds, and model-chain fallback under real provider payloads. | Partially mitigated; local verification pending |
@@ -61,7 +61,7 @@
 | OPT-005 | OPTIMIZATION | P2 | Providers | Circuit breakers and fallback latency improvements. | Error-rate and p95 latency by provider. | Open |
 | OPT-006 | OPTIMIZATION | P2 | Watchers | Jitter, bounded concurrency, and backpressure. | Tick duration, queue depth, retry storms. | Open |
 | OPT-007 | OPTIMIZATION | P2 | Logs | Structured, correlated, redacted logs. | Trace reconstruction and redaction tests. | Open |
-| OPT-008 | OPTIMIZATION | P2 | Package | Package `files` allowlist includes only active `src/`, `bin/`, `seed/`, README and SECURITY docs; tracked backup directories and tests are excluded. `.gitignore` now covers local runtime data and generated output. | Re-run `npm pack --dry-run` and inspect the final tarball after all Phase 2 changes. | Implemented; local verification pending |
+| OPT-008 | OPTIMIZATION | P2 | Package | Package `files` allowlist includes only active `src/`, `bin/`, `seed/`, README and SECURITY docs; tracked backup directories and tests are excluded. `.gitignore` now covers local runtime data and generated output. | Re-run `npm pack --dry-run` after subsequent Phase 2 changes. | Verified locally 2026-12-07; 159 files |
 | OPT-009 | OPTIMIZATION | P2 | CI | Add package smoke test and dependency audit to CI. | Node 22 pipeline evidence. | Open |
 
 ## Resolved / inherited from Phase 1
@@ -148,3 +148,22 @@ When an item changes, update its status and add the commit SHA, test name, and v
 
 
 | Pending | Fixed missing `existsSync` / `symlinkSync` imports exposed by Termux execution; tenant registry now consistently emits `INVALID_TENANT`; run-log retention now enforces both 5,000-record and 8 MiB bounds; synthesis-path test now checks hashed reference filenames. | Termux run exposed the original defects; rerun pending. |
+
+
+## Verified on Termux — 2026-12-07
+
+After pulling commit 80538c65 (atomic directory locks):
+
+- Lock exclusion test: passed 3 consecutive isolated runs.
+- Concurrent session creation test: passed 3 consecutive isolated runs.
+- Full session test file: 9/9 passed.
+- npm test: 84/84 passed, 0 failed.
+- npm run lint: passed.
+- npm audit: 0 vulnerabilities.
+- npm pack --dry-run: passed; 159 files.
+
+Environment: Termux/Android, Node.js 26.14.0, npm 12.2.3. These are local results supplied by the developer; they are not CI evidence. Node 22 verification and production security gates remain open.
+
+## Next active workstream: DSH credential handoff
+
+BUG-012 remains a confirmed P0. The auth bridge currently returns a DSH user API key inside a URL query parameter. The next implementation must be coordinated with the DSH application because a secure exchange requires DSH to redeem an opaque, short-lived, single-use code and create a session without exposing the long-lived API key to browser navigation. See AUTH-HANDOFF-DESIGN.md.

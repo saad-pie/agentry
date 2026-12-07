@@ -54,3 +54,8 @@ A secure release requires:
 - filesystem race and crash-recovery tests on supported deployment platforms;
 - full Node 22 CI, test, lint, package and dependency-audit evidence;
 - documentation that matches the actual supported adapter and language matrix.
+
+
+## Authentication handoff release blocker
+
+The auth bridge currently returns a DSH user API key in a URL query parameter. This is a confirmed credential-exposure risk. The target design is documented in AUTH-HANDOFF-DESIGN.md; it requires DSH-side one-time code issuance and atomic redemption. Until both sides are implemented and tested, do not treat this auth bridge as production-ready for multi-user use.

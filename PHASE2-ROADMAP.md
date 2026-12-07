@@ -2,7 +2,7 @@
 
 **Branch:** `fix/promotion-trial-isolation`  
 **Baseline commit:** `8a871c21ed68113a3b5c2c75cd653404550ea1e1`  
-**Status:** Active planning and audit. Items are not complete until code, tests, and reproducible evidence exist.
+**Status:** Active implementation. Local Termux verification on Node 26.14.0: 84/84 tests pass; lint passes; npm audit reports 0 vulnerabilities; npm pack --dry-run passes. Cross-process lock exclusion and concurrent session tests each passed three additional consecutive runs. These results do not close remaining production security gates.
 
 ## Operating rules
 
@@ -16,14 +16,17 @@
 
 ## Phase 2.0 — Baseline and repository integrity
 
-- [ ] Run `npm ci` on Node 22 (the CI image) and the developer's supported Node version.
-- [ ] Run `npm test`, `npm run lint`, `npm audit`, and `npm pack --dry-run`.
-- [ ] Verify the minimal lockfile is accepted by npm and matches package metadata.
-- [ ] Add a root README or remove the README package inclusion mismatch.
-- [ ] Inspect both tracked `src.bak*` trees against `src/`; decide whether to remove them or preserve them outside the package/repository.
-- [ ] Expand `.gitignore` for local runtime data, logs, temporary workspaces, and generated artifacts without ignoring source fixtures.
-- [ ] Inventory all 404 tree entries, including seeds, adapters, handlers, kernel, runtime, MCP, utilities, tests, and historical backups.
-- [ ] Establish a clean, reproducible baseline and archive command output.
+- [ ] Run npm ci and the complete validation on Node 22 (the CI image).
+- [x] Run npm test on Termux/Node 26.14.0: 84/84 passed (2026-12-07).
+- [x] Run npm run lint: all discovered .mjs files passed node --check.
+- [x] Run npm audit: 0 vulnerabilities.
+- [x] Run npm pack --dry-run: passed; package contains 159 files.
+- [ ] Verify the minimal lockfile is accepted by npm on Node 22 and matches package metadata.
+- [x] Add root README and SECURITY.md; both appear in package contents.
+- [ ] Semantically review tracked src.bak* trees before deciding whether to remove or preserve them.
+- [x] Expand .gitignore for local runtime data, logs, temporary workspaces, credentials, and generated artifacts.
+- [x] Inventory repository source, tests, adapters, handlers, kernel, runtime, MCP, utilities, and historical backups.
+- [x] Establish a reproducible local verification baseline; retain user-supplied Termux output in the project progress record.
 
 ## Phase 2.1 — Tenant identity and data isolation (P0)
 
@@ -55,10 +58,12 @@ Implementation status: `TenantRuntimeRegistry`, normalized per-request principal
 - [x] Remove the hard-coded DSH admin-token fallback; require injected secret configuration and fail closed (local verification pending).
 - [ ] Review Firebase API-key handling and document that API keys are identifiers, not user authentication.
 - [ ] Validate Firebase token issuer, audience, expiry, subject, and any required email/verification policy.
-- [ ] Replace the DSH API key in the auth-bridge handoff URL with a short-lived secure exchange; prevent key leakage in URLs, logs, referrers, or analytics.
+- [ ] Replace the DSH API key in the auth-bridge handoff URL with a short-lived secure exchange; prevent key leakage in URLs, logs, referrers, or analytics. Requirements are specified in AUTH-HANDOFF-DESIGN.md; implementation depends on confirming/adding a compatible DSH-side exchange endpoint.
 - [x] Add per-client/process-local rate limits, request timeouts and bounded concurrency for MCP, auth bridge and kernel (tests/local verification pending).
 - [x] Enforce bounded request bodies and return controlled 400/413 responses across auth bridge, MCP, and kernel; drain rejected request streams (tests pending).
 - [ ] Add authentication, CORS, origin, replay, expiry, and abuse tests.
+
+**Next active implementation section:** Phase 2.2 credential handoff redesign. Current code returns a URL containing the DSH user API key. Do not invent an endpoint or merely move the same long-lived key to another query parameter. DSH must atomically redeem a one-time opaque code and establish a secure session.
 
 ## Phase 2.3 — Kernel execution containment (P0)
 
@@ -203,3 +208,18 @@ A Phase 2 release is not complete until:
 - full test/lint/package/security checks pass on Node 22;
 - benchmark claims are reproducible and scoped;
 - documentation matches actual behavior.
+
+
+## Latest local verification record — 2026-12-07
+
+Environment: Termux on Android, Node.js 26.14.0, npm 12.2.3. Results supplied from the user's local checkout after pulling commit 80538c65.
+
+- Full test suite: **84 passed, 0 failed**.
+- Full session test file: **9 passed, 0 failed**.
+- Cross-process file-lock exclusion: **3 consecutive isolated runs passed**, plus the full-suite run.
+- Concurrent session creation: **3 consecutive isolated runs passed**, plus the full-suite run.
+- Lint/syntax check: **passed** (all discovered .mjs files).
+- npm audit: **0 vulnerabilities**.
+- npm pack --dry-run: **passed**, 159 files, package size 262.9 kB.
+
+These are local results, not GitLab CI results. Node 22 verification remains open. No production multi-tenant security claim is implied.
