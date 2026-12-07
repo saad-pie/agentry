@@ -33,9 +33,9 @@
 | RISK-004 | RISK | P0 | Filesystem | Session path guard includes realpath checks, but symlink race/TOCTOU and write-time path replacement need testing. | Concurrent symlink swap during writes and directory creation. | Open |
 | RISK-005 | RISK | P1 | MCP | Wildcard CORS is not an auth bypass by itself, but browser exposure and remote bind configuration need an explicit deployment policy. | Remote bind policy, bearer enforcement, and exact origin allowlist implemented; local integration tests added. | Mitigated pending local verification |
 | RISK-006 | RISK | P1 | Auth bridge | Firebase verification must be checked for issuer/audience/expiry and replay semantics; current helper delegates lookup to Identity Toolkit. | Invalid, expired, wrong-project, revoked token cases. | Open |
-| RISK-007 | RISK | P1 | Graph | Graph replay skips malformed JSONL lines; corruption can silently hide state. | Inject malformed middle and trailing records; verify alert/recovery. | Open |
+| RISK-007 | RISK | P1 | Graph | Graph replay skipped malformed JSONL lines; compaction also silently omitted malformed records. | Replay now fails closed with `GRAPH_CORRUPT` and file/line metadata; compaction refuses to rewrite corrupt input after preserving an archive. Two regression tests added. Commit `b331b902`; local verification pending. | Implemented; recovery tooling still open |
 | RISK-008 | RISK | P1 | Graph | Append, compaction, and cache invalidation across processes need concurrency testing. | Multi-process append/compact/read stress test. | Open |
-| RISK-009 | RISK | P1 | Events | Event rotation rewrites live log and prunes archives; concurrent writers may race. | Concurrent append during rotation and crash injection. | Open |
+| RISK-009 | RISK | P1 | Events | Event rotation rewrites live log and prunes archives; concurrent writers may race. | Concurrent append/rotation and crash injection remain open. Separately, `EventLog.all()` and `recent()` now report malformed complete records instead of silently skipping them; two tests added in `aa097968`. | Partially mitigated; rotation race open |
 | RISK-010 | RISK | P1 | Session store | Session index writes were direct, not atomic. | Atomic temp-write/fsync/rename implemented; corrupt index fails closed; 3 tests pass in `test/phase2-sessions.test.mjs` (commit `7525616c`). Add crash-injection test. | Mitigated; crash test pending |
 | RISK-011 | RISK | P1 | Process supervisor | Restart policy, process limits, log bounds, and stop timeout need edge-case tests. | Added bounded restart count (default 5, max 50), capped exponential delay, pending-restart cancellation on stop, and a restart-limit test. Process-tree handling also added. Commit `31674629`; full local verification pending. | Partially mitigated; limits/log flood still need tests |
 | RISK-017 | RISK | P1 | MCP protocol | Batch requests are handled serially; SSE session lifecycle and notifications need conformance tests. | MCP conformance and concurrent client tests. | Open |
@@ -108,3 +108,9 @@ When an item changes, update its status and add the commit SHA, test name, and v
 | Commit | Change | Verification |
 |---|---|---|
 | `31674629` | Bounded persistent-process restart attempts with capped exponential backoff; stop cancels pending restart; process-tree test now waits for descendant readiness. | `test/phase2-process-tree.test.mjs` includes restart-limit coverage; local run pending. |
+
+
+| Commit | Change | Verification |
+|---|---|---|
+| `b331b902` | Graph replay fails closed on malformed JSONL with file/line diagnostics; compaction preserves source/archive and refuses malformed input. | `test/phase2-graph-corruption.test.mjs` (2 tests) added; local run pending. |
+| `aa097968` | EventLog full/tail reads surface malformed persisted records instead of silently dropping evidence. | `test/phase2-event-corruption.test.mjs` (2 tests) added; local run pending. |

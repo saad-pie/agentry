@@ -78,7 +78,7 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 - [ ] Do not silently convert a corrupt session index into an empty store and later overwrite it.
 - [ ] Define cross-process locking for graph/event writes and compaction/rotation.
 - [ ] Make graph compaction crash-safe and verify backup/rename ordering.
-- [ ] Detect and report malformed JSONL records with file/line metadata; offer recovery tooling rather than silently skipping evidence.
+- [x] Detect and report malformed graph/event JSONL records instead of silently skipping evidence; graph reports file/line and compaction preserves corrupt source. Recovery tooling remains open (tests pending).
 - [ ] Test partial final lines, malformed middle lines, disk-full errors, permission errors, and abrupt termination.
 - [ ] Make event rotation atomic and reconcile retention documentation with actual archive deletion.
 - [ ] Ensure run recording failures are observable and do not hide invocation outcomes.
