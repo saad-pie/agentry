@@ -1,11 +1,13 @@
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadAuthBridgeConfig, isAllowedAuthOrigin } from "./auth_bridge_config.mjs";
 
 const PORT = 7866, HOST = "127.0.0.1";
+const AUTH_CONFIG = loadAuthBridgeConfig();
 const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || "AIzaSyCySKWHczC2XFxsZi2y0xfHvaFIxTeeUt0";
 const DSH_BASE = process.env.DSH_BASE_URL || "http://127.0.0.1:7861";
-const DSH_ADMIN = process.env.DSH_ADMIN_TOKEN || "dsh-admin-2024";
+const DSH_ADMIN = AUTH_CONFIG.dshAdminToken;
 const SPACE_HOST = process.env.SPACE_HOST || "saadpie1-deepseek-harness.hf.space";
 const WORKSPACES_DIR = "/tmp/home/.dsh/agentry-workspaces";
 const DEFAULT_AGENTS_MD = join(WORKSPACES_DIR, "default", "AGENTS.md");
@@ -69,9 +71,17 @@ async function ensureWorkspace(uid) {
   return { workspace_id: created.id };
 }
 
-function send(res, status, body) {
+function send(res, status, body, origin) {
   const s = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(s), "access-control-allow-origin": "*" });
+  const headers = {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(s),
+    "vary": "Origin",
+  };
+  if (origin && isAllowedAuthOrigin(origin, AUTH_CONFIG.allowedOrigins)) {
+    headers["access-control-allow-origin"] = origin;
+  }
+  res.writeHead(status, headers);
   res.end(s);
 }
 
@@ -85,30 +95,41 @@ async function readBody(req) {
 }
 
 const server = createServer(async (req, res) => {
+  const origin = req.headers.origin;
+  if (origin && !isAllowedAuthOrigin(origin, AUTH_CONFIG.allowedOrigins)) {
+    return send(res, 403, { ok: false, error: "origin_not_allowed" });
+  }
   if (req.method === "OPTIONS") {
-    res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "86400" });
+    if (!origin) return send(res, 403, { ok: false, error: "origin_required" });
+    res.writeHead(204, {
+      "access-control-allow-origin": origin,
+      "access-control-allow-methods": "POST, OPTIONS",
+      "access-control-allow-headers": "content-type",
+      "access-control-max-age": "86400",
+      "vary": "Origin",
+    });
     return res.end();
   }
-  if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, service: "auth-bridge" });
+  if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, service: "auth-bridge" }, origin);
   if (req.method === "POST" && req.url === "/api/auth/provision") {
     let parsed;
     try { parsed = JSON.parse(await readBody(req)); }
-    catch (e) { return send(res, 400, { ok: false, error: "invalid_json", detail: e.message }); }
+    catch (e) { return send(res, 400, { ok: false, error: "invalid_json", detail: e.message }, origin); }
     const { id_token, email } = parsed;
-    if (!id_token || typeof id_token !== "string") return send(res, 400, { ok: false, error: "missing_id_token" });
+    if (!id_token || typeof id_token !== "string") return send(res, 400, { ok: false, error: "missing_id_token" }, origin);
     try {
       const user = await verifyFirebaseToken(id_token);
       const uid = user.localId;
       if (!uid) throw new Error("firebase returned no localId");
       const dshUser = await ensureDshUser(uid);
       const ws = await ensureWorkspace(uid);
-      return send(res, 200, { ok: true, url: "https://" + SPACE_HOST + "/?token=" + dshUser.api_key, uid, email: user.email || email, workspace_id: ws.workspace_id });
+      return send(res, 200, { ok: true, url: "https://" + SPACE_HOST + "/?token=" + dshUser.api_key, uid, email: user.email || email, workspace_id: ws.workspace_id }, origin);
     } catch (e) {
       console.error("[auth-bridge] provision failed:", e.message);
-      return send(res, 500, { ok: false, error: "provision_failed", detail: String(e.message).slice(0, 400) });
+      return send(res, 500, { ok: false, error: "provision_failed", detail: String(e.message).slice(0, 400) }, origin);
     }
   }
-  send(res, 404, { ok: false, error: "not_found", path: req.url });
+  send(res, 404, { ok: false, error: "not_found", path: req.url }, origin);
 });
 
 server.listen(PORT, HOST, () => {
