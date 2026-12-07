@@ -47,3 +47,19 @@ test("session index persistence uses atomic temporary replacement", (t) => {
   assert.equal(JSON.parse(readFileSync(index, "utf8"))["atomic-session"].id, "atomic-session");
   assert.deepEqual(readdirSync(join(root, "sessions")), ["index.json"]);
 });
+
+
+test("sessions with the same id are partitioned by tenant", (t) => {
+  const root = tempRoot(t);
+  const store = new SessionStore({ root });
+  const tenantA = store.forTenant("tenant-a");
+  const tenantB = store.forTenant("tenant-b");
+  const a = tenantA.create({ id: "shared-name" }).session;
+  const b = tenantB.create({ id: "shared-name" }).session;
+  assert.notEqual(a.root, b.root);
+  assert.equal(tenantA.get("shared-name").tenant_id, "tenant-a");
+  assert.equal(tenantB.get("shared-name").tenant_id, "tenant-b");
+  assert.equal(store.get("shared-name"), null);
+  assert.equal(tenantA.list().length, 1);
+  assert.equal(tenantB.list().length, 1);
+});
