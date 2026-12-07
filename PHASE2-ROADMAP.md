@@ -62,7 +62,7 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 - [ ] Remove ambient host secrets from child-process environments; use explicit allowlisted environment variables.
 - [ ] Define command and executable allowlists or a deliberate policy for arbitrary execution.
 - [ ] Enforce CPU, memory, process-count, disk, output, and wall-clock quotas.
-- [ ] Ensure timeout/stop kills the complete process tree, not only the immediate child.
+- [x] Shell and persistent-process timeout/stop/reap now signal the complete POSIX process group; Windows uses direct-child fallback (integration verification pending).
 - [ ] Bound process logs and protect them from secret disclosure.
 - [ ] Review restart policies for runaway restart loops and backoff.
 - [ ] Harden path resolution against traversal, symlink races, and time-of-check/time-of-use gaps.

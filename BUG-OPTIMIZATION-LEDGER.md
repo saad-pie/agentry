@@ -20,6 +20,7 @@
 | BUG-010 | BUG | P1 | Auth bridge CORS | Auth bridge returned wildcard CORS headers. | Added exact `AUTH_BRIDGE_ALLOWED_ORIGINS` allowlist; unlisted browser origins are rejected and no wildcard is emitted. Commit `00cd8ac8`. | Implemented; local verification pending |
 | BUG-011 | BUG | P2 | Documentation | The header comment in `src/mcp/tools.mjs` says “Seven primitives” while the registry includes eight tools (reason, check, search, build, build_from_plan, invoke, status, trace). | Correct the stale source comment and add a registry-count test. | Open |
 | BUG-012 | BUG | P1 | Auth bridge credential exposure | Provisioning response embeds the DSH user API key in a URL query parameter (`/?token=...`), which can leak through browser history, logs, analytics, and referrers. | Trace the external DSH client contract and replace query-token transport with a safer handoff without breaking login. | Confirmed; compatibility investigation required |
+| BUG-013 | BUG | P0 | Kernel API perimeter | Kernel HTTP API had no request authentication and accepted configurable host binding; every session/filesystem/process/language route was exposed to any reachable client if bound remotely. | Remote binding now requires `AGENTRY_KERNEL_AUTH_TOKEN`; bearer auth is checked on every route. Commit `ee22066e`; local verification pending. | Implemented; local verification pending |
 | RISK-012 | RISK | P1 | Documentation/compatibility | `AGENTS.md` adapter/build matrix and language claims need to be reconciled with current renderer, installer, and tests. | Generate a verified capability matrix. | Open |
 
 ## Risks requiring reproduction or deeper audit
@@ -28,7 +29,7 @@
 |---|---|---:|---|---|---|---|
 | RISK-001 | RISK | P0 | Multi-tenant | Confirmed: MCP calls use a fixed tenant; graph and event storage are shared; invoke does not check tenant ownership. | Implement storage partitioning and authorization; two-principal cross-tenant read/write/invoke tests. | Confirmed; P0 design required |
 | RISK-002 | RISK | P0 | Kernel | Child processes previously inherited host environment by default. | Host allowlist implemented; 3 regression tests pass in `test/phase2-child-env.test.mjs` (commit `c1af5a12`). Add process-level integration coverage. | Mitigated; integration test pending |
-| RISK-003 | RISK | P0 | Kernel | Process stop/timeout may kill only direct child; descendant behavior needs verification. | Spawn process tree, stop parent, verify descendants gone. | Open |
+| RISK-003 | RISK | P0 | Kernel | Process stop/timeout previously targeted only direct child processes. | Shell and persistent-process launches now create process groups on POSIX; stop/timeout/reap signal the group. Descendant integration test added. Commit `43597302`; local verification pending. | Implemented; local verification pending |
 | RISK-004 | RISK | P0 | Filesystem | Session path guard includes realpath checks, but symlink race/TOCTOU and write-time path replacement need testing. | Concurrent symlink swap during writes and directory creation. | Open |
 | RISK-005 | RISK | P1 | MCP | Wildcard CORS is not an auth bypass by itself, but browser exposure and remote bind configuration need an explicit deployment policy. | Remote bind policy, bearer enforcement, and exact origin allowlist implemented; local integration tests added. | Mitigated pending local verification |
 | RISK-006 | RISK | P1 | Auth bridge | Firebase verification must be checked for issuer/audience/expiry and replay semantics; current helper delegates lookup to Identity Toolkit. | Invalid, expired, wrong-project, revoked token cases. | Open |
@@ -96,3 +97,9 @@ When an item changes, update its status and add the commit SHA, test name, and v
 | `ff591427` | Allow valid CORS preflight before bearer authentication; correct SSE heartbeat line endings. | Included in MCP security test batch. |
 | `e582d81c` | Cover allowed and rejected MCP preflight requests. | Local run pending. |
 
+
+
+| Commit | Change | Verification |
+|---|---|---|
+| `ee22066e` | Kernel API remote binds require `AGENTRY_KERNEL_AUTH_TOKEN`; bearer authentication protects every route. | `test/phase2-kernel-security.test.mjs` added; local run pending. |
+| `43597302` | Shell and persistent child-process stop/timeout/reap target process groups on POSIX; stop cancels pending restart. | `test/phase2-process-tree.test.mjs` added; local run pending. |
