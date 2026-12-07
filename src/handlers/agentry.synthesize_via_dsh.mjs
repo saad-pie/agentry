@@ -365,6 +365,7 @@ function formatTraceEmail(t) {
 }
 
 export default async function agentrySynthesizeViaDsh(input, ctx) {
+  const { handlersDir: HANDLERS_DIR, seedsDir: SEEDS_DIR } = synthesisPaths(ctx);
   const { capability_id, intent, wanted_kind, wanted_description, accepts_hint, produces_hint, timeout_ms, model_tier } = input || {};
   const _tier = model_tier || "balanced";
   if (!capability_id) throw new Error("agentry.synthesize_via_dsh requires capability_id");

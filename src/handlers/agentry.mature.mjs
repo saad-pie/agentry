@@ -274,6 +274,7 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
 }
 
 export default async function agentryMature(input, ctx) {
+  const { handlersDir: HANDLERS_DIR, seedsDir: SEEDS_DIR } = synthesisPaths(ctx);
   const { capability_id, rubric, probe_input, model_tier } = input || {};
   const _tierCfg = resolveTier(model_tier || "auto", { prompt: rubric });
   const _tierChain = _tierCfg.models;

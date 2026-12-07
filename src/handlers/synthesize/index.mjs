@@ -657,7 +657,7 @@ export default async function agentrySynthesize(input, ctx) {
         elapsed_ms: Date.now() - started,
         error_class: String(_err.message || "unknown").replace(/^agentry\.synthesize:\s*/, "").split(":")[0].slice(0, 80).trim() || "unknown",
         used_composition: false,
-      });
+      }, ctx);
     } catch (_re) {}
     throw _err;
   }
