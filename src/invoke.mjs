@@ -94,7 +94,11 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       // invoke other capabilities through the same boundary.
       invoke: (otherCapId, otherInput, otherCtx = {}) =>
         invoke(deps, otherCapId, otherInput, {
+          ...context,
           ...otherCtx,
+          // Nested handlers may add metadata but cannot switch the tenant
+          // established at the outer authenticated boundary.
+          tenant: context.tenant ?? otherCtx.tenant,
           task_id: otherCtx.task_id ?? context.task_id,
         }),
     });

@@ -32,7 +32,7 @@ export class TenantRuntimeRegistry {
     const pending = (async () => {
       const dir = this._tenantDir(key);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const config = loadConfig({ dir });
+      const config = loadConfig({ dir, tenantId: key });
       const runtime = await this.runtimeFactory(config, key);
       await runtime.boot();
       if (this.startRuntime) runtime.start();

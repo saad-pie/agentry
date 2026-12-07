@@ -17,6 +17,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 export class Runtime {
   constructor(opts = {}) {
     this.config = opts.config || loadConfig();
+    this.tenantId = this.config.tenantId || "local";
     this.graph = new CapabilityGraph({ dir: this.config.dir });
     this.events = new EventLog({ dir: this.config.dir });
     this.deps = { graph: this.graph, events: this.events, config: this.config };
@@ -231,7 +232,7 @@ export class Runtime {
     const batch = due.slice(0, maxPerTick);
     if (!batch.length) return { considered: due.length, promoted: 0 };
     const results = await Promise.allSettled(batch.map(cap =>
-      this.invoke("agentry.promote", { capability_id: cap.id }, { tenant: "local", by: "runtime.promotion_tick" })
+      this.invoke("agentry.promote", { capability_id: cap.id }, { tenant: this.tenantId, by: "runtime.promotion_tick" })
     ));
     const summary = results.map((result, i) => ({
       capability_id: batch[i].id,
@@ -250,9 +251,9 @@ export class Runtime {
     return invoke(this.deps, capabilityId, input, context);
   }
   createWatch(spec) {
-    return this.invoke("watcher.polling", spec, { tenant: "local", by: "runtime" });
+    return this.invoke("watcher.polling", spec, { tenant: this.tenantId, by: "runtime" });
   }
   notify(spec, channel = "notify.console") {
-    return this.invoke(channel, spec, { tenant: "local", by: "runtime" });
+    return this.invoke(channel, spec, { tenant: this.tenantId, by: "runtime" });
   }
 }

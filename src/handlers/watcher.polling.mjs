@@ -82,7 +82,7 @@ export async function pollWatch(deps, watch) {
 
   try {
     const result = await invoke(deps, watch.source, { query: watch.query, limit: 30 }, {
-      task_id: null, tenant: "local", by: "runtime",
+      task_id: null, tenant: deps.config.tenantId || "local", by: "runtime",
     });
     if (result.ok && Array.isArray(result.output?.candidates)) {
       candidates = result.output.candidates;
