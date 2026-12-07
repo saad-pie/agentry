@@ -72,6 +72,6 @@ export async function dotnetRun(sessions, { session, code, file, args = [], cwd,
 }
 
 export async function dotnetVersion() {
-  const r = await runSync("dotnet", ["--version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
+  const r = await runSync("dotnet", ["--version"], { timeout: 10000, env: buildSessionChildEnv({ hostEnv: process.env }) });
   return { version: (r.stdout || r.stderr || "").trim(), exit_code: r.exit_code };
 }
