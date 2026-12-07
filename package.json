@@ -36,8 +36,5 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/saad-pie/agentry.git"
-  },
-  "dependencies": {
-    "nodemailer": "^10.1.1"
   }
 }
