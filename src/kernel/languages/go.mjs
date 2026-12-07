@@ -1,4 +1,5 @@
 // agentry/src/kernel/languages/go.mjs
+import { buildChildEnv } from "../child_env.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +30,7 @@ export function goRun(sessions, { session, code, file, args = [], cwd, env = {},
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
   mergedEnv.PATH = "/usr/local/go/bin:" + (mergedEnv.PATH || "");
   mergedEnv.GO111MODULE = "on";
   if (!mergedEnv.GOCACHE) mergedEnv.GOCACHE = "/tmp/home/.cache/go-build";
@@ -44,6 +45,6 @@ export function goRun(sessions, { session, code, file, args = [], cwd, env = {},
 }
 
 export function goVersion() {
-  const r = runSync("go", ["version"], { timeout: 10000 });
+  const r = runSync("go", ["version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
   return { version: (r.stdout || r.stderr || "").trim(), exit_code: r.exit_code };
 }

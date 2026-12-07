@@ -1,4 +1,5 @@
 // agentry/src/kernel/languages/dotnet.mjs
+import { buildChildEnv } from "../child_env.mjs";
 // .NET 8 — writes Program.cs, creates project if needed, runs dotnet run.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -31,11 +32,17 @@ export async function dotnetRun(sessions, { session, code, file, args = [], cwd,
     source = fs.readFileSync(filePath, "utf8");
   }
 
-  const mergedEnv = { ...process.env, ...s.env, ...env };
-  mergedEnv.DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = "1";
-  mergedEnv.DOTNET_CLI_TELEMETRY_OPTOUT = "1";
-  mergedEnv.DOTNET_NOLOGO = "1";
-  mergedEnv.DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1";
+  const mergedEnv = buildChildEnv({
+    hostEnv: process.env,
+    sessionEnv: s.env,
+    explicitEnv: {
+      ...env,
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1",
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+      DOTNET_NOLOGO: "1",
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1",
+    },
+  });
 
   const csproj = join(projDir, projName + ".csproj");
 
@@ -58,6 +65,6 @@ export async function dotnetRun(sessions, { session, code, file, args = [], cwd,
 }
 
 export function dotnetVersion() {
-  const r = runSync("dotnet", ["--version"], { timeout: 10000 });
+  const r = runSync("dotnet", ["--version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
   return { version: (r.stdout || r.stderr || "").trim(), exit_code: r.exit_code };
 }

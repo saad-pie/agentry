@@ -1,4 +1,5 @@
 // agentry/src/kernel/languages/python.mjs
+import { buildChildEnv } from "../child_env.mjs";
 //
 // Python runtime primitives. Session-isolated via per-session venv.
 //
@@ -64,7 +65,7 @@ function ensureVenv(sessions, session) {
 
   const s = sessions.get(session);
   const cwd = sessionRoot(sessions, session);
-  const env = { ...process.env, ...s.env };
+  const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env });
 
   mkdirSync(vp, { recursive: true });
   const r = runSync("python3", ["-m", "venv", vp], {
@@ -119,7 +120,7 @@ export function pythonRun(sessions, shell, { session, code, file, args = [], cwd
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessionRoot(sessions, session);
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
   const python = choosePython(sessions, session);
 
   const r = spawnSync(python, [scriptPath, ...args], {
@@ -175,7 +176,7 @@ export function pythonInstall(sessions, { session, packages = [], upgrade = fals
   args.push(...packages);
 
   const cwd = sessionRoot(sessions, session);
-  const env = { ...process.env, ...s.env };
+  const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env });
 
   const r = runSync(pip, args, { cwd, env, timeout: timeout_ms });
   if (r.exit_code !== 0) {
@@ -201,7 +202,7 @@ export function pythonVersion(sessions, { session }) {
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
   const python = choosePython(sessions, session);
-  const r = runSync(python, ["--version"]);
+  const r = runSync(python, ["--version"], { env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env }) });
   return {
     version: (r.stdout || r.stderr || "").trim(),
     exit_code: r.exit_code,

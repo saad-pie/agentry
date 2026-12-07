@@ -1,4 +1,5 @@
 // agentry/src/kernel/languages/java.mjs
+import { buildChildEnv } from "../child_env.mjs";
 // Java 17+ — single .java file, javac + java.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -40,7 +41,7 @@ export function javaRun(sessions, { session, code, file, args = [], cwd, env = {
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
 
   const cmp = runSync("javac", [scriptPath], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms });
   if (cmp.exit_code !== 0) {
@@ -55,6 +56,6 @@ export function javaRun(sessions, { session, code, file, args = [], cwd, env = {
 }
 
 export function javaVersion() {
-  const r = runSync("java", ["-version"], { timeout: 10000 });
+  const r = runSync("java", ["-version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
   return { version: (r.stderr || r.stdout || "").trim(), exit_code: r.exit_code };
 }

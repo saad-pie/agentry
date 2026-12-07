@@ -1,4 +1,5 @@
 // agentry/src/kernel/languages/node.mjs
+import { buildChildEnv } from "../child_env.mjs";
 //
 // Node.js runtime primitives. Runs JS files, installs npm packages,
 // runs npx. Uses the same Node binary that runs the kernel.
@@ -36,7 +37,7 @@ export function nodeRun(sessions, { session, code, file, args = [], cwd, env = {
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
 
   const r = spawnSync(process.execPath, [scriptPath, ...args], {
     cwd: absCwd,
@@ -90,7 +91,7 @@ export function nodeInstall(sessions, { session, packages = [], dev = false, tim
 
   const r = spawnSync("npm", args, {
     cwd,
-    env: { ...process.env, ...s.env },
+    env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env }),
     timeout: timeout_ms,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,

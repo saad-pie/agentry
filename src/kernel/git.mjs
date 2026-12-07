@@ -1,4 +1,5 @@
 // agentry/src/kernel/git.mjs
+import { buildChildEnv } from "./child_env.mjs";
 //
 // Git primitives. Clone, status, commit, log. Uses the system git
 // binary. All operations are confined to the session's root.
@@ -16,12 +17,11 @@ function git(sessions, session, args, { cwd, timeout_ms = DEFAULT_TIMEOUT_MS } =
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
   const r = spawnSync("git", args, {
     cwd: absCwd,
-    env: {
-      ...process.env,
-      ...s.env,
-      GIT_TERMINAL_PROMPT: "0",
-      GIT_ASKPASS: "echo",
-    },
+    env: buildChildEnv({
+      hostEnv: process.env,
+      sessionEnv: s.env,
+      explicitEnv: { GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo" },
+    }),
     timeout: timeout_ms,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,

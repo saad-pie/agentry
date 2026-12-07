@@ -1,4 +1,5 @@
 // agentry/src/kernel/languages/rust.mjs
+import { buildChildEnv } from "../child_env.mjs";
 // Rust runtime — writes .rs file, runs `rust-script` which handles
 // inline cargo blocks (//! ```cargo ... ```) for crate deps.
 import { spawnSync } from "node:child_process";
@@ -42,7 +43,7 @@ export function rustRun(sessions, { session, code, file, args = [], cwd, env = {
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env, });
   mergedEnv.PATH = "/root/.cargo/bin:" + (mergedEnv.PATH || "");
 
   // Prefer rust-script (handles inline cargo deps). Fallback to plain rustc.
@@ -60,7 +61,7 @@ export function rustRun(sessions, { session, code, file, args = [], cwd, env = {
 }
 
 export function rustVersion() {
-  const r = runSync("rustc", ["--version"], { timeout: 10000 });
-  const rr = runSync("rust-script", ["--version"], { timeout: 10000 });
+  const r = runSync("rustc", ["--version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
+  const rr = runSync("rust-script", ["--version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
   return { version: (r.stdout || r.stderr || "").trim(), rust_script: (rr.stdout || rr.stderr || "").trim(), exit_code: r.exit_code };
 }
