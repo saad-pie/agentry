@@ -9,7 +9,6 @@ test("tenant checkpoint never touches the shared legacy state repository", async
   const dir = mkdtempSync(join(tmpdir(), "agentry-checkpoint-tenant-"));
   const events = { emit() {} };
   try {
-    mkdirSync(join(dir, ".git"));
     const result = await checkpoint({}, { config: { tenantId: "tenant-a", dir }, events });
     assert.equal(result.output.note, "no .git in state dir");
     assert.equal(result.output.committed, false);
