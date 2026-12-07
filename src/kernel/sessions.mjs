@@ -3,7 +3,7 @@
 // Session store. Each tenant/session has a distinct workspace root,
 // cwd, environment and process ownership boundary.
 
-import { mkdirSync, readFileSync, writeFileSync, realpathSync, lstatSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, chmodSync, readFileSync, writeFileSync, realpathSync, lstatSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve, normalize, relative, isAbsolute, dirname } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
@@ -27,8 +27,11 @@ export class SessionStore {
     this.sessionsFile = join(root, SESSION_DIR_NAME, "index.json");
     this.workRoot = join(root, WORK_DIR_NAME);
     this.trashRoot = join(this.workRoot, ".trash");
-    mkdirSync(join(root, SESSION_DIR_NAME), { recursive: true });
-    mkdirSync(this.workRoot, { recursive: true });
+    const sessionsDir = join(root, SESSION_DIR_NAME);
+    mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
+    chmodSync(sessionsDir, 0o700);
+    mkdirSync(this.workRoot, { recursive: true, mode: 0o700 });
+    chmodSync(this.workRoot, 0o700);
     this.workRootReal = realpathSync(this.workRoot);
     mkdirSync(this.trashRoot, { recursive: true, mode: 0o700 });
     this._withStoreLock(() => this._cache);
