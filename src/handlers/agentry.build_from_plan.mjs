@@ -4,7 +4,7 @@
 import { writeFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { synthesisPaths } from "./synthesize/config.mjs";
+import { synthesisPaths, capabilityHandlerPath, capabilitySeedPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
 
 

@@ -3,6 +3,7 @@
 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const HANDLERS_DIR = process.env.AGENTRY_HANDLERS_DIR
@@ -43,3 +44,23 @@ export const MODEL_CHAIN = [
   { provider: "google", model: "gemini-2.5-flash" },
 ];
 
+
+export function capabilityFileName(capabilityId, extension = ".mjs", prefix = "") {
+  if (typeof capabilityId !== "string" || !capabilityId.trim() || capabilityId.length > 512) {
+    const error = new Error("capability id must be a non-empty string of at most 512 characters");
+    error.code = "INVALID_REQUEST";
+    throw error;
+  }
+  const digest = createHash("sha256").update(capabilityId).digest("hex");
+  return `${prefix}${digest}${extension}`;
+}
+
+export function capabilityHandlerPath(ctx, capabilityId, prefix = "") {
+  const { handlersDir } = synthesisPaths(ctx);
+  return join(handlersDir, capabilityFileName(capabilityId, ".mjs", prefix));
+}
+
+export function capabilitySeedPath(ctx, capabilityId) {
+  const { seedsDir } = synthesisPaths(ctx);
+  return join(seedsDir, capabilityFileName(capabilityId, ".json"));
+}

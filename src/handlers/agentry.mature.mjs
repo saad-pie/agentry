@@ -16,7 +16,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scoreOutput } from "../runtime/quality.mjs";
 import { resolveTier } from "../model_tiers.mjs";
-import { synthesisPaths } from "./synthesize/config.mjs";
+import { synthesisPaths, capabilityHandlerPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));

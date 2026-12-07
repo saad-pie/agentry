@@ -5,7 +5,7 @@
 
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { synthesisPaths } from "./config.mjs";
+import { synthesisPaths, capabilityFileName } from "./config.mjs";
 
 
 export function emitTrace(events, payload) {
@@ -102,7 +102,7 @@ export function writeReference(rec, ctx) {
         used_composition: rec.used_composition === true,
       },
     };
-    const path = join(referencesDir, rec.capability_id + ".json");
+    const path = join(referencesDir, capabilityFileName(rec.capability_id, ".json"));
     writeFileSync(path, JSON.stringify(doc, null, 2));
     return { ok: true, path };
   } catch (e) {

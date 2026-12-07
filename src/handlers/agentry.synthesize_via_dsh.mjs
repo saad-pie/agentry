@@ -25,7 +25,7 @@ import { spawnSync } from "node:child_process";
 import { extractJson } from "./synthesize/validate/json.mjs";
 import { pickReferenceHandlers, formatReferences } from "./synthesize/references.mjs";
 import { recordOutcome, writeReference } from "./synthesize/outcomes.mjs";
-import { synthesisPaths } from "./synthesize/config.mjs";
+import { synthesisPaths, capabilityHandlerPath, capabilitySeedPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const INSTALLER_PATH = "/tmp/home/.dsh/node_modules/agentry/src/runtime/installer.mjs";
