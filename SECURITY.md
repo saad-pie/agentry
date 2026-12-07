@@ -34,7 +34,7 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 - FIREBASE_API_KEY identifies a Firebase project; it is not a user credential and must not be treated as authentication.
 - Never place DSH API keys, bearer tokens, provider keys or session secrets in logs, URLs, referrers or analytics.
 - A trusted principal must be derived from verified credentials, never from a caller-supplied tenant field.
-- User identity and roles are audit metadata today; complete role-based authorization remains an open workstream.
+- User identity and roles are audit metadata today; complete role-based authorization remains an open workstream. Tenant-level data isolation does not imply user-level isolation within a tenant.
 
 ## Data integrity and recovery
 

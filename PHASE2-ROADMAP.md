@@ -30,6 +30,8 @@
 The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP context argument. The auth bridge provisions DSH users/workspaces, but the inspected code does not demonstrate that those identities scope Agentry's graph, events, capabilities, sessions, or invocation context.
 
 - [ ] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID.
+- [ ] Define an explicit RBAC matrix for owner/admin/member/service roles.
+- [ ] Enforce role checks at both MCP tool and capability invocation boundaries; nested invocations must not be able to escalate roles.
 - [ ] Authenticate every remote MCP request; reject missing, invalid, expired, or wrong-audience credentials.
 - [ ] Derive tenant identity from verified credentials only; never trust a caller-supplied tenant field.
 - [ ] Propagate principal context through every MCP tool, invoke, nested invoke, watcher, discovery job, and background task.
