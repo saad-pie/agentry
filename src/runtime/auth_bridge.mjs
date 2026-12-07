@@ -60,8 +60,13 @@ async function ensureWorkspace(uid) {
   const wsRel = relative(WORKSPACES_REAL, wsReal);
   if (!wsRel || wsRel.startsWith("..") || isAbsolute(wsRel)) throw new Error("user workspace escapes configured workspaces root");
   const agentsPath = join(wsPath, "AGENTS.md");
-  if (existsSync(agentsPath) && lstatSync(agentsPath).isSymbolicLink()) throw new Error("workspace AGENTS.md cannot be a symbolic link");
-  if (!existsSync(agentsPath) && existsSync(DEFAULT_AGENTS_MD)) copyFileSync(DEFAULT_AGENTS_MD, agentsPath);
+  let agentsStat = null;
+  try { agentsStat = lstatSync(agentsPath); } catch (error) { if (error?.code !== "ENOENT") throw error; }
+  if (agentsStat?.isSymbolicLink()) throw new Error("workspace AGENTS.md cannot be a symbolic link");
+  if (!agentsStat && existsSync(DEFAULT_AGENTS_MD)) {
+    copyFileSync(DEFAULT_AGENTS_MD, agentsPath);
+    chmodSync(agentsPath, 0o600);
+  }
   const listRes = await fetch(DSH_BASE + "/api/dsh/workspaces", {
     headers: { "x-api-key": DSH_ADMIN }, signal: AbortSignal.timeout(5000),
   });
