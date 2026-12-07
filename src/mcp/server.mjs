@@ -236,6 +236,9 @@ export function createMcpServer({ context = {}, authToken, authenticateRequest, 
     return json(res, 405, rpcError(null, -32600, "Method not allowed"), cors);
   });
 
+  server.requestTimeout = 30_000;
+  server.headersTimeout = 35_000;
+  server.keepAliveTimeout = 5_000;
   return server;
 }
 

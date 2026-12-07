@@ -150,6 +150,10 @@ const server = createServer(async (req, res) => {
   }
 });
 
+server.requestTimeout = 30_000;
+server.headersTimeout = 35_000;
+server.keepAliveTimeout = 5_000;
+
 server.listen(PORT, HOST, () => {
   console.log(`[agentry-kernel] listening on http://${HOST}:${PORT}`);
   console.log(`[agentry-kernel] root: ${ROOT}`);

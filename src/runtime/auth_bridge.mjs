@@ -129,7 +129,9 @@ const server = createServer(async (req, res) => {
     try {
       const user = await verifyFirebaseToken(id_token);
       const uid = user.localId;
-      if (!uid) throw new Error("firebase returned no localId");
+      if (typeof uid !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
+        throw new Error("firebase returned an invalid localId");
+      }
       const dshUser = await ensureDshUser(uid);
       const ws = await ensureWorkspace(uid);
       return send(res, 200, { ok: true, url: "https://" + SPACE_HOST + "/?token=" + dshUser.api_key, uid, email: user.email || email, workspace_id: ws.workspace_id }, origin);
@@ -140,6 +142,10 @@ const server = createServer(async (req, res) => {
   }
   send(res, 404, { ok: false, error: "not_found", path: req.url }, origin);
 });
+
+server.requestTimeout = 30_000;
+server.headersTimeout = 35_000;
+server.keepAliveTimeout = 5_000;
 
 server.listen(PORT, HOST, () => {
   console.log("[auth-bridge] listening on http://" + HOST + ":" + PORT);
