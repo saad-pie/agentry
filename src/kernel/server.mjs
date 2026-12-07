@@ -11,10 +11,13 @@ import { javaRun, javaVersion } from "./languages/java.mjs";
 import { dotnetRun, dotnetVersion } from "./languages/dotnet.mjs";
 import { gitClone, gitStatus, gitCommit, gitLog, gitVersion } from "./git.mjs";
 import { ProcStore } from "./procs.mjs";
+import { assertKernelBindPolicy, isAuthorizedKernelRequest } from "./security.mjs";
 
 const PORT = Number(process.env.AGENTRY_KERNEL_PORT || 7864);
 const HOST = process.env.AGENTRY_KERNEL_HOST || "127.0.0.1";
 const ROOT = process.env.AGENTRY_KERNEL_ROOT || "/tmp/home/.dsh/agentry-kernel";
+const AUTH_TOKEN = process.env.AGENTRY_KERNEL_AUTH_TOKEN || "";
+assertKernelBindPolicy(HOST, AUTH_TOKEN);
 
 const sessions = new SessionStore({ root: ROOT });
 const shell = new ShellStore();
@@ -113,6 +116,9 @@ const ROUTES = {
 };
 
 const server = createServer(async (req, res) => {
+  if (AUTH_TOKEN && !isAuthorizedKernelRequest(req.headers.authorization, AUTH_TOKEN)) {
+    return send(res, 401, { error: { code: "UNAUTHORIZED", message: "valid bearer token required" } });
+  }
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const key = `${req.method} ${url.pathname}`;
   const handler = ROUTES[key];
