@@ -11,6 +11,8 @@ import { buildChildEnv } from "./child_env.mjs";
 import { signalProcessTree } from "./process_tree.mjs";
 
 const MAX_LOG_LINES = 5000;
+const MAX_LOG_BYTES = 1 * 1024 * 1024;
+const MAX_LOG_LINE_BYTES = 8192;
 const MAX_PROCS_PER_SESSION = 4;
 const MAX_TOTAL_PROCS = 64;
 
@@ -76,6 +78,7 @@ export class ProcStore {
       restartTimer: null,
       killTimeout: null,
       logs: [],
+      logBytes: 0,
       state: "starting",
       started_at: Date.now(),
       restarts: 0,
@@ -96,10 +99,13 @@ export class ProcStore {
         const text = chunk.toString("utf8");
         for (const line of text.split("\n")) {
           if (line === "" && !text.endsWith("\n")) continue;
-          rec.logs.push({ at: Date.now(), stream, line });
+          const entry = { at: Date.now(), stream, line: line.slice(0, MAX_LOG_LINE_BYTES) };
+          rec.logs.push(entry);
+          rec.logBytes += Buffer.byteLength(entry.line) + 32;
         }
-        if (rec.logs.length > MAX_LOG_LINES) {
-          rec.logs = rec.logs.slice(-MAX_LOG_LINES);
+        while (rec.logs.length > MAX_LOG_LINES || rec.logBytes > MAX_LOG_BYTES) {
+          const removed = rec.logs.shift();
+          rec.logBytes -= Buffer.byteLength(removed.line) + 32;
         }
       };
       child.stdout.on("data", c => push("stdout", c));
@@ -125,7 +131,7 @@ export class ProcStore {
         }
       });
       child.on("error", (e) => {
-        rec.logs.push({ at: Date.now(), stream: "stderr", line: `[spawn error] ${e.message}` });
+        push("stderr", Buffer.from(`[spawn error] ${e.message}`));
         rec.state = "errored";
       });
     };
