@@ -16,7 +16,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scoreOutput } from "../runtime/quality.mjs";
 import { resolveTier } from "../model_tiers.mjs";
-import { synthesisPaths, capabilityHandlerPath, capabilitySeedPath } from "./synthesize/config.mjs";
+import { synthesisPaths, capabilityHandlerPath, capabilitySeedPath, assertHandlerPath, assertSeedPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -287,11 +287,15 @@ export default async function agentryMature(input, ctx) {
   const { graph, events, invoke } = ctx;
   const cap = graph.getCapability(capability_id);
   if (!cap) throw new Error("agentry.mature: capability not found: " + capability_id);
-  if (!cap.handler_file || !existsSync(cap.handler_file)) {
+  if (!cap.handler_file) {
+    throw new Error("agentry.mature: capability has no handler_file on disk: " + capability_id);
+  }
+  const v1HandlerPath = assertHandlerPath(ctx, cap.handler_file);
+  if (!existsSync(v1HandlerPath)) {
     throw new Error("agentry.mature: capability has no handler_file on disk: " + capability_id);
   }
 
-  const v1SeedPath = cap.handler_file.replace("/handlers/", "/seeds/").replace(/\.mjs$/, ".json");
+  const v1SeedPath = assertSeedPath(ctx, v1HandlerPath.replace("/handlers/", "/seeds/").replace(/\.mjs$/, ".json"));
   let v1Seed = null;
   if (existsSync(v1SeedPath)) { try { v1Seed = JSON.parse(readFileSync(v1SeedPath, "utf8")); } catch {} }
 
@@ -402,12 +406,12 @@ export default async function agentryMature(input, ctx) {
   }
 
   const v2Id = capability_id + "__v" + (cap.version + 1);
-  const versionPrefix = "v" + (cap.version + 1) + "_";
+  const versionPrefix = "v" + (cap.version + 1) + "_" + Date.now() + "_";
   const v2HandlerPath = capabilityHandlerPath(ctx, capability_id, versionPrefix);
   const v2SeedPath = capabilitySeedPath(ctx, capability_id, versionPrefix);
   mkdirSync(HANDLERS_DIR, { recursive: true });
   mkdirSync(SEEDS_DIR, { recursive: true });
-  writeFileSync(v2HandlerPath, renderV2Handler({ v2Id, v1Cap: cap, spec: v2Spec }));
+  writeFileSync(v2HandlerPath, renderV2Handler({ v2Id, v1Cap: cap, spec: v2Spec }), { flag: "wx", mode: 0o600 });
   const v2Seed = {
     id: v2Id, kind: cap.kind, invoked_via: "invoker.in_process_js",
     handler: v2Id, handler_file: v2HandlerPath,
@@ -419,7 +423,7 @@ export default async function agentryMature(input, ctx) {
     maturation_mutations: mutationResponse.mutations,
     maturation_reasoning: mutationResponse.reasoning || null,
   };
-  writeFileSync(v2SeedPath, JSON.stringify(v2Seed, null, 2));
+  writeFileSync(v2SeedPath, JSON.stringify(v2Seed, null, 2), { flag: "wx", mode: 0o600 });
 
   const { spawnSync } = await import("node:child_process");
   const chk = spawnSync(process.execPath, ["--check", v2HandlerPath], { encoding: "utf8", timeout: 15000, env: buildChildEnv({ hostEnv: process.env }) });
@@ -455,7 +459,7 @@ export default async function agentryMature(input, ctx) {
     return { output: { matured: false, reason: "v2_quality_not_higher", v1_quality: v1Quality, v2_quality: v2Quality, delta, mutation_log: mutationLog }, cost: { time_ms: 0 } };
   }
 
-  const v1HandlerFile = cap.handler_file;
+  const v1HandlerFile = v1HandlerPath;
   graph.putCapability({
     id: capability_id, kind: cap.kind, invoked_via: "invoker.in_process_js",
     handler: v2Id, handler_file: v2HandlerPath,
