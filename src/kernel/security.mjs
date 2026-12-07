@@ -5,6 +5,30 @@ function isLoopbackHost(host) {
   return value === "localhost" || value === "::1" || value.startsWith("127.");
 }
 
+export function parseKernelTenantTokens(value) {
+  if (!value) return {};
+  let parsed;
+  try { parsed = JSON.parse(value); }
+  catch { throw new Error("AGENTRY_KERNEL_TENANT_TOKENS must be valid JSON"); }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("AGENTRY_KERNEL_TENANT_TOKENS must be a JSON object mapping tenant IDs to bearer tokens");
+  }
+  const entries = Object.entries(parsed);
+  if (entries.some(([tenant, token]) => !tenant.trim() || tenant.length > 256 || typeof token !== "string" || !token)) {
+    throw new Error("AGENTRY_KERNEL_TENANT_TOKENS contains an invalid tenant or token");
+  }
+  return Object.fromEntries(entries);
+}
+
+export function resolveKernelTenant(authorization, { authToken, tenantTokens = {}, defaultTenantId = "default" } = {}) {
+  for (const [tenantId, token] of Object.entries(tenantTokens)) {
+    if (isAuthorizedKernelRequest(authorization, token)) return tenantId;
+  }
+  if (authToken && isAuthorizedKernelRequest(authorization, authToken)) return defaultTenantId;
+  if (!authToken && Object.keys(tenantTokens).length === 0) return "local";
+  return null;
+}
+
 export function assertKernelBindPolicy(host, authToken) {
   if (!isLoopbackHost(host) && !String(authToken || "")) {
     throw new Error("Remote kernel binding requires AGENTRY_KERNEL_AUTH_TOKEN; use loopback or configure authentication");

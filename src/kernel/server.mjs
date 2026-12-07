@@ -12,13 +12,15 @@ import { javaRun, javaVersion } from "./languages/java.mjs";
 import { dotnetRun, dotnetVersion } from "./languages/dotnet.mjs";
 import { gitClone, gitStatus, gitCommit, gitLog, gitVersion } from "./git.mjs";
 import { ProcStore } from "./procs.mjs";
-import { assertKernelBindPolicy, isAuthorizedKernelRequest } from "./security.mjs";
+import { assertKernelBindPolicy, parseKernelTenantTokens, resolveKernelTenant } from "./security.mjs";
 
 const PORT = Number(process.env.AGENTRY_KERNEL_PORT || 7864);
 const HOST = process.env.AGENTRY_KERNEL_HOST || "127.0.0.1";
 const ROOT = process.env.AGENTRY_KERNEL_ROOT || "/tmp/home/.dsh/agentry-kernel";
 const AUTH_TOKEN = process.env.AGENTRY_KERNEL_AUTH_TOKEN || "";
-assertKernelBindPolicy(HOST, AUTH_TOKEN);
+const TENANT_TOKENS = parseKernelTenantTokens(process.env.AGENTRY_KERNEL_TENANT_TOKENS || "");
+const AUTH_ENABLED = Boolean(AUTH_TOKEN || Object.keys(TENANT_TOKENS).length);
+assertKernelBindPolicy(HOST, AUTH_ENABLED ? "configured" : "");
 
 const sessions = new SessionStore({ root: ROOT });
 const shell = new ShellStore();
@@ -52,65 +54,72 @@ function sendError(res, err) {
 }
 
 const ROUTES = {
-  "GET /health": async () => ({
+  "GET /health": async (_b, tenantSessions) => ({
     ok: true, kernel: "agentry-kernel", version: "0.13.2",
     root: ROOT, uptime_s: Math.round(process.uptime()),
-    sessions: sessions.list().length,
-    shell_processes: shell.processes.size,
-    long_running_procs: procs.procs.size,
+    sessions: tenantSessions.list().length,
+    shell_processes: Array.from(shell.processes.values()).filter(p => p.tenant_id === tenantSessions.tenant_id).length,
+    long_running_procs: Array.from(procs.procs.values()).filter(p => p.tenant_id === tenantSessions.tenant_id).length,
   }),
 
-  "POST /session/create": async (b) => sessions.create(b),
-  "POST /session/get":    async (b) => { const s = sessions.get(b.session); if (!s) { const e = new Error(`unknown session: ${b.session}`); e.code = "NOT_FOUND"; throw e; } return { session: s }; },
-  "POST /session/list":   async () => ({ sessions: sessions.list() }),
-  "POST /session/cwd":    async (b) => { const s = sessions.setCwd(b.session, b.cwd); if (!s) { const e = new Error(`unknown session: ${b.session}`); e.code = "NOT_FOUND"; throw e; } return { cwd: s.cwd }; },
-  "POST /session/env":    async (b) => { const s = sessions.setEnv(b.session, b.key, b.value); if (!s) { const e = new Error(`unknown session: ${b.session}`); e.code = "NOT_FOUND"; throw e; } return { env: s.env }; },
+  "POST /session/create": async (b, tenantSessions) => tenantSessions.create(b),
+  "POST /session/get":    async (b, tenantSessions) => { const s = tenantSessions.get(b.session); if (!s) { const e = new Error(`unknown session: ${b.session}`); e.code = "NOT_FOUND"; throw e; } return { session: s }; },
+  "POST /session/list":   async (_b, tenantSessions) => ({ sessions: tenantSessions.list() }),
+  "POST /session/cwd":    async (b, tenantSessions) => { const s = tenantSessions.setCwd(b.session, b.cwd); if (!s) { const e = new Error(`unknown session: ${b.session}`); e.code = "NOT_FOUND"; throw e; } return { cwd: s.cwd }; },
+  "POST /session/env":    async (b, tenantSessions) => { const s = tenantSessions.setEnv(b.session, b.key, b.value); if (!s) { const e = new Error(`unknown session: ${b.session}`); e.code = "NOT_FOUND"; throw e; } return { env: s.env }; },
 
-  "POST /fs/read":  async (b) => fsRead(sessions, b),
-  "POST /fs/write": async (b) => fsWrite(sessions, b),
-  "POST /fs/list":  async (b) => fsList(sessions, b),
+  "POST /fs/read":  async (b, tenantSessions) => fsRead(sessions, b),
+  "POST /fs/write": async (b, tenantSessions) => fsWrite(sessions, b),
+  "POST /fs/list":  async (b, tenantSessions) => fsList(sessions, b),
 
-  "POST /shell/spawn": async (b) => shell.spawn(sessions, b),
-  "POST /shell/write": async (b) => shell.write(sessions, b),
-  "POST /shell/read":  async (b) => shell.read(sessions, b),
-  "POST /shell/kill":  async (b) => shell.kill(sessions, b),
-  "POST /shell/list":  async (b) => shell.list(sessions, b),
+  "POST /shell/spawn": async (b, tenantSessions) => shell.spawn(sessions, b),
+  "POST /shell/write": async (b, tenantSessions) => shell.write(sessions, b),
+  "POST /shell/read":  async (b, tenantSessions) => shell.read(sessions, b),
+  "POST /shell/kill":  async (b, tenantSessions) => shell.kill(sessions, b),
+  "POST /shell/list":  async (b, tenantSessions) => shell.list(sessions, b),
 
-  "POST /python/run":     async (b) => pythonRun(sessions, shell, b),
-  "POST /python/install": async (b) => pythonInstall(sessions, b),
-  "POST /python/version": async (b) => pythonVersion(sessions, b),
+  "POST /python/run":     async (b, tenantSessions) => pythonRun(sessions, shell, b),
+  "POST /python/install": async (b, tenantSessions) => pythonInstall(sessions, b),
+  "POST /python/version": async (b, tenantSessions) => pythonVersion(sessions, b),
 
-  "POST /rust/run":     async (b) => rustRun(sessions, b),
-  "POST /rust/version": async () => rustVersion(),
-  "POST /go/run":       async (b) => goRun(sessions, b),
-  "POST /go/version":   async () => goVersion(),
-  "POST /java/run":     async (b) => javaRun(sessions, b),
-  "POST /java/version": async () => javaVersion(),
-  "POST /dotnet/run":     async (b) => await dotnetRun(sessions, b),
-  "POST /dotnet/version": async () => dotnetVersion(),
+  "POST /rust/run":     async (b, tenantSessions) => rustRun(sessions, b),
+  "POST /rust/version": async (_b, tenantSessions) => rustVersion(),
+  "POST /go/run":       async (b, tenantSessions) => goRun(sessions, b),
+  "POST /go/version":   async (_b, tenantSessions) => goVersion(),
+  "POST /java/run":     async (b, tenantSessions) => javaRun(sessions, b),
+  "POST /java/version": async (_b, tenantSessions) => javaVersion(),
+  "POST /dotnet/run":     async (b, tenantSessions) => await dotnetRun(sessions, b),
+  "POST /dotnet/version": async (_b, tenantSessions) => dotnetVersion(),
 
-  "POST /node/run":     async (b) => nodeRun(sessions, b),
-  "POST /node/install": async (b) => nodeInstall(sessions, b),
-  "POST /node/npx":     async (b) => nodeNpx(sessions, b),
-  "POST /node/version": async (b) => nodeVersion(sessions, b),
+  "POST /node/run":     async (b, tenantSessions) => nodeRun(sessions, b),
+  "POST /node/install": async (b, tenantSessions) => nodeInstall(sessions, b),
+  "POST /node/npx":     async (b, tenantSessions) => nodeNpx(sessions, b),
+  "POST /node/version": async (b, tenantSessions) => nodeVersion(sessions, b),
 
-  "POST /git/clone":   async (b) => gitClone(sessions, b),
-  "POST /git/status":  async (b) => gitStatus(sessions, b),
-  "POST /git/commit":  async (b) => gitCommit(sessions, b),
-  "POST /git/log":     async (b) => gitLog(sessions, b),
-  "POST /git/version": async (b) => gitVersion(sessions, b),
+  "POST /git/clone":   async (b, tenantSessions) => gitClone(sessions, b),
+  "POST /git/status":  async (b, tenantSessions) => gitStatus(sessions, b),
+  "POST /git/commit":  async (b, tenantSessions) => gitCommit(sessions, b),
+  "POST /git/log":     async (b, tenantSessions) => gitLog(sessions, b),
+  "POST /git/version": async (b, tenantSessions) => gitVersion(sessions, b),
 
-  "POST /proc/start":  async (b) => procs.start(sessions, b),
-  "POST /proc/status": async (b) => procs.status(sessions, b),
-  "POST /proc/stop":   async (b) => procs.stop(sessions, b),
-  "POST /proc/logs":   async (b) => procs.logs(sessions, b),
-  "POST /proc/list":   async (b) => procs.list(sessions, b),
+  "POST /proc/start":  async (b, tenantSessions) => procs.start(sessions, b),
+  "POST /proc/status": async (b, tenantSessions) => procs.status(sessions, b),
+  "POST /proc/stop":   async (b, tenantSessions) => procs.stop(sessions, b),
+  "POST /proc/logs":   async (b, tenantSessions) => procs.logs(sessions, b),
+  "POST /proc/list":   async (b, tenantSessions) => procs.list(sessions, b),
 };
 
 const server = createServer(async (req, res) => {
-  if (AUTH_TOKEN && !isAuthorizedKernelRequest(req.headers.authorization, AUTH_TOKEN)) {
+  const tenantId = resolveKernelTenant(req.headers.authorization, {
+    authToken: AUTH_TOKEN,
+    tenantTokens: TENANT_TOKENS,
+    defaultTenantId: process.env.AGENTRY_KERNEL_TENANT_ID || "default",
+  });
+  if (!tenantId) {
     return send(res, 401, { error: { code: "UNAUTHORIZED", message: "valid bearer token required" } });
   }
+  const tenantSessions = sessions.forTenant(tenantId);
+  if (!tenantSessions.get("default")) tenantSessions.create({ id: "default" });
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const key = `${req.method} ${url.pathname}`;
   const handler = ROUTES[key];
@@ -127,7 +136,7 @@ const server = createServer(async (req, res) => {
         return send(res, status, { error: { code: e.code || "INVALID_REQUEST", message: e.message } });
       }
     }
-    const result = await handler(body);
+    const result = await handler(body, tenantSessions);
     return send(res, 200, result);
   } catch (err) {
     return sendError(res, err);
