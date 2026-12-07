@@ -13,6 +13,7 @@ export function runProcessTree(command, args = [], options = {}) {
     let outputLimit = false;
     let stdoutBytes = 0;
     let stderrBytes = 0;
+    let totalOutputBytes = 0;
     const stdout = [];
     const stderr = [];
     let timeoutTimer = null;
@@ -61,12 +62,13 @@ export function runProcessTree(command, args = [], options = {}) {
 
     const collect = (stream, chunks, which) => {
       stream.on("data", chunk => {
-        const bytes = which === "stdout" ? stdoutBytes : stderrBytes;
-        const remaining = Math.max(0, maxOutputBytes - bytes);
+        if (outputLimit) return;
+        const remaining = Math.max(0, maxOutputBytes - totalOutputBytes);
         if (remaining > 0) chunks.push(Buffer.from(chunk.subarray(0, remaining)));
+        totalOutputBytes += chunk.length;
         if (which === "stdout") stdoutBytes += chunk.length;
         else stderrBytes += chunk.length;
-        if (stdoutBytes + stderrBytes > maxOutputBytes && !outputLimit) terminate("output");
+        if (totalOutputBytes > maxOutputBytes && !outputLimit) terminate("output");
       });
     };
 
