@@ -129,7 +129,11 @@ test("session index preserves concurrent creates from separate processes", async
   const childCode = `
     const { SessionStore } = await import(${JSON.stringify(moduleUrl)});
     const sessions = new SessionStore({ root: process.env.TEST_SESSION_ROOT }).forTenant("tenant-a");
-    for (let i = 0; i < 50; i++) sessions.create({ id: process.env.TEST_PREFIX + "-" + i });
+    for (let i = 0; i < 50; i++) {
+      const id = process.env.TEST_PREFIX + "-" + i;
+      const result = sessions.create({ id });
+      if (!result.created) throw new Error("unexpected duplicate session id: " + id);
+    }
   `;
   const runChild = prefix => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["--input-type=module", "-e", childCode], {
@@ -144,7 +148,16 @@ test("session index preserves concurrent creates from separate processes", async
   });
   await Promise.all([runChild("worker-a"), runChild("worker-b")]);
   const store = new SessionStore({ root });
-  assert.equal(store.list("tenant-a").length, 100);
+  const sessions = store.list("tenant-a");
+  const ids = new Set(sessions.map(session => session.id));
+  const missing = [];
+  for (const prefix of ["worker-a", "worker-b"]) {
+    for (let i = 0; i < 50; i++) {
+      const id = prefix + "-" + i;
+      if (!ids.has(id)) missing.push(id);
+    }
+  }
+  assert.equal(sessions.length, 100, "expected 100 sessions; found " + sessions.length + "; missing: " + missing.join(", "));
 });
 
 
