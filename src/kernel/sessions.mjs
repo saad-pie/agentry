@@ -242,7 +242,7 @@ export class SessionStore {
     for (const name of readdirSync(this.trashRoot)) {
       const path = join(this.trashRoot, name);
       try {
-        if (now - statSync(path).mtimeMs >= retentionMs) {
+        if (now - lstatSync(path).mtimeMs >= retentionMs) {
           rmSync(path, { recursive: true, force: true });
           removed++;
         }
