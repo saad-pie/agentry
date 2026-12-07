@@ -117,7 +117,7 @@ export function nodeNpx(sessions, { session, pkg, args = [], cwd, timeout_ms = 1
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
   const r = spawnSync("npx", ["-y", pkg, ...args], {
     cwd: absCwd,
-    env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env }),
+    env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { npm_config_cache: join(s.root, ".npm-cache") } }),
     timeout: timeout_ms,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,

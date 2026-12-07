@@ -41,7 +41,7 @@ export function goRun(sessions, { session, code, file, args = [], cwd, env = {},
   });
   mergedEnv.PATH = "/usr/local/go/bin:" + (mergedEnv.PATH || "");
   mergedEnv.GO111MODULE = "on";
-  if (!mergedEnv.GOCACHE) mergedEnv.GOCACHE = "/tmp/home/.cache/go-build";
+  // Build and module caches are isolated inside the session workspace.
 
   const initR = runSync("go", ["mod", "init", "agentry_synth_" + Date.now().toString(36)], { cwd: absCwd, env: mergedEnv, timeout: 30000 });
   const tidied = runSync("go", ["mod", "tidy"], { cwd: absCwd, env: mergedEnv, timeout: 90000 });
