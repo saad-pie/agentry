@@ -1,5 +1,5 @@
 // agentry/src/mcp/tools.mjs
-// v0.58.1 — DSH-native. Seven primitives. No chat. No ensure_capability.
+// v0.58.1 — DSH-native. Eight primitives. No chat. No ensure_capability.
 // No discover-as-MCP-tool. DSH drives; agentry serves.
 //
 // Tools:
@@ -12,6 +12,23 @@
 //   trace    — events for a capability
 
 import { registerTool } from "./server.mjs";
+
+async function requestDeps(deps, ctx) {
+  const principal = ctx?.principal;
+  if (typeof deps.forTenant === "function") {
+    if (!principal?.tenant_id) {
+      throw new Error("authenticated tenant principal required for tenant-scoped MCP tools");
+    }
+    return { scoped: await deps.forTenant(principal.tenant_id), tenantId: principal.tenant_id };
+  }
+  if (principal?.tenant_id) {
+    throw new Error("refusing to use a shared runtime for an authenticated tenant principal; configure TenantRuntimeRegistry");
+  }
+  // Legacy local/service mode. A shared bearer token is a service identity,
+  // not a per-user tenant boundary.
+  return { scoped: deps, tenantId: "mcp" };
+}
+
 
 export function registerAgentryTools(deps) {
   // ───────── reason ─────────
@@ -28,15 +45,16 @@ export function registerAgentryTools(deps) {
       },
       required: ["failure"],
     },
-  }, async (args, _ctx) => {
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx);
     const depth = args.depth || "deep";
     if (depth === "deep") {
       try {
-        const r = await deps.invoke("agentry.reason.deep", args, { tenant: "mcp", by: "mcp.reason" });
+        const r = await scoped.invoke("agentry.reason.deep", args, { tenant: tenantId, by: "mcp.reason" });
         if (r.ok) return { content: [{ type: "text", text: JSON.stringify({ ...r.output, depth_used: "deep" }, null, 2) }] };
       } catch (e) {}
     }
-    const r = await deps.invoke("agentry.reason", args, { tenant: "mcp", by: "mcp.reason.fast" });
+    const r = await scoped.invoke("agentry.reason", args, { tenant: tenantId, by: "mcp.reason.fast" });
     if (!r.ok) return { content: [{ type: "text", text: `reason failed: ${r.error?.code}: ${r.error?.message}` }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify({ ...r.output, depth_used: "fast" }, null, 2) }] };
   });
@@ -53,9 +71,10 @@ export function registerAgentryTools(deps) {
       },
       required: ["intent_or_id"],
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke("agentry.check", args, { tenant: "mcp", by: "mcp.check" });
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
+    const r = await scoped.invoke("agentry.check", args, { tenant: tenantId, by: "mcp.check" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ exists: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -73,8 +92,9 @@ export function registerAgentryTools(deps) {
       },
       required: ["query"],
     },
-  }, async (args, _ctx) => {
-    const r = await deps.invoke("agentry.search", args, { tenant: "mcp", by: "mcp.search" });
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    const r = await scoped.invoke("agentry.search", args, { tenant: tenantId, by: "mcp.search" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -93,8 +113,9 @@ export function registerAgentryTools(deps) {
       },
       required: ["gap_id", "candidate"],
     },
-  }, async (args, _ctx) => {
-    const r = await deps.invoke("agentry.build_from_candidate", args, { tenant: "mcp", by: "mcp.build" });
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    const r = await scoped.invoke("agentry.build_from_candidate", args, { tenant: tenantId, by: "mcp.build" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -126,9 +147,10 @@ export function registerAgentryTools(deps) {
       },
       required: ["plan_spec"],
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke("agentry.build_from_plan", args, { tenant: "mcp", by: "mcp.build_from_plan" });
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
+    const r = await scoped.invoke("agentry.build_from_plan", args, { tenant: tenantId, by: "mcp.build_from_plan" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }], isError: r.output?.ok === false };
   });
@@ -145,9 +167,10 @@ export function registerAgentryTools(deps) {
       },
       required: ["capability_id"],
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke(args.capability_id, args.input || {}, { tenant: "mcp", by: "mcp.invoke" });
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
+    const r = await scoped.invoke(args.capability_id, args.input || {}, { tenant: tenantId, by: "mcp.invoke" });
     return {
       content: [{ type: "text", text: JSON.stringify({
         ok: r.ok,
@@ -169,9 +192,10 @@ export function registerAgentryTools(deps) {
         verbose: { type: "boolean", description: "Default true. Include per-capability list." },
       },
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const caps = deps.graph.capabilities();
+  }, async (args, ctx) => {
+    const { scoped } = await requestDeps(deps, ctx);
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
+    const caps = scoped.graph.capabilities();
     const invokable = [];
     const SKIP = new Set(["agent","edge","capability_gap","watch_instance","proposal","synthesis_attempt","task","message"]);
     for (const c of caps.values()) {
@@ -196,13 +220,14 @@ export function registerAgentryTools(deps) {
         limit: { type: "number", description: "Default 1000." },
       },
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke("agentry.trace", {
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
+    const r = await scoped.invoke("agentry.trace", {
       capability_id: args.capability_id,
       gap_id: args.gap_id,
       limit: Math.min(Number(args.limit) || 1000, 2000),
-    }, { tenant: "mcp", by: "mcp.trace" });
+    }, { tenant: tenantId, by: "mcp.trace" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
