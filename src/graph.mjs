@@ -219,8 +219,9 @@ export class CapabilityGraph {
    */
   compact({ thresholdMb = 10, keepArchives = 1 } = {}) {
     return withFileLockSync(this.capsFile, () => {
-    const st = existsSync(this.capsFile) ? statSync(this.capsFile) : null;
-    if (!st) return { compacted: false, reason: "no_file" };
+    let st;
+    try { st = assertRegularFileNoFollow(this.capsFile, "GRAPH_CORRUPT"); }
+    catch (error) { if (error?.code === "ENOENT") return { compacted: false, reason: "no_file" }; throw error; }
     const size_mb = st.size / 1024 / 1024;
     if (size_mb < thresholdMb) return { compacted: false, reason: "under_threshold", size_mb: Number(size_mb.toFixed(2)) };
     const archive = join(this.dir, "capabilities.pre-compact-" + Date.now() + "-" + randomBytes(3).toString("hex") + ".jsonl");
