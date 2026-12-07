@@ -12,8 +12,8 @@ export function renderSkillHandler(spec) {
   out.push("// Source: " + (skill.name || "(unnamed skill)"));
   out.push("// v0.20.0 — tool-using, multi-turn. Pass input.conversation_id to carry state.");
   out.push("");
-  out.push("import { appendFileSync, readFileSync, existsSync, mkdirSync } from \"node:fs\";");
-  out.push("import { join } from \"node:path\";");
+  out.push("import { appendFileSync, readFileSync, existsSync, mkdirSync, lstatSync, realpathSync } from \"node:fs\";");
+  out.push("import { join, relative, isAbsolute } from \"node:path\";");
   out.push("import { runSkill, buildSystemPrompt, defaultPreamble } from " + JSON.stringify(SKILL_RUNNER_PATH) + ";");
   out.push("import { prepareSession } from " + JSON.stringify(INSTALLER_PATH) + ";");
   out.push("");
@@ -32,7 +32,13 @@ export function renderSkillHandler(spec) {
   out.push("");
   out.push("function conversationDir(ctx) {");
   out.push("  const stateDir = ctx?.config?.dir || process.env.AGENTRY_DIR || \"/tmp/home/.dsh/agentry\";");
-  out.push("  return join(stateDir, \"conversations\");");
+  out.push("  const dir = join(stateDir, \"conversations\");");
+  out.push("  mkdirSync(dir, { recursive: true, mode: 0o700 });");
+  out.push("  if (lstatSync(dir).isSymbolicLink()) throw new Error(\"conversation directory cannot be a symbolic link\");");
+  out.push("  const rootReal = realpathSync(stateDir); const dirReal = realpathSync(dir);");
+  out.push("  const rel = relative(rootReal, dirReal);");
+  out.push("  if (!rel || rel.startsWith(\"..\") || isAbsolute(rel)) throw new Error(\"conversation directory escapes runtime state\");");
+  out.push("  return dirReal;");
   out.push("}");
   out.push("");
   out.push("function safeId(id) {");
@@ -40,7 +46,9 @@ export function renderSkillHandler(spec) {
   out.push("}");
   out.push("");
   out.push("function convPath(id, ctx) {");
-  out.push("  return join(conversationDir(ctx), safeId(id) + \".jsonl\");");
+  out.push("  const path = join(conversationDir(ctx), safeId(id) + \".jsonl\");");
+  out.push("  if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error(\"conversation file cannot be a symbolic link\");");
+  out.push("  return path;");
   out.push("}");
   out.push("");
   out.push("function loadHistory(id, ctx) {");
