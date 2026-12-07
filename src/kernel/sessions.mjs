@@ -6,6 +6,7 @@
 import { mkdirSync, existsSync, readFileSync, writeFileSync, realpathSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join, resolve, normalize, relative, isAbsolute, dirname } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
+import { withFileLockSync } from "../storage/file_lock.mjs";
 
 function tenantDigest(tenantId) {
   return createHash("sha256").update(String(tenantId)).digest("hex");
@@ -29,7 +30,14 @@ export class SessionStore {
     mkdirSync(this.workRoot, { recursive: true });
     this.workRootReal = realpathSync(this.workRoot);
     mkdirSync(this.trashRoot, { recursive: true, mode: 0o700 });
-    this._cache = this._load();
+    this._cache = this._withStoreLock(() => this._load());
+  }
+
+  _withStoreLock(callback) {
+    return withFileLockSync(this.sessionsFile, () => {
+      this._cache = this._load();
+      return callback();
+    });
   }
 
   _load() {
@@ -70,17 +78,23 @@ export class SessionStore {
   }
 
   get(id, tenantId = "local") {
-    const s = this._cache.get(sessionKey(id, tenantId)) || null;
-    if (s) {
-      mkdirSync(join(s.root, ".tmp"), { recursive: true, mode: 0o700 });
-      s.last_used_at = Date.now();
-    }
-    return s;
+    return this._withStoreLock(() => {
+      const s = this._cache.get(sessionKey(id, tenantId)) || null;
+      if (s) {
+        mkdirSync(join(s.root, ".tmp"), { recursive: true, mode: 0o700 });
+        const now = Date.now();
+        if (now - (s.last_used_at || 0) >= 30_000) {
+          s.last_used_at = now;
+          this._persist();
+        }
+      }
+      return s;
+    });
   }
 
   list(tenantId = "local") {
-    return Array.from(this._cache.values())
-      .filter(session => (session.tenant_id || "local") === tenantId);
+    return this._withStoreLock(() => Array.from(this._cache.values())
+      .filter(session => (session.tenant_id || "local") === tenantId));
   }
 
   forTenant(tenantId) {
@@ -111,57 +125,60 @@ export class SessionStore {
       e.code = "INVALID_REQUEST";
       throw e;
     }
-    const key = sessionKey(sid, tenant_id);
-    if (this._cache.has(key)) {
-      return { created: false, session: this._cache.get(key) };
-    }
-    const sessionRoot = tenant_id === "local"
-      ? join(this.workRoot, sid)
-      : join(this.workRoot, tenantDigest(tenant_id), sid);
-    mkdirSync(sessionRoot, { recursive: true, mode: 0o700 });
-    mkdirSync(join(sessionRoot, ".tmp"), { recursive: true, mode: 0o700 });
-    const session = {
-      id: sid,
-      tenant_id,
-      root: sessionRoot,
-      cwd,
-      env,
-      created_at: Date.now(),
-      last_used_at: Date.now(),
-    };
-    this._cache.set(key, session);
-    this._persist();
-    return { created: true, session };
+    return this._withStoreLock(() => {
+      const key = sessionKey(sid, tenant_id);
+      if (this._cache.has(key)) return { created: false, session: this._cache.get(key) };
+      const sessionRoot = tenant_id === "local"
+        ? join(this.workRoot, sid)
+        : join(this.workRoot, tenantDigest(tenant_id), sid);
+      mkdirSync(sessionRoot, { recursive: true, mode: 0o700 });
+      mkdirSync(join(sessionRoot, ".tmp"), { recursive: true, mode: 0o700 });
+      const session = {
+        id: sid,
+        tenant_id,
+        root: sessionRoot,
+        cwd,
+        env,
+        created_at: Date.now(),
+        last_used_at: Date.now(),
+      };
+      this._cache.set(key, session);
+      this._persist();
+      return { created: true, session };
+    });
   }
 
   touch(id, tenantId = "local") {
-    const s = this.get(id, tenantId);
-    if (!s) return null;
-    s.last_used_at = Date.now();
-    this._persist();
-    return s;
+    return this._withStoreLock(() => {
+      const s = this._cache.get(sessionKey(id, tenantId)) || null;
+      if (!s) return null;
+      s.last_used_at = Date.now();
+      this._persist();
+      return s;
+    });
   }
 
   setCwd(id, cwd, tenantId = "local") {
-    const s = this.get(id, tenantId);
-    if (!s) return null;
-    s.cwd = cwd;
-    s.last_used_at = Date.now();
-    this._persist();
-    return s;
+    return this._withStoreLock(() => {
+      const s = this._cache.get(sessionKey(id, tenantId)) || null;
+      if (!s) return null;
+      s.cwd = cwd;
+      s.last_used_at = Date.now();
+      this._persist();
+      return s;
+    });
   }
 
   setEnv(id, key, value, tenantId = "local") {
-    const s = this.get(id, tenantId);
-    if (!s) return null;
-    if (value === null || value === undefined) {
-      delete s.env[key];
-    } else {
-      s.env[key] = String(value);
-    }
-    s.last_used_at = Date.now();
-    this._persist();
-    return s;
+    return this._withStoreLock(() => {
+      const s = this._cache.get(sessionKey(id, tenantId)) || null;
+      if (!s) return null;
+      if (value === null || value === undefined) delete s.env[key];
+      else s.env[key] = String(value);
+      s.last_used_at = Date.now();
+      this._persist();
+      return s;
+    });
   }
 
   /**
@@ -176,6 +193,7 @@ export class SessionStore {
     protectedSessionIds = new Set(),
     now = Date.now(),
   } = {}) {
+    return this._withStoreLock(() => {
     const reaped = [];
     const expired = [];
     const previousCache = this._cache;
@@ -211,6 +229,7 @@ export class SessionStore {
     }
     this.cleanupTrash({ retentionMs: trashRetentionMs, now });
     return reaped;
+    });
   }
 
   cleanupTrash({ retentionMs = 7 * 24 * 60 * 60 * 1000, now = Date.now() } = {}) {
