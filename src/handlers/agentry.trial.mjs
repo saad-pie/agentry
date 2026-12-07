@@ -22,6 +22,7 @@
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
+import { assertHandlerPath, assertSeedPath } from "./synthesize/config.mjs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
 
 export default async function agentryTrial(input, ctx) {
