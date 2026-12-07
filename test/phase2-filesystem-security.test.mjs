@@ -34,3 +34,18 @@ test("filesystem writes replace a final symlink rather than following it", t => 
   assert.equal(readFileSync(outsideFile, "utf8"), "must-stay");
   assert.equal(existsSync(join(session.root, "target.txt")), true);
 });
+
+
+test("session root replacement with an external symlink is rejected", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-session-root-"));
+  const outside = mkdtempSync(join(tmpdir(), "agentry-session-root-outside-"));
+  t.after(() => { rmSync(root, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }); });
+  const sessions = new SessionStore({ root });
+  const session = sessions.create({ id: "replace-root" }).session;
+  rmSync(session.root, { recursive: true, force: true });
+  symlinkSync(outside, session.root, "dir");
+  assert.throws(
+    () => sessions.resolvePath("replace-root", "secret.txt"),
+    error => error.code === "NOT_FOUND"
+  );
+});
