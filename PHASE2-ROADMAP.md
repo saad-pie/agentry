@@ -77,6 +77,8 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 
 ## Phase 2.4 — Persistence, crash recovery, and concurrency (P0)
 
+**Implementation added; crash-injection verification still pending:** graph read-modify-write and compaction are serialized with a cross-process lock; graph/event/run-log reads fail closed on malformed JSONL; event append/rotation and run-log append/truncation are locked; event rotation and graph compaction use atomic replacement.
+
 - [ ] Make session-index writes atomic (temporary file, fsync as appropriate, rename) and preserve corrupt data for recovery.
 - [ ] Do not silently convert a corrupt session index into an empty store and later overwrite it.
 - [ ] Define cross-process locking for graph/event writes and compaction/rotation.
