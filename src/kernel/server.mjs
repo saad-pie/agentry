@@ -1,5 +1,6 @@
 // agentry/src/kernel/server.mjs
 import { createServer } from "node:http";
+import { readBoundedBody } from "../http_body.mjs";
 import { SessionStore } from "./sessions.mjs";
 import { fsRead, fsWrite, fsList } from "./fs.mjs";
 import { ShellStore } from "./shell.mjs";
@@ -26,23 +27,14 @@ const procs = new ProcStore();
 sessions.create({ id: "default" });
 
 async function readBody(req) {
-  return new Promise((resolve, reject) => {
-    // v0.60.0-phase2 — size cap.
-    let body = "";
-    let _size = 0;
-    const _MAX = 10 * 1024 * 1024;
-    req.on("data", c => {
-      _size += c.length;
-      if (_size > _MAX) { req.destroy(); return reject(new Error("request body exceeds 10MB")); }
-      body += c;
-    });
-    req.on("end", () => {
-      if (!body) return resolve({});
-      try { resolve(JSON.parse(body)); }
-      catch (e) { reject(new Error(`invalid JSON body: ${e.message}`)); }
-    });
-    req.on("error", reject);
-  });
+  const raw = await readBoundedBody(req, 10 * 1024 * 1024);
+  if (!raw) return {};
+  try { return JSON.parse(raw); }
+  catch (cause) {
+    const error = new Error(`invalid JSON body: ${cause.message}`);
+    error.code = "INVALID_REQUEST";
+    throw error;
+  }
 }
 function send(res, status, body) {
   const s = JSON.stringify(body);
@@ -130,7 +122,10 @@ const server = createServer(async (req, res) => {
     let body = {};
     if (req.method === "POST") {
       try { body = await readBody(req); }
-      catch (e) { return send(res, 400, { error: { code: "INVALID_REQUEST", message: e.message } }); }
+      catch (e) {
+        const status = e.code === "BODY_TOO_LARGE" ? 413 : 400;
+        return send(res, status, { error: { code: e.code || "INVALID_REQUEST", message: e.message } });
+      }
     }
     const result = await handler(body);
     return send(res, 200, result);

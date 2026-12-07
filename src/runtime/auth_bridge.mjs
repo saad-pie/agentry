@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadAuthBridgeConfig, isAllowedAuthOrigin } from "./auth_bridge_config.mjs";
+import { readBoundedBody } from "../http_body.mjs";
 
 const PORT = 7866, HOST = "127.0.0.1";
 const AUTH_CONFIG = loadAuthBridgeConfig();
@@ -86,12 +87,7 @@ function send(res, status, body, origin) {
 }
 
 async function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let body = "";
-    req.on("data", c => { body += c; if (body.length > 100000) reject(new Error("body too large")); });
-    req.on("end", () => resolve(body));
-    req.on("error", reject);
-  });
+  return readBoundedBody(req, 100_000);
 }
 
 const server = createServer(async (req, res) => {
@@ -114,7 +110,14 @@ const server = createServer(async (req, res) => {
   if (req.method === "POST" && req.url === "/api/auth/provision") {
     let parsed;
     try { parsed = JSON.parse(await readBody(req)); }
-    catch (e) { return send(res, 400, { ok: false, error: "invalid_json", detail: e.message }, origin); }
+    catch (e) {
+      const tooLarge = e.code === "BODY_TOO_LARGE";
+      return send(res, tooLarge ? 413 : 400, {
+        ok: false,
+        error: tooLarge ? "request_too_large" : "invalid_json",
+        detail: e.message,
+      }, origin);
+    }
     const { id_token, email } = parsed;
     if (!id_token || typeof id_token !== "string") return send(res, 400, { ok: false, error: "missing_id_token" }, origin);
     try {

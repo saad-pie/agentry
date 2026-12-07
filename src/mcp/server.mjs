@@ -8,6 +8,7 @@
 //   DELETE /mcp — session termination
 
 import { createServer } from "node:http";
+import { readBoundedBody } from "../http_body.mjs";
 import { randomBytes } from "node:crypto";
 import {
   assertMcpBindPolicy,
@@ -41,22 +42,7 @@ function rpcError(id, code, message, data) {
 }
 
 async function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let b = "";
-    let size = 0;
-    const MAX = 10 * 1024 * 1024;
-    req.on("data", c => {
-      size += c.length;
-      if (size > MAX) {
-        reject(new Error("request body exceeds 10MB"));
-        req.destroy();
-        return;
-      }
-      b += c;
-    });
-    req.on("end", () => resolve(b));
-    req.on("error", reject);
-  });
+  return readBoundedBody(req, 10 * 1024 * 1024);
 }
 
 function json(res, status, body, extraHeaders = {}) {
@@ -192,8 +178,11 @@ export function createMcpServer({ context = {}, authToken, allowedOrigins = [] }
       let body;
       try {
         body = await readBody(req);
-      } catch {
-        return json(res, 413, rpcError(null, -32600, "Request body too large"), cors);
+      } catch (error) {
+        if (error.code === "BODY_TOO_LARGE") {
+          return json(res, 413, rpcError(null, -32600, "Request body too large"), cors);
+        }
+        return json(res, 400, rpcError(null, -32600, "Request body could not be read"), cors);
       }
       let parsed;
       try {
