@@ -64,6 +64,6 @@ export async function javaRun(sessions, { session, code, file, args = [], cwd, e
 }
 
 export async function javaVersion() {
-  const r = await runSync("java", ["-version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
+  const r = await runSync("java", ["-version"], { timeout: 10000, env: buildSessionChildEnv({ hostEnv: process.env }) });
   return { version: (r.stderr || r.stdout || "").trim(), exit_code: r.exit_code };
 }
