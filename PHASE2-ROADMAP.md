@@ -1,0 +1,192 @@
+# Phase 2 Roadmap
+
+**Branch:** `fix/promotion-trial-isolation`  
+**Baseline commit:** `8a871c21ed68113a3b5c2c75cd653404550ea1e1`  
+**Status:** Active planning and audit. Items are not complete until code, tests, and reproducible evidence exist.
+
+## Operating rules
+
+1. Keep all Phase 2 work on `fix/promotion-trial-isolation`; do not modify `main`.
+2. Every bug fix gets a focused regression test.
+3. Separate confirmed defects from risks that still need reproduction.
+4. Do not weaken isolation, authentication, or validation to make a test pass.
+5. Run the full test, lint, package, and security checks after each coherent batch.
+6. GitLab is the canonical write remote; GitLab push-mirrors to GitHub. Never force-push.
+7. Record environment-specific failures separately from product failures.
+
+## Phase 2.0 — Baseline and repository integrity
+
+- [ ] Run `npm ci` on Node 22 (the CI image) and the developer's supported Node version.
+- [ ] Run `npm test`, `npm run lint`, `npm audit`, and `npm pack --dry-run`.
+- [ ] Verify the minimal lockfile is accepted by npm and matches package metadata.
+- [ ] Add a root README or remove the README package inclusion mismatch.
+- [ ] Inspect both tracked `src.bak*` trees against `src/`; decide whether to remove them or preserve them outside the package/repository.
+- [ ] Expand `.gitignore` for local runtime data, logs, temporary workspaces, and generated artifacts without ignoring source fixtures.
+- [ ] Inventory all 404 tree entries, including seeds, adapters, handlers, kernel, runtime, MCP, utilities, tests, and historical backups.
+- [ ] Establish a clean, reproducible baseline and archive command output.
+
+## Phase 2.1 — Tenant identity and data isolation (P0)
+
+The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP context argument. The auth bridge provisions DSH users/workspaces, but the inspected code does not demonstrate that those identities scope Agentry's graph, events, capabilities, sessions, or invocation context.
+
+- [ ] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID.
+- [ ] Authenticate every remote MCP request; reject missing, invalid, expired, or wrong-audience credentials.
+- [ ] Derive tenant identity from verified credentials only; never trust a caller-supplied tenant field.
+- [ ] Propagate principal context through every MCP tool, invoke, nested invoke, watcher, discovery job, and background task.
+- [ ] Partition capability graph, gaps, proposals, runs, events, artifacts, caches, locks, and session storage by tenant.
+- [ ] Scope capability lookup and status/search results to the authenticated tenant.
+- [ ] Enforce authorization again at invocation and filesystem boundaries (not only at the UI/API).
+- [ ] Define explicit, auditable sharing for intentionally shared capabilities.
+- [ ] Prevent cross-tenant promotion, adoption, retirement, watcher delivery, and provenance edges.
+- [ ] Add two-tenant tests using identical capability IDs and concurrent operations.
+- [ ] Test token expiry, revocation, account switching, and malformed identity claims.
+
+**Exit criteria:** adversarial cross-tenant tests prove no reads, writes, invocation, artifacts, events, or background side effects cross tenant boundaries.
+
+## Phase 2.2 — MCP and auth-bridge perimeter (P0)
+
+- [ ] Decide whether MCP is strictly loopback-only or remotely exposed; enforce that deployment contract.
+- [ ] If remotely exposed, require authentication and authorization on every method, including health/stream/session routes as appropriate.
+- [ ] Replace wildcard CORS with explicit origins where browser access is required; CORS is not authentication.
+- [ ] Remove the hard-coded DSH admin-token fallback; require injected secret configuration and fail closed.
+- [ ] Review Firebase API-key handling and document that API keys are identifiers, not user authentication.
+- [ ] Validate Firebase token issuer, audience, expiry, subject, and any required email/verification policy.
+- [ ] Prevent auth-bridge provisioning from leaking DSH API keys in URLs, logs, referrers, or analytics.
+- [ ] Add rate limits, request-size limits, timeouts, and bounded concurrency.
+- [ ] Ensure rejected/oversized requests terminate cleanly and cannot continue processing.
+- [ ] Add authentication, CORS, origin, replay, expiry, and abuse tests.
+
+## Phase 2.3 — Kernel execution containment (P0)
+
+- [ ] Define a threat model for untrusted generated handlers and package install scripts.
+- [ ] Remove ambient host secrets from child-process environments; use explicit allowlisted environment variables.
+- [ ] Define command and executable allowlists or a deliberate policy for arbitrary execution.
+- [ ] Enforce CPU, memory, process-count, disk, output, and wall-clock quotas.
+- [ ] Ensure timeout/stop kills the complete process tree, not only the immediate child.
+- [ ] Bound process logs and protect them from secret disclosure.
+- [ ] Review restart policies for runaway restart loops and backoff.
+- [ ] Harden path resolution against traversal, symlink races, and time-of-check/time-of-use gaps.
+- [ ] Ensure session roots cannot be replaced or redirected by symlinks.
+- [ ] Separate network policy from filesystem policy; define allowed egress.
+- [ ] Test malicious path inputs, symlink escapes, environment leakage, process descendants, resource exhaustion, and concurrent sessions.
+- [ ] Document platform limitations: a Node process sandbox is not equivalent to an OS/container security boundary.
+
+## Phase 2.4 — Persistence, crash recovery, and concurrency (P0)
+
+- [ ] Make session-index writes atomic (temporary file, fsync as appropriate, rename) and preserve corrupt data for recovery.
+- [ ] Do not silently convert a corrupt session index into an empty store and later overwrite it.
+- [ ] Define cross-process locking for graph/event writes and compaction/rotation.
+- [ ] Make graph compaction crash-safe and verify backup/rename ordering.
+- [ ] Detect and report malformed JSONL records with file/line metadata; offer recovery tooling rather than silently skipping evidence.
+- [ ] Test partial final lines, malformed middle lines, disk-full errors, permission errors, and abrupt termination.
+- [ ] Make event rotation atomic and reconcile retention documentation with actual archive deletion.
+- [ ] Ensure run recording failures are observable and do not hide invocation outcomes.
+- [ ] Test stale lock ownership, PID reuse, process crashes, and concurrent writers.
+- [ ] Add deterministic crash-injection tests for promotion, adoption, graph persistence, and handler replacement.
+
+## Phase 2.5 — Model registry and routing (P1)
+
+- [ ] Define the provider model metadata contract: context window, tool calling, structured output, modalities, rate limits, quota class, and freshness.
+- [ ] Validate every configured model chain at boot and report why each model is eligible/ineligible.
+- [ ] Avoid hard-coded universal context thresholds; calculate required context from system prompt, tools, task, and output budget.
+- [ ] Distinguish unknown metadata from a confirmed unsupported feature.
+- [ ] Add model/provider health checks, circuit breakers, backoff, and bounded fallback.
+- [ ] Handle 401/403, 404, 408, 429, 5xx, malformed response, and truncated output distinctly.
+- [ ] Test deterministic fallback order and ensure retries do not multiply cost without a budget.
+- [ ] Track latency, token usage, cost, error rate, and quality by provider/model/tier.
+- [ ] Test provider outages and registry refresh failures without erasing a previously valid snapshot.
+
+## Phase 2.6 — Synthesis and adapter maturity (P1)
+
+- [ ] Maintain a capability matrix for every adapter: search, reader, build, build-from-plan, install primitive, trial, and known limitations.
+- [ ] Make unsupported adapter/build combinations fail early with actionable errors.
+- [ ] Verify package identity, version pinning, integrity, lockfiles, and install-script policy.
+- [ ] Test npm, PyPI, crates, Go modules, Maven, NuGet, MCP, GitHub, skills, and DSH plugin paths independently.
+- [ ] Fix Rust and Go render/compile paths or mark them unsupported; never claim support based on rendering alone.
+- [ ] Add Java and .NET installation primitives before claiming end-to-end support.
+- [ ] Test Python dependency install and runtime parity.
+- [ ] Verify external registry metadata and repository contents before synthesis.
+- [ ] Add network timeouts, response-size limits, retry policy, and provenance for registry reads.
+- [ ] Test stale, malicious, unavailable, empty, and malformed package metadata.
+
+## Phase 2.7 — Trial quality and promotion safety (P1)
+
+- [ ] Validate output schemas and required fields, not only process exit status.
+- [ ] Expand magic-byte checks and test extension/content mismatches.
+- [ ] Test empty, truncated, corrupt, oversized, and multiple output artifacts.
+- [ ] Add semantic fixtures and property-based tests where possible.
+- [ ] Verify trial input fixtures cannot overwrite unrelated files.
+- [ ] Ensure trial execution receives the same security restrictions as production execution.
+- [ ] Verify promotion uses immutable artifact hashes and records the exact tested version.
+- [ ] Test rollback after every promotion stage and after process restart.
+- [ ] Prevent stale trials from promoting over newer production versions.
+- [ ] Measure false-positive and false-negative trial rates.
+
+## Phase 2.8 — Graph, cache, watcher, and runtime scale (P1/P2)
+
+- [ ] Benchmark graph replay and lookup at 1k, 10k, and 100k capabilities.
+- [ ] Add indexes only where measurements show a bottleneck.
+- [ ] Benchmark cache invalidation and multi-process consistency.
+- [ ] Test event and run-log rotation while writers are active.
+- [ ] Test watcher scheduling under large populations, retries, and provider rate limits.
+- [ ] Add jitter and bounded concurrency to polling.
+- [ ] Prevent one unhealthy watcher from starving unrelated work.
+- [ ] Ensure shutdown drains or safely cancels in-flight work.
+- [ ] Add backpressure and queue limits for notifications and background jobs.
+- [ ] Measure cold start, warm invoke, graph replay, watcher tick, and synthesis latency.
+
+## Phase 2.9 — Six-language support verification (P1)
+
+- [ ] Define the exact supported contract for Node, Python, Go, Rust, Java, and .NET.
+- [ ] Test syntax, compilation, dependency install, runtime execution, stdout contract, artifacts, timeout, and cleanup for each language.
+- [ ] Separate "renderer exists" from "language is production-supported".
+- [ ] Add one minimal end-to-end fixture per supported language.
+- [ ] Test missing toolchains and report actionable diagnostics.
+- [ ] Pin toolchain versions where reproducibility requires it.
+
+## Phase 2.10 — MCP API and compatibility (P1)
+
+- [ ] Reconcile the documented eight primitives with the actual registered tool list and current source comments.
+- [ ] Add JSON-RPC conformance tests for initialize, tools/list, tools/call, notifications, batch handling, malformed requests, and unsupported methods.
+- [ ] Test concurrent requests and avoid serializing independent calls unnecessarily.
+- [ ] Validate every tool schema against its implementation.
+- [ ] Ensure error codes and response shapes are stable and documented.
+- [ ] Version tool contracts and test backward compatibility.
+- [ ] Add request IDs, trace IDs, and cancellation/deadline propagation.
+- [ ] Review SSE heartbeat/session lifecycle and resource cleanup.
+
+## Phase 2.11 — Observability, benchmarks, and release (P1/P2)
+
+- [ ] Standardize structured logs and redact credentials, tokens, input payloads, and sensitive paths.
+- [ ] Correlate requests, invocations, runs, trials, promotions, and events.
+- [ ] Add metrics for success rate, latency percentiles, resource use, provider failures, and quality.
+- [ ] Make traces reconstructable after event rotation.
+- [ ] Reproduce Phase 1 benchmark on a documented environment.
+- [ ] Add weak-model vs weak-model-plus-Agentry benchmark with identical tasks and scoring.
+- [ ] Compare strong model alone vs strong model plus Agentry without overstating intelligence claims.
+- [ ] Measure cost, latency, correctness, retries, and repeat-task amortization.
+- [ ] Add Node 22 CI, test, lint, package smoke test, and dependency audit.
+- [ ] Document install, configuration, threat model, tenant model, model providers, adapter matrix, recovery, and limitations.
+
+## Phase 2.12 — Repository hygiene (P2)
+
+- [ ] Compare tracked `src.bak.1794488550/` and `src.bak2.1794488935/` with active `src/` before removal.
+- [ ] Remove obsolete backups only after preserving any unique implementation or useful history.
+- [ ] Add a root README and verify `npm pack --dry-run`.
+- [ ] Expand .gitignore for runtime outputs, local credentials, temporary files, and generated artifacts.
+- [ ] Add formatting/style checks only after agreeing on conventions.
+- [ ] Verify package contents exclude backups, test-only fixtures, local data, and secrets.
+- [ ] Add release/versioning and changelog discipline.
+
+## Release gates
+
+A Phase 2 release is not complete until:
+- tenant-isolation tests pass;
+- MCP/auth perimeter tests pass;
+- kernel containment tests pass on supported deployment targets;
+- persistence/crash-recovery tests pass;
+- all advertised language paths have end-to-end evidence or are explicitly marked unsupported;
+- model routing and fallbacks are tested;
+- full test/lint/package/security checks pass on Node 22;
+- benchmark claims are reproducible and scoped;
+- documentation matches actual behavior.
