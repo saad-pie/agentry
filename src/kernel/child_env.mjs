@@ -52,7 +52,7 @@ export function buildSessionChildEnv({ hostEnv = process.env, sessionEnv = {}, e
     env.NPM_CONFIG_CACHE = join(sessionRoot, ".cache", "npm");
     env.PIP_CACHE_DIR = join(sessionRoot, ".cache", "pip");
     env.CARGO_HOME = join(sessionRoot, ".cargo");
-    if (!env.RUSTUP_HOME) env.RUSTUP_HOME = join(sessionRoot, ".rustup");
+    if (!env.RUSTUP_HOME) env.RUSTUP_HOME = hostEnv?.HOME ? join(hostEnv.HOME, ".rustup") : join(sessionRoot, ".rustup");
     env.GOPATH = join(sessionRoot, ".go");
     env.GOCACHE = join(sessionRoot, ".cache", "go-build");
     env.GOMODCACHE = join(sessionRoot, ".cache", "go-mod");

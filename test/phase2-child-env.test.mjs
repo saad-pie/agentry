@@ -113,6 +113,7 @@ test("session child environment isolates package and toolchain caches", () => {
   assert.equal(env.NPM_CONFIG_CACHE, "/tenant/work/session/.cache/npm");
   assert.equal(env.PIP_CACHE_DIR, "/tenant/work/session/.cache/pip");
   assert.equal(env.CARGO_HOME, "/tenant/work/session/.cargo");
+  assert.equal(env.RUSTUP_HOME, "/host/home/.rustup");
   assert.equal(env.GOPATH, "/tenant/work/session/.go");
   assert.equal(env.GRADLE_USER_HOME, "/tenant/work/session/.gradle");
   assert.equal(env.NUGET_PACKAGES, "/tenant/work/session/.nuget/packages");
