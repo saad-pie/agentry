@@ -9,7 +9,7 @@
 | ID | Type | Severity | Area | Finding / evidence | Next action | Status |
 |---|---|---:|---|---|---|---|
 | BUG-001 | BUG | P1 | Packaging | `package.json` includes `README.md` in `files`, but root README was absent. | Added root README; `npm pack --dry-run` lists it. | Verified locally |
-| BUG-002 | BUG | P1 | MCP identity | `src/mcp/tools.mjs` hardcodes `tenant: "mcp"` in tool invocations and ignores `_ctx`; request identity is not propagated by this adapter. | Define principal context and tenant-aware storage before enabling multi-user use. | Open |
+| BUG-002 | BUG | P0 | MCP identity/isolation | `src/mcp/tools.mjs` hardcodes `tenant: "mcp"` and ignores `_ctx`. `CapabilityGraph` and `EventLog` are shared, and `invoke()` does not enforce tenant ownership; tenant is metadata, not an access boundary. | Design authenticated principal propagation plus tenant-partitioned graph, events, runs, sessions, and filesystem; add adversarial two-tenant tests before enabling multi-user MCP. | Confirmed; remediation requires isolation design |
 | BUG-003 | BUG | P1 | Model registry | `src/model_registry.mjs` stores provider/quota/RPM/TPM/RPD but not context-window or tool-calling metadata called for by the Phase 1 benchmark. | Extend metadata contract and boot validation. | Open |
 | BUG-004 | BUG | P1 | Session persistence | `SessionStore._load()` silently returned an empty map after read/parse failure; direct index writes could truncate state on interruption. | Fail-closed corrupt-index handling and fsync + atomic rename in `7525616c`; 3 tests pass (`test/phase2-sessions.test.mjs`). | Verified locally |
 | BUG-005 | BUG | P1 | Session lifecycle | `SessionStore.reap()` removes records from the index but intentionally leaves session work directories; repeated expiry can accumulate disk usage. | Add artifact retention/cleanup policy and tests. | Open |
@@ -25,8 +25,8 @@
 
 | ID | Type | Severity | Area | Risk / evidence | Test required | Status |
 |---|---|---:|---|---|---|---|
-| RISK-001 | RISK | P0 | Multi-tenant | Auth bridge provisions DSH users/workspaces, but inspected Agentry MCP adapter uses a fixed tenant and graph/session storage is not demonstrably partitioned. | Two users with same IDs; attempt cross-tenant read/write/invoke. | Open |
-| RISK-002 | RISK | P0 | Kernel | Child processes inherit host environment by default; potential provider/admin secret exposure to generated code. | Spawn child and inspect only controlled test secrets. | Open |
+| RISK-001 | RISK | P0 | Multi-tenant | Confirmed: MCP calls use a fixed tenant; graph and event storage are shared; invoke does not check tenant ownership. | Implement storage partitioning and authorization; two-principal cross-tenant read/write/invoke tests. | Confirmed; P0 design required |
+| RISK-002 | RISK | P0 | Kernel | Child processes previously inherited host environment by default. | Host allowlist implemented; 3 regression tests pass in `test/phase2-child-env.test.mjs` (commit `c1af5a12`). Add process-level integration coverage. | Mitigated; integration test pending |
 | RISK-003 | RISK | P0 | Kernel | Process stop/timeout may kill only direct child; descendant behavior needs verification. | Spawn process tree, stop parent, verify descendants gone. | Open |
 | RISK-004 | RISK | P0 | Filesystem | Session path guard includes realpath checks, but symlink race/TOCTOU and write-time path replacement need testing. | Concurrent symlink swap during writes and directory creation. | Open |
 | RISK-005 | RISK | P1 | MCP | Wildcard CORS is not an auth bypass by itself, but browser exposure and remote bind configuration need an explicit deployment policy. | Test remote bind and unauthenticated requests. | Open |
@@ -34,7 +34,7 @@
 | RISK-007 | RISK | P1 | Graph | Graph replay skips malformed JSONL lines; corruption can silently hide state. | Inject malformed middle and trailing records; verify alert/recovery. | Open |
 | RISK-008 | RISK | P1 | Graph | Append, compaction, and cache invalidation across processes need concurrency testing. | Multi-process append/compact/read stress test. | Open |
 | RISK-009 | RISK | P1 | Events | Event rotation rewrites live log and prunes archives; concurrent writers may race. | Concurrent append during rotation and crash injection. | Open |
-| RISK-010 | RISK | P1 | Session store | Session index writes are direct, not atomic; process interruption can truncate JSON. | Kill during write and verify recovery. | Open |
+| RISK-010 | RISK | P1 | Session store | Session index writes were direct, not atomic. | Atomic temp-write/fsync/rename implemented; corrupt index fails closed; 3 tests pass in `test/phase2-sessions.test.mjs` (commit `7525616c`). Add crash-injection test. | Mitigated; crash test pending |
 | RISK-011 | RISK | P1 | Process supervisor | Restart policy, process limits, log bounds, and stop timeout need edge-case tests. | Crash-loop, SIGTERM-ignoring child, spawn error, log flood. | Open |
 | RISK-017 | RISK | P1 | MCP protocol | Batch requests are handled serially; SSE session lifecycle and notifications need conformance tests. | MCP conformance and concurrent client tests. | Open |
 | RISK-013 | RISK | P1 | Model registry | Failed refresh currently leaves prior model map intact in some paths, but stale-snapshot policy and age limits need explicit behavior. | Provider outage and stale registry tests. | Open |
