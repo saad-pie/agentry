@@ -178,6 +178,8 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 
 ## Phase 2.12 — Repository hygiene (P2)
 
+**Initial backup inventory completed:** the newer backup tree has 105 files, all with active-source path counterparts; 48 blobs are identical and 57 differ. The older tree has one obsolete nested package manifest not present in active source. No backup directories were deleted; semantic review of the differing files is still required. `.gitignore` now prevents new local snapshot directories from being added, and npm package inclusion is limited to active source paths.
+
 - [ ] Compare tracked `src.bak.1794488550/` and `src.bak2.1794488935/` with active `src/` before removal.
 - [ ] Remove obsolete backups only after preserving any unique implementation or useful history.
 - [ ] Add a root README and verify `npm pack --dry-run`.

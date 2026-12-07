@@ -45,7 +45,7 @@
 | RISK-013 | RISK | P1 | Model registry | Refresh now preserves the last valid map on HTTP, parse, malformed and empty responses; snapshot exposes age/staleness and missing metadata counts. | Test provider outage, stale-age thresholds, and model-chain fallback under real provider payloads. | Partially mitigated; local verification pending |
 | RISK-014 | RISK | P1 | Synthesis | Build support differs across adapters and languages; renderer presence is not evidence of working compilation/install. | Per-adapter, per-language end-to-end matrix. | Open |
 | RISK-015 | RISK | P1 | Trial gate | Magic-byte validation covers known extensions only; schema/semantic correctness is not generally established. | False-positive/negative trial corpus. | Open |
-| RISK-016 | RISK | P2 | Backups | Two full historical source trees are tracked; their unique changes and provenance have not yet been compared against active `src/`. | Tree diff and unique-file inventory before deletion. | Open |
+| RISK-016 | RISK | P2 | Backups | Path/blob inventory: newer backup has 105 files, all with active counterparts (48 identical blobs, 57 different); older backup has 104 files and one obsolete nested package manifest with Nodemailer. No files have been deleted. | Semantic-diff the 57 changed files for backup-only functions/behavior; preserve anything unique in active source or Git history before removing tracked snapshots. | Partially inventoried; semantic review pending |
 
 
 
@@ -60,7 +60,7 @@
 | OPT-005 | OPTIMIZATION | P2 | Providers | Circuit breakers and fallback latency improvements. | Error-rate and p95 latency by provider. | Open |
 | OPT-006 | OPTIMIZATION | P2 | Watchers | Jitter, bounded concurrency, and backpressure. | Tick duration, queue depth, retry storms. | Open |
 | OPT-007 | OPTIMIZATION | P2 | Logs | Structured, correlated, redacted logs. | Trace reconstruction and redaction tests. | Open |
-| OPT-008 | OPTIMIZATION | P2 | Package | Exclude backups, local data, and development-only files from published package. | `npm pack --dry-run` contents. | Open |
+| OPT-008 | OPTIMIZATION | P2 | Package | Package `files` allowlist includes only active `src/`, `bin/`, `seed/`, README and SECURITY docs; tracked backup directories and tests are excluded. `.gitignore` now covers local runtime data and generated output. | Re-run `npm pack --dry-run` and inspect the final tarball after all Phase 2 changes. | Implemented; local verification pending |
 | OPT-009 | OPTIMIZATION | P2 | CI | Add package smoke test and dependency audit to CI. | Node 22 pipeline evidence. | Open |
 
 ## Resolved / inherited from Phase 1
