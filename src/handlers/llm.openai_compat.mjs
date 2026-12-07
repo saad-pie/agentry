@@ -12,9 +12,9 @@
 // this multiplies throughput 4x on groq free tier.
 
 import { ModelRegistry } from "../model_registry.mjs";
+import { createHash } from "node:crypto";
 
-let REGISTRY = null;
-let REGISTRY_LAST_REFRESH = 0;
+const REGISTRIES = new Map();
 const REGISTRY_REFRESH_MS = 10 * 60 * 1000;
 
 // Per-provider key rotation cursor. Module-scope Map: process-lifetime.
@@ -22,18 +22,18 @@ const REGISTRY_REFRESH_MS = 10 * 60 * 1000;
 // different key," not "track which key is best."
 const KEY_CURSOR = new Map();
 
-function pickApiKey(providerCfg, provider) {
+function pickApiKey(providerCfg, cursorKey) {
   const keys = providerCfg?.keys;
   if (!Array.isArray(keys) || keys.length === 0) return providerCfg?.apiKey || null;
-  const idx = (KEY_CURSOR.get(provider) || 0) % keys.length;
+  const idx = (KEY_CURSOR.get(cursorKey) || 0) % keys.length;
   return keys[idx];
 }
 
-function rotateKey(providerCfg, provider) {
+function rotateKey(providerCfg, cursorKey) {
   const keys = providerCfg?.keys;
   if (!Array.isArray(keys) || keys.length < 2) return false;
-  const cur = KEY_CURSOR.get(provider) || 0;
-  KEY_CURSOR.set(provider, (cur + 1) % keys.length);
+  const cur = KEY_CURSOR.get(cursorKey) || 0;
+  KEY_CURSOR.set(cursorKey, (cur + 1) % keys.length);
   return true;
 }
 
@@ -41,12 +41,28 @@ async function getRegistry(ctx) {
   const cfg = ctx.config?.llm || {};
   const baseUrl = cfg.baseUrl || "https://antigravity-seven-delta.vercel.app/v1";
   const apiKey = cfg.apiKey || "antigravity-free";
-  if (!REGISTRY) REGISTRY = new ModelRegistry({ baseUrl, apiKey });
-  if (Date.now() - REGISTRY_LAST_REFRESH > REGISTRY_REFRESH_MS || REGISTRY.models.size === 0) {
-    await REGISTRY.refresh();
-    REGISTRY_LAST_REFRESH = Date.now();
+  const tenantKey = String(ctx.config?.tenantId || "local");
+  const configSignature = createHash("sha256").update(baseUrl + "\\0" + apiKey).digest("hex");
+  let state = REGISTRIES.get(tenantKey);
+  if (!state || state.configSignature !== configSignature) {
+    state = {
+      configSignature,
+      registry: new ModelRegistry({ baseUrl, apiKey }),
+      lastRefresh: 0,
+      refreshPromise: null,
+    };
+    REGISTRIES.set(tenantKey, state);
   }
-  return REGISTRY;
+  if (Date.now() - state.lastRefresh > REGISTRY_REFRESH_MS || state.registry.models.size === 0) {
+    if (!state.refreshPromise) {
+      state.refreshPromise = state.registry.refresh().finally(() => {
+        state.lastRefresh = Date.now();
+        state.refreshPromise = null;
+      });
+    }
+    await state.refreshPromise;
+  }
+  return state.registry;
 }
 
 function satisfies(modelEntry, acceptFrom) {
@@ -80,9 +96,11 @@ export default async function llmOpenAICompat(input, ctx) {
   const cfg = ctx.config?.llm || {};
   const providers = cfg.providers || {};
 
+  const tenantKey = String(ctx.config?.tenantId || "local");
   let providerCfg = null;
   let baseUrl;
   let initialKey;
+  let cursorKey = null;
 
   if (provider) {
     providerCfg = providers[provider];
@@ -93,7 +111,8 @@ export default async function llmOpenAICompat(input, ctx) {
       throw new Error(`llm.openai_compat: provider "${provider}" has no apiKey configured`);
     }
     baseUrl = providerCfg.baseUrl;
-    initialKey = pickApiKey(providerCfg, provider);
+    cursorKey = tenantKey + ":" + provider;
+    initialKey = pickApiKey(providerCfg, cursorKey);
   } else {
     baseUrl = cfg.baseUrl || "https://antigravity-seven-delta.vercel.app/v1";
     initialKey = cfg.apiKey || "antigravity-free";
@@ -114,7 +133,7 @@ export default async function llmOpenAICompat(input, ctx) {
   let lastErr = null;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    let apiKey = attempt === 0 ? initialKey : pickApiKey(providerCfg, provider);
+    let apiKey = attempt === 0 ? initialKey : pickApiKey(providerCfg, cursorKey);
     let res;
     try {
       res = await fetch(url, {
@@ -151,7 +170,7 @@ export default async function llmOpenAICompat(input, ctx) {
       lastErr.retryable = true;
       lastErr.retry_after_ms = retryAfter ? Number(retryAfter) * 1000 : 30000;
 
-      if (providerCfg && rotateKey(providerCfg, provider) && attempt + 1 < maxAttempts) {
+      if (providerCfg && rotateKey(providerCfg, cursorKey) && attempt + 1 < maxAttempts) {
         ctx.events?.emit?.("llm.key_rotated", {
           provider,
           model,
