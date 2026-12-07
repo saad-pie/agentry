@@ -4,7 +4,7 @@
 import { dirname, join, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, realpathSync, mkdirSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, mkdirSync, chmodSync } from "node:fs";
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const HANDLERS_DIR = process.env.AGENTRY_HANDLERS_DIR
@@ -21,12 +21,14 @@ export function synthesisPaths(ctx) {
     const directories = ["handlers", "seeds", "references"].map(name => join(base, name));
     mkdirSync(base, { recursive: true, mode: 0o700 });
     if (lstatSync(base).isSymbolicLink()) throw new Error("tenant synthesis root cannot be a symbolic link");
+    chmodSync(base, 0o700);
     const synthesisReal = realpathSync(base);
     const synthesisRel = relative(baseReal, synthesisReal);
     if (synthesisRel.startsWith("..") || isAbsolute(synthesisRel)) throw new Error("tenant synthesis root escapes runtime directory");
     for (const directory of directories) {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       if (lstatSync(directory).isSymbolicLink()) throw new Error("tenant synthesis directories cannot be symbolic links");
+      chmodSync(directory, 0o700);
       const directoryReal = realpathSync(directory);
       const rel = relative(synthesisReal, directoryReal);
       if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("tenant synthesis directory escapes synthesis root");

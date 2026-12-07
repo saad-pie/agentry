@@ -12,7 +12,7 @@
 // v0.17.9 — correct module-loading rule: dynamic import only.
 // v0.53.4 — moved from agentry.synthesize.mjs. That file is now a re-export.
 
-import { writeFileSync, mkdirSync, lstatSync, realpathSync } from "node:fs";
+import { writeFileSync, mkdirSync, chmodSync, lstatSync, realpathSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
 import { getShape } from "../_shapes.mjs";
 import {
@@ -586,6 +586,7 @@ export default async function agentrySynthesize(input, ctx) {
       mkdirSync(_agentsDir, { recursive: true, mode: 0o700 });
       if (_tenantScoped) {
         if (lstatSync(_agentsDir).isSymbolicLink()) throw new Error("tenant skills directory cannot be a symbolic link");
+        chmodSync(_agentsDir, 0o700);
         const baseReal = realpathSync(ctx.config.dir);
         const agentsReal = realpathSync(_agentsDir);
         const baseRel = relative(baseReal, agentsReal);
@@ -594,6 +595,7 @@ export default async function agentrySynthesize(input, ctx) {
       const _skillDir = join(_agentsDir, _skillName);
       mkdirSync(_skillDir, { recursive: true, mode: 0o700 });
       if (lstatSync(_skillDir).isSymbolicLink()) throw new Error("skill directory cannot be a symbolic link");
+      chmodSync(_skillDir, 0o700);
       const skillReal = realpathSync(_skillDir);
       const agentsReal = realpathSync(_agentsDir);
       const skillRel = relative(agentsReal, skillReal);
