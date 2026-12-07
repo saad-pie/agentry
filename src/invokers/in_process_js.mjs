@@ -119,7 +119,7 @@ async function inProcessJsInvoker(cap, input, context) {
       try {
         const { prepareSession } = await import("../runtime/installer.mjs");
         await prepareSession(
-          { graph: context.graph, events: context.events, invoke: context.invoke },
+          { graph: context.graph, events: context.events, invoke: context.invoke, config: context.config },
           { capId: cap.id, session: prepSession }
         );
         context.events?.emit("invoker.session_prepared", {
