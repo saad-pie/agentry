@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { invalidateHandler } from "../invokers/in_process_js.mjs";
 import { spawnSync } from "node:child_process";
-import { assertHandlerPath } from "./synthesize/config.mjs";
+import { assertHandlerPath, assertSeedPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120000;
@@ -288,14 +288,22 @@ export default async function agentryPromote(input, ctx) {
     return { output: { ok: false, promoted: false, reason: String(reason).slice(0, 300), capability_id, attempts, max_attempts: cfg.maxAttempts }, cost: { time_ms: Date.now() - started } };
   };
 
+  let originalHandlerPath;
+  try { originalHandlerPath = assertHandlerPath(ctx, cap.handler_file); }
+  catch (e) { return _fail("handler_path_invalid: " + e.message); }
   let origSrc = "";
-  try { origSrc = readFileSync(cap.handler_file, "utf8"); }
+  try { origSrc = readFileSync(originalHandlerPath, "utf8"); }
   catch (e) { return _fail("handler_read_failed: " + e.message); }
   if (!origSrc || origSrc.length < 100) return _fail("handler_too_small: " + origSrc.length);
 
   let seed = null;
-  if (cap.seed_path && existsSync(cap.seed_path)) {
-    try { seed = JSON.parse(readFileSync(cap.seed_path, "utf8")); } catch {}
+  if (cap.seed_path) {
+    try {
+      const safeSeedPath = assertSeedPath(ctx, cap.seed_path);
+      if (existsSync(safeSeedPath)) seed = JSON.parse(readFileSync(safeSeedPath, "utf8"));
+    } catch (e) {
+      return _fail("seed_path_invalid: " + e.message);
+    }
   }
 
   const prompt = buildHardenPrompt({ src: origSrc, capability: cap, seed });
@@ -370,7 +378,7 @@ export default async function agentryPromote(input, ctx) {
 
   // Stage + syntax check
   const ts = Date.now().toString(36);
-  const stagedPath = cap.handler_file.replace(/\.mjs$/, ".promote" + ts + ".mjs");
+  const stagedPath = assertHandlerPath(ctx, originalHandlerPath.replace(/\.mjs$/, ".promote" + ts + ".mjs"));
   try { writeFileSync(stagedPath, improved); }
   catch (e) { return _fail("staged_write_failed: " + e.message); }
 
@@ -415,7 +423,7 @@ export default async function agentryPromote(input, ctx) {
   }
 
   // Commit: rename orig -> ephemeral, staged -> orig
-  const prevPath = cap.handler_file;
+  const prevPath = originalHandlerPath;
   const ephemeralPath = prevPath.replace(/\.mjs$/, ".ephemeral.mjs");
   promotionPaths = { prevPath, ephemeralPath, stagedPath };
   try {

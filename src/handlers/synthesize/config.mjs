@@ -78,7 +78,7 @@ export function assertHandlerPath(ctx, handlerPath) {
   const root = resolve(handlersDir);
   const candidate = resolve(handlerPath);
   const rel = relative(root, candidate);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+  if (!rel || rel.includes("/") || rel.includes("\\") || rel.startsWith("..") || isAbsolute(rel)) {
     const error = new Error("handler path must be a file inside the configured handlers directory");
     error.code = "INVALID_REQUEST";
     throw error;
@@ -94,6 +94,41 @@ export function assertHandlerPath(ctx, handlerPath) {
     const realRel = relative(realRoot, realCandidate);
     if (realRel.startsWith("..") || isAbsolute(realRel)) {
       const error = new Error("handler path resolves outside the configured handlers directory");
+      error.code = "INVALID_REQUEST";
+      throw error;
+    }
+  }
+  return candidate;
+}
+
+
+export function assertSeedPath(ctx, seedPath) {
+  if (typeof seedPath !== "string" || !seedPath) {
+    const error = new Error("seed path must be a non-empty string");
+    error.code = "INVALID_REQUEST";
+    throw error;
+  }
+  const { seedsDir } = synthesisPaths(ctx);
+  mkdirSync(seedsDir, { recursive: true, mode: 0o700 });
+  const root = resolve(seedsDir);
+  const candidate = resolve(seedPath);
+  const rel = relative(root, candidate);
+  if (!rel || rel.includes("/") || rel.includes("\\") || rel.startsWith("..") || isAbsolute(rel)) {
+    const error = new Error("seed path must be a file inside the configured seeds directory");
+    error.code = "INVALID_REQUEST";
+    throw error;
+  }
+  if (existsSync(candidate)) {
+    if (lstatSync(candidate).isSymbolicLink()) {
+      const error = new Error("seed path cannot be a symbolic link");
+      error.code = "INVALID_REQUEST";
+      throw error;
+    }
+    const realRoot = realpathSync(root);
+    const realCandidate = realpathSync(candidate);
+    const realRel = relative(realRoot, realCandidate);
+    if (realRel.startsWith("..") || isAbsolute(realRel)) {
+      const error = new Error("seed path resolves outside the configured seeds directory");
       error.code = "INVALID_REQUEST";
       throw error;
     }
