@@ -21,6 +21,7 @@
 | BUG-011 | BUG | P2 | Documentation | The header comment in `src/mcp/tools.mjs` says “Seven primitives” while the registry includes eight tools (reason, check, search, build, build_from_plan, invoke, status, trace). | Correct the stale source comment and add a registry-count test. | Open |
 | BUG-012 | BUG | P1 | Auth bridge credential exposure | Provisioning response embeds the DSH user API key in a URL query parameter (`/?token=...`), which can leak through browser history, logs, analytics, and referrers. | Trace the external DSH client contract and replace query-token transport with a safer handoff without breaking login. | Confirmed; compatibility investigation required |
 | BUG-013 | BUG | P0 | Kernel API perimeter | Kernel HTTP API had no request authentication and accepted configurable host binding; every session/filesystem/process/language route was exposed to any reachable client if bound remotely. | Remote binding now requires `AGENTRY_KERNEL_AUTH_TOKEN`; bearer auth is checked on every route. Commit `ee22066e`; local verification pending. | Implemented; local verification pending |
+| BUG-014 | BUG | P1 | HTTP request handling | Auth bridge accumulated the full request before enforcing its size cap; MCP/kernel destroyed sockets on oversized bodies instead of consistently draining and returning bounded errors. | Added shared bounded streaming reader with stable `BODY_TOO_LARGE` errors and 400/413 handling across auth bridge, MCP, and kernel. Commit `c8dc99fb`; tests pending. | Implemented; local verification pending |
 | RISK-012 | RISK | P1 | Documentation/compatibility | `AGENTS.md` adapter/build matrix and language claims need to be reconciled with current renderer, installer, and tests. | Generate a verified capability matrix. | Open |
 
 ## Risks requiring reproduction or deeper audit
@@ -114,3 +115,8 @@ When an item changes, update its status and add the commit SHA, test name, and v
 |---|---|---|
 | `b331b902` | Graph replay fails closed on malformed JSONL with file/line diagnostics; compaction preserves source/archive and refuses malformed input. | `test/phase2-graph-corruption.test.mjs` (2 tests) added; local run pending. |
 | `aa097968` | EventLog full/tail reads surface malformed persisted records instead of silently dropping evidence. | `test/phase2-event-corruption.test.mjs` (2 tests) added; local run pending. |
+
+
+| Commit | Change | Verification |
+|---|---|---|
+| `c8dc99fb` | Shared bounded HTTP body reader used by auth bridge, MCP and kernel; oversized bodies are drained and rejected with stable 413 handling. | `test/phase2-http-body.test.mjs` (3 tests) added; local run pending. |

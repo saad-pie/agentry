@@ -52,8 +52,8 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 - [ ] Review Firebase API-key handling and document that API keys are identifiers, not user authentication.
 - [ ] Validate Firebase token issuer, audience, expiry, subject, and any required email/verification policy.
 - [ ] Prevent auth-bridge provisioning from leaking DSH API keys in URLs, logs, referrers, or analytics.
-- [ ] Add rate limits, request-size limits, timeouts, and bounded concurrency.
-- [ ] Ensure rejected/oversized requests terminate cleanly and cannot continue processing.
+- [ ] Add rate limits, timeouts, and bounded concurrency.
+- [x] Enforce bounded request bodies and return controlled 400/413 responses across auth bridge, MCP, and kernel; drain rejected request streams (tests pending).
 - [ ] Add authentication, CORS, origin, replay, expiry, and abuse tests.
 
 ## Phase 2.3 — Kernel execution containment (P0)
