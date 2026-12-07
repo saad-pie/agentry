@@ -15,7 +15,7 @@ test("normalizes an authenticated principal and generates a request ID", () => {
 test("rejects missing or unsafe principal identity", () => {
   assert.throws(() => normalizePrincipal(null), /authenticated principal is required/);
   assert.throws(() => normalizePrincipal({ tenant_id: "tenant-a" }), /user_id/);
-  assert.throws(() => normalizePrincipal({ tenant_id: "bad\\nvalue", user_id: "user-1" }), /tenant_id/);
+  assert.throws(() => normalizePrincipal({ tenant_id: "bad\nvalue", user_id: "user-1" }), /tenant_id/);
 });
 
 test("preserves an explicitly supplied request ID", () => {
