@@ -17,9 +17,8 @@ import { createHash } from "node:crypto";
 const REGISTRIES = new Map();
 const REGISTRY_REFRESH_MS = 10 * 60 * 1000;
 
-// Per-provider key rotation cursor. Module-scope Map: process-lifetime.
-// Resets to 0 on MCP restart. Good enough — the goal is "on 429, try a
-// different key," not "track which key is best."
+// Per-tenant, per-provider key rotation cursor. Module-scope Map:
+// process-lifetime and reset on MCP restart.
 const KEY_CURSOR = new Map();
 
 function pickApiKey(providerCfg, cursorKey) {
