@@ -3,10 +3,11 @@
 // Separate from the graph because events outlive tasks and capabilities.
 // If you delete every other file, events.jsonl is enough to rebuild the rest.
 
-import { constants, appendFileSync, readFileSync, existsSync, mkdirSync, statSync, writeFileSync, readdirSync, unlinkSync, openSync, readSync, closeSync, fsyncSync, renameSync } from "node:fs";
+import { constants, readFileSync, existsSync, mkdirSync, statSync, writeFileSync, readdirSync, unlinkSync, openSync, readSync, closeSync, fsyncSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { errors } from "./errors.mjs";
 import { withFileLockSync } from "./storage/file_lock.mjs";
+import { appendLineNoFollow } from "./storage/append_line.mjs";
 import { randomBytes } from "node:crypto";
 
 function atomicWriteFile(path, data) {
@@ -56,7 +57,7 @@ export class EventLog {
       error.code = "EVENT_TOO_LARGE";
       throw error;
     }
-    withFileLockSync(this.file, () => appendFileSync(this.file, line));
+    withFileLockSync(this.file, () => appendLineNoFollow(this.file, line));
     return evt;
   }
 

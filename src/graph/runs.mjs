@@ -15,10 +15,11 @@
 // survives). Capability reliability is a periodic rollup over the
 // runs log.
 
-import { constants, appendFileSync, readFileSync, existsSync, writeFileSync, statSync, openSync, closeSync, fsyncSync, renameSync, unlinkSync } from "node:fs";
+import { constants, readFileSync, existsSync, writeFileSync, statSync, openSync, closeSync, fsyncSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
+import { appendLineNoFollow } from "../storage/append_line.mjs";
 
 const RUNS_FILE = "runs.jsonl";
 const MAX_RUNS_BYTES = 8 * 1024 * 1024;
@@ -70,7 +71,7 @@ export function recordRun(graph, run) {
   };
   const path = runsPath(graph);
   withFileLockSync(path, () => {
-    appendFileSync(path, JSON.stringify(rec) + "\n");
+    appendLineNoFollow(path, JSON.stringify(rec) + "\n");
     try { maybeTruncateUnlocked(graph); }
     catch (error) { rec.maintenance_error = String(error.message || error).slice(0, 200); }
   });

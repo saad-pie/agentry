@@ -13,10 +13,11 @@
 //     open-ended — a gap node can carry `hits`, a watch node can carry
 //     `seen_ids`, and the graph doesn't need to know about either.
 
-import { constants, appendFileSync, readFileSync, writeFileSync, existsSync, mkdirSync, statSync, copyFileSync, readdirSync, unlinkSync, openSync, closeSync, fsyncSync, renameSync } from "node:fs";
+import { constants, readFileSync, writeFileSync, existsSync, mkdirSync, statSync, copyFileSync, readdirSync, unlinkSync, openSync, closeSync, fsyncSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "./storage/file_lock.mjs";
+import { appendLineNoFollow } from "./storage/append_line.mjs";
 import { errors } from "./errors.mjs";
 
 function atomicWriteFile(path, data) {
@@ -76,7 +77,7 @@ export class CapabilityGraph {
   }
 
   _appendUnlocked(file, obj) {
-    appendFileSync(file, JSON.stringify(obj) + "\n");
+    appendLineNoFollow(file, JSON.stringify(obj) + "\n");
     if (file === this.capsFile) {
       this._cache = null;
       this._capsStat = existsSync(file) ? statSync(file) : null;
