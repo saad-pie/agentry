@@ -27,16 +27,16 @@
 
 ## Phase 2.1 — Tenant identity and data isolation (P0)
 
-The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP context argument. The auth bridge provisions DSH users/workspaces, but the inspected code does not demonstrate that those identities scope Agentry's graph, events, capabilities, sessions, or invocation context.
+Implementation status: `TenantRuntimeRegistry`, normalized per-request principals, MCP context propagation, nested invocation metadata, tenant-specific runtime directories, and tenant-scoped kernel sessions/process ownership now exist. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and pass the registry-backed dependencies to `registerAgentryTools()`. The Firebase-to-DSH auth bridge does not yet issue Agentry principals or kernel tenant tokens; this is not end-to-end identity integration.
 
-- [ ] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID.
+- [x] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID (`src/mcp/principal.mjs`).
 - [ ] Define an explicit RBAC matrix for owner/admin/member/service roles.
 - [ ] Enforce role checks at both MCP tool and capability invocation boundaries; nested invocations must not be able to escalate roles.
-- [ ] Authenticate every remote MCP request; reject missing, invalid, expired, or wrong-audience credentials.
+- [x] Enforce remote MCP authentication through a static bearer token or trusted `authenticateRequest(req)` resolver. Credential signature/issuer/audience/expiry/revocation validation remains the embedding resolver's responsibility.
 - [ ] Derive tenant identity from verified credentials only; never trust a caller-supplied tenant field.
-- [ ] Propagate principal context through every MCP tool, invoke, nested invoke, watcher, discovery job, and background task.
-- [ ] Partition capability graph, gaps, proposals, runs, events, artifacts, caches, locks, and session storage by tenant.
-- [ ] Scope capability lookup and status/search results to the authenticated tenant.
+- [x] Propagate principal metadata through MCP tools and nested invokes; watcher notification invocation now retains the owning runtime tenant. Discovery/background-task propagation still needs an end-to-end audit.
+- [x] Partition runtime graph, events, runs and tenant synthesis artifacts by tenant runtime directory; kernel sessions/process ownership are tenant-keyed. User-level separation within one tenant and adversarial coverage remain open.
+- [x] Scope graph-backed capability lookup/status to the authenticated tenant when tools are registered with the tenant runtime registry.
 - [ ] Enforce authorization again at invocation and filesystem boundaries (not only at the UI/API).
 - [ ] Define explicit, auditable sharing for intentionally shared capabilities.
 - [ ] Prevent cross-tenant promotion, adoption, retirement, watcher delivery, and provenance edges.
@@ -56,7 +56,7 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 - [ ] Review Firebase API-key handling and document that API keys are identifiers, not user authentication.
 - [ ] Validate Firebase token issuer, audience, expiry, subject, and any required email/verification policy.
 - [ ] Replace the DSH API key in the auth-bridge handoff URL with a short-lived secure exchange; prevent key leakage in URLs, logs, referrers, or analytics.
-- [ ] Add rate limits, timeouts, and bounded concurrency.
+- [x] Add per-client/process-local rate limits, request timeouts and bounded concurrency for MCP, auth bridge and kernel (tests/local verification pending).
 - [x] Enforce bounded request bodies and return controlled 400/413 responses across auth bridge, MCP, and kernel; drain rejected request streams (tests pending).
 - [ ] Add authentication, CORS, origin, replay, expiry, and abuse tests.
 
@@ -65,7 +65,7 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 - [ ] Define a threat model for untrusted generated handlers and package install scripts.
 - [ ] Move generated JavaScript handler execution out of the Agentry process into an OS/container-isolated worker with explicit filesystem and network policy; the current in-process invoker is not a security boundary.
 - [x] Require bearer authentication on every kernel API route when configured; remote kernel binding fails closed without `AGENTRY_KERNEL_AUTH_TOKEN` (tests pending).
-- [ ] Remove ambient host secrets from child-process environments; use explicit allowlisted environment variables.
+- [x] Remove implicit host-secret inheritance from child processes with an explicit environment allowlist and session-scoped caches (local verification pending).
 - [ ] Define command and executable allowlists or a deliberate policy for arbitrary execution.
 - [ ] Enforce CPU, memory, process-count, disk, output, and wall-clock quotas.
 - [x] Shell and persistent-process timeout/stop/reap now signal the complete POSIX process group; Windows uses direct-child fallback (integration verification pending).
@@ -83,11 +83,11 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 
 - [ ] Make session-index writes atomic (temporary file, fsync as appropriate, rename) and preserve corrupt data for recovery.
 - [ ] Do not silently convert a corrupt session index into an empty store and later overwrite it.
-- [ ] Define cross-process locking for graph/event writes and compaction/rotation.
-- [ ] Make graph compaction crash-safe and verify backup/rename ordering.
+- [x] Serialize graph/event/run writes and maintenance with cross-process locks where implemented (crash-injection coverage remains open).
+- [x] Graph compaction archives source data and uses atomic replacement; archive recovery and crash-injection verification remain open.
 - [x] Detect and report malformed graph/event JSONL records instead of silently skipping evidence; graph reports file/line and compaction preserves corrupt source. Recovery tooling remains open (tests pending).
 - [ ] Test partial final lines, malformed middle lines, disk-full errors, permission errors, and abrupt termination.
-- [ ] Make event rotation atomic and reconcile retention documentation with actual archive deletion.
+- [x] Event rotation is serialized and atomically replaces the live log; retention is bounded and documented.
 - [ ] Ensure run recording failures are observable and do not hide invocation outcomes.
 - [ ] Test stale lock ownership, PID reuse, process crashes, and concurrent writers.
 - [ ] Add deterministic crash-injection tests for promotion, adoption, graph persistence, and handler replacement.

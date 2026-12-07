@@ -129,7 +129,7 @@ When an item changes, update its status and add the commit SHA, test name, and v
 
 | Commit | Change | Verification |
 |---|---|---|
-| Pending | Fix auth-bridge workspace-root initialization/imports, principal request-ID crypto import, and watcher notification tenant propagation. | `test/phase2-principal.test.mjs` added; local full suite pending. |
+| `c8f6ec7d` + follow-ups `9763290e`, `90359279`, `8b7ba9a8` | Fix auth-bridge workspace-root initialization/imports, principal request-ID crypto import and control-character validation, and watcher notification tenant propagation. | `test/phase2-principal.test.mjs` added; local full suite pending. |
 
 
 | Commit | Change | Verification |
@@ -139,4 +139,4 @@ When an item changes, update its status and add the commit SHA, test name, and v
 
 | Commit | Change | Verification |
 |---|---|---|
-| Pending | Enforce the already-configured MCP per-IP limiter and clear each runtime's reliability rollup timer on stop/reboot. | `test/phase2-mcp-security.test.mjs` extended; runtime lifecycle test still needed. |
+| `d23b03d3` | Enforce the already-configured MCP per-IP limiter and clear each runtime's reliability rollup timer on stop/reboot. | `test/phase2-mcp-security.test.mjs` extended; runtime lifecycle test still needed. |
