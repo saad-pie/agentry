@@ -12,6 +12,7 @@ import { signalProcessTree } from "./process_tree.mjs";
 
 const MAX_LOG_LINES = 5000;
 const MAX_PROCS_PER_SESSION = 4;
+const MAX_TOTAL_PROCS = 64;
 
 export class ProcStore {
   constructor() {
@@ -47,7 +48,15 @@ export class ProcStore {
     const s = sessions.get(session);
     if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
     if (!cmd) { const e = new Error("proc.start requires 'cmd'"); e.code = "INVALID_REQUEST"; throw e; }
-    const live = this._sessionProcs(session, s.tenant_id || "local").filter(p => p.state === "running");
+    const live = this._sessionProcs(session, s.tenant_id || "local")
+      .filter(p => ["starting", "running", "restarting", "stopping"].includes(p.state));
+    const totalLive = Array.from(this.procs.values())
+      .filter(p => ["starting", "running", "restarting", "stopping"].includes(p.state));
+    if (totalLive.length >= MAX_TOTAL_PROCS) {
+      const e = new Error(`kernel process limit reached: ${totalLive.length} (max ${MAX_TOTAL_PROCS})`);
+      e.code = "TOO_MANY_PROCS";
+      throw e;
+    }
     if (live.length >= MAX_PROCS_PER_SESSION) {
       const e = new Error(`too many live processes in session: ${live.length} (max ${MAX_PROCS_PER_SESSION})`);
       e.code = "TOO_MANY_PROCS";

@@ -12,6 +12,8 @@ import { signalProcessTree } from "./process_tree.mjs";
 
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;  // 1 MB per stream per process
 const MAX_CONCURRENT_PROCS = 8;
+const MAX_TOTAL_CONCURRENT_PROCS = 128;
+const MAX_SHELL_TIMEOUT_MS = 5 * 60 * 1000;
 
 export class ShellStore {
   constructor() {
@@ -30,6 +32,12 @@ export class ShellStore {
     const s = sessions.get(session);
     if (!s) throw new Error(`unknown session: ${session}`);
     const live = this._sessionProcs(session, s.tenant_id || "local").filter(p => !p.done);
+    const totalLive = Array.from(this.processes.values()).filter(p => !p.done);
+    if (totalLive.length >= MAX_TOTAL_CONCURRENT_PROCS) {
+      const e = new Error(`kernel shell process limit reached: ${totalLive.length} (max ${MAX_TOTAL_CONCURRENT_PROCS})`);
+      e.code = "TOO_MANY_PROCS";
+      throw e;
+    }
     if (live.length >= MAX_CONCURRENT_PROCS) {
       const e = new Error(`too many concurrent processes in session: ${live.length} (max ${MAX_CONCURRENT_PROCS})`);
       e.code = "TOO_MANY_PROCS";
@@ -90,7 +98,8 @@ export class ShellStore {
       if (rec.killTimeout) clearTimeout(rec.killTimeout);
     });
 
-    if (timeout_ms > 0) {
+    const boundedTimeout = Math.max(1000, Math.min(MAX_SHELL_TIMEOUT_MS, Number(timeout_ms) || 30000));
+    if (boundedTimeout > 0) {
       rec.timeout = setTimeout(() => {
         if (!rec.done) {
           signalProcessTree(rec.child, "SIGTERM");

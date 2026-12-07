@@ -2,7 +2,10 @@ import { spawn } from "node:child_process";
 import { signalProcessTree } from "./process_tree.mjs";
 
 export function runProcessTree(command, args = [], options = {}) {
-  const timeoutMs = Math.max(0, Number(options.timeout) || 0);
+  const requestedTimeout = Number(options.timeout);
+  const timeoutMs = requestedTimeout > 0
+    ? Math.min(requestedTimeout, 10 * 60 * 1000)
+    : 60_000;
   const maxOutputBytes = Math.max(1024, Number(options.maxOutputBytes) || 1024 * 1024);
   const graceMs = Math.max(100, Number(options.graceMs) || 2000);
 
