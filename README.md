@@ -43,9 +43,22 @@ npm run lint
 
 The current MCP tool registry should be treated as the source of truth for available tools. The human-facing `AGENTS.md` describes the intended agent workflow; its tool count and adapter/language matrix are being reconciled with implementation.
 
-## Security status
+## Security configuration
 
-Do not expose the MCP or auth-bridge services to an untrusted network until the Phase 2 perimeter, authentication, tenant-isolation, and kernel-containment work is complete. The current code has deployment-sensitive host binding and CORS behavior, and the project has not yet established a production-grade untrusted-code sandbox.
+The MCP and kernel APIs default to loopback. Remote binding is rejected unless a bearer token is configured:
+
+- `AGENTRY_MCP_HOST` / `AGENTRY_MCP_PORT`: MCP bind address and port (default `127.0.0.1:7863`).
+- `AGENTRY_MCP_AUTH_TOKEN`: required for a non-loopback MCP bind; protects every MCP HTTP route.
+- `AGENTRY_MCP_ALLOWED_ORIGINS`: optional comma-separated exact browser origins; no wildcard is used.
+- `AGENTRY_KERNEL_HOST` / `AGENTRY_KERNEL_PORT`: kernel bind address and port (default `127.0.0.1:7864`).
+- `AGENTRY_KERNEL_AUTH_TOKEN`: required for a non-loopback kernel bind; protects every kernel HTTP route.
+- `AGENTRY_KERNEL_ROOT`: kernel session/workspace storage root.
+- `DSH_ADMIN_TOKEN`: required to start the auth bridge; there is no built-in fallback.
+- `AUTH_BRIDGE_ALLOWED_ORIGINS`: optional comma-separated exact browser origins; no wildcard is used.
+
+Generate long random bearer credentials and inject them through the deployment's secret manager/environment. Never commit them.
+
+**Important:** These bearer tokens currently provide a service-level perimeter, not per-user tenant identity. Tenant partitioning of Agentry graphs, events, runs, sessions, artifacts, and kernel workspaces is still unfinished. Do not treat this build as multi-tenant safe or expose it to untrusted users. A Node subprocess boundary is also not a replacement for an OS/container sandbox.
 
 ## Development
 
