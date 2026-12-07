@@ -255,7 +255,7 @@ export class CapabilityGraph {
     return {
       compacted: true,
       size_mb_before: Number(size_mb.toFixed(2)),
-      before_lines: lines.length,
+      before_lines: records.length,
       after_lines: byId.size,
       parse_errors,
       archive: archive.split("/").pop(),

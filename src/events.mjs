@@ -3,7 +3,7 @@
 // Separate from the graph because events outlive tasks and capabilities.
 // If you delete every other file, events.jsonl is enough to rebuild the rest.
 
-import { constants, existsSync, mkdirSync, statSync, writeFileSync, readdirSync, unlinkSync, openSync, readSync, closeSync, fsyncSync, renameSync } from "node:fs";
+import { constants, existsSync, mkdirSync, statSync, readFileSync, writeFileSync, readdirSync, unlinkSync, openSync, readSync, closeSync, fsyncSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { errors } from "./errors.mjs";
 import { withFileLockSync } from "./storage/file_lock.mjs";

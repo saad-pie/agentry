@@ -130,3 +130,8 @@ When an item changes, update its status and add the commit SHA, test name, and v
 | Commit | Change | Verification |
 |---|---|---|
 | Pending | Fix auth-bridge workspace-root initialization/imports, principal request-ID crypto import, and watcher notification tenant propagation. | `test/phase2-principal.test.mjs` added; local full suite pending. |
+
+
+| Commit | Change | Verification |
+|---|---|---|
+| Pending | Repair graph compaction result counts, event rotation file read, and run-log truncation imports; add direct rotation/compaction regression coverage. | `test/phase2-graph-compaction.test.mjs`, `test/phase2-event-rotation.test.mjs`, `test/phase2-run-rotation.test.mjs`; local run pending. |
