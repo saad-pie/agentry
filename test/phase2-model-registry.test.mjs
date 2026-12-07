@@ -7,11 +7,11 @@ test("ModelRegistry normalizes optional metadata without treating unknown as uns
   t.after(() => { globalThis.fetch = originalFetch; });
   globalThis.fetch = async () => ({
     ok: true,
-    async json() {
-      return { data: [
+    async text() {
+      return JSON.stringify({ data: [
         { id: "model-a", provider: "provider-a", limit_type: "per_week", context_window: 32000, supports_tools: true, modalities: ["text", "image"] },
         { id: "model-b", provider: "provider-b", limit_type: "per_minute" },
-      ] };
+      ] });
     },
   });
   const registry = new ModelRegistry({ baseUrl: "https://example.invalid/v1", apiKey: "test" });
