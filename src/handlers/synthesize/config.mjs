@@ -14,12 +14,28 @@ export const SEEDS_DIR = process.env.AGENTRY_SEEDS_DIR
 
 export function synthesisPaths(ctx) {
   if (ctx?.config?.tenantId && ctx?.config?.dir) {
-    const base = join(ctx.config.dir, "agentry-synthesized");
+    const baseDir = resolve(ctx.config.dir);
+    mkdirSync(baseDir, { recursive: true, mode: 0o700 });
+    const baseReal = realpathSync(baseDir);
+    const base = join(baseDir, "agentry-synthesized");
+    const directories = ["handlers", "seeds", "references"].map(name => join(base, name));
+    mkdirSync(base, { recursive: true, mode: 0o700 });
+    if (lstatSync(base).isSymbolicLink()) throw new Error("tenant synthesis root cannot be a symbolic link");
+    const synthesisReal = realpathSync(base);
+    const synthesisRel = relative(baseReal, synthesisReal);
+    if (synthesisRel.startsWith("..") || isAbsolute(synthesisRel)) throw new Error("tenant synthesis root escapes runtime directory");
+    for (const directory of directories) {
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      if (lstatSync(directory).isSymbolicLink()) throw new Error("tenant synthesis directories cannot be symbolic links");
+      const directoryReal = realpathSync(directory);
+      const rel = relative(synthesisReal, directoryReal);
+      if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("tenant synthesis directory escapes synthesis root");
+    }
     return {
-      handlersDir: join(base, "handlers"),
-      seedsDir: join(base, "seeds"),
+      handlersDir: directories[0],
+      seedsDir: directories[1],
       outcomesFile: join(base, "outcomes.jsonl"),
-      referencesDir: join(base, "references"),
+      referencesDir: directories[2],
     };
   }
   return {
@@ -76,6 +92,7 @@ export function assertHandlerPath(ctx, handlerPath) {
   const { handlersDir } = synthesisPaths(ctx);
   mkdirSync(handlersDir, { recursive: true, mode: 0o700 });
   const root = resolve(handlersDir);
+  if (lstatSync(root).isSymbolicLink()) throw new Error("handlers directory cannot be a symbolic link");
   const candidate = resolve(handlerPath);
   const rel = relative(root, candidate);
   if (!rel || rel.includes("/") || rel.includes("\\") || rel.startsWith("..") || isAbsolute(rel)) {
@@ -111,6 +128,7 @@ export function assertSeedPath(ctx, seedPath) {
   const { seedsDir } = synthesisPaths(ctx);
   mkdirSync(seedsDir, { recursive: true, mode: 0o700 });
   const root = resolve(seedsDir);
+  if (lstatSync(root).isSymbolicLink()) throw new Error("seeds directory cannot be a symbolic link");
   const candidate = resolve(seedPath);
   const rel = relative(root, candidate);
   if (!rel || rel.includes("/") || rel.includes("\\") || rel.startsWith("..") || isAbsolute(rel)) {
