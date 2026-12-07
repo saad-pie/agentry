@@ -8,7 +8,7 @@ import { createRateLimiter } from "../rate_limiter.mjs";
 
 const PORT = 7866, HOST = "127.0.0.1";
 const AUTH_CONFIG = loadAuthBridgeConfig();
-const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || "AIzaSySyCySKWHczC2XFxsZi2y0xfHvaFIxTeeUt0";
+const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || "AIzaSyCySKWHczC2XFxsZi2y0xfHvaFIxTeeUt0";
 const DSH_BASE = process.env.DSH_BASE_URL || "http://127.0.0.1:7861";
 const DSH_ADMIN = AUTH_CONFIG.dshAdminToken;
 const SPACE_HOST = process.env.SPACE_HOST || "saadpie1-deepseek-harness.hf.space";
