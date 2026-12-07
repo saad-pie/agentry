@@ -29,6 +29,7 @@ export class SessionStore {
     this.trashRoot = join(this.workRoot, ".trash");
     mkdirSync(join(root, SESSION_DIR_NAME), { recursive: true });
     mkdirSync(this.workRoot, { recursive: true });
+    this.workRootReal = realpathSync(this.workRoot);
     mkdirSync(this.trashRoot, { recursive: true, mode: 0o700 });
     this._cache = this._load();
   }
@@ -258,9 +259,9 @@ export class SessionStore {
       if (existsSync(_rp)) {
         const _real = realpathSync(_rp);
         const _realRoot = realpathSync(normalizedRoot);
-        const _realWorkRoot = realpathSync(this.workRoot);
-        const _sessionRel = relative(_realWorkRoot, _realRoot);
-        if (_sessionRel.startsWith("..") || isAbsolute(_sessionRel)) {
+        const _sessionRel = relative(this.workRoot, normalizedRoot);
+        const _expectedRoot = resolve(this.workRootReal, _sessionRel);
+        if (_realRoot !== _expectedRoot) {
           const e = new Error("session root symlink escape detected");
           e.code = "NOT_FOUND";
           throw e;

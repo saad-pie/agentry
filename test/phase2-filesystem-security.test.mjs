@@ -27,8 +27,10 @@ test("filesystem writes replace a final symlink rather than following it", t => 
   const outsideFile = join(outside, "victim.txt");
   writeFileSync(outsideFile, "must-stay");
   symlinkSync(outsideFile, join(session.root, "target.txt"));
-  fsWrite(sessions, { session: "safe", path: "target.txt", content: "inside" });
+  assert.throws(
+    () => fsWrite(sessions, { session: "safe", path: "target.txt", content: "inside" }),
+    error => error.code === "NOT_FOUND"
+  );
   assert.equal(readFileSync(outsideFile, "utf8"), "must-stay");
-  assert.equal(readFileSync(join(session.root, "target.txt"), "utf8"), "inside");
   assert.equal(existsSync(join(session.root, "target.txt")), true);
 });
