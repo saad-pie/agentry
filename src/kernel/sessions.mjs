@@ -30,7 +30,7 @@ export class SessionStore {
     mkdirSync(this.workRoot, { recursive: true });
     this.workRootReal = realpathSync(this.workRoot);
     mkdirSync(this.trashRoot, { recursive: true, mode: 0o700 });
-    this._cache = this._withStoreLock(() => this._load());
+    this._withStoreLock(() => this._cache);
   }
 
   _withStoreLock(callback) {
