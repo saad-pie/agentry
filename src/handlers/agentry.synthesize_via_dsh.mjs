@@ -378,8 +378,8 @@ function formatTraceEmail(t) {
 export default async function agentrySynthesizeViaDsh(input, ctx) {
   const { handlersDir: HANDLERS_DIR, seedsDir: SEEDS_DIR } = synthesisPaths(ctx);
   const { capability_id, intent, wanted_kind, wanted_description, accepts_hint, produces_hint, timeout_ms, model_tier } = input || {};
-  const testInputPath = safeSessionPath(input?.test_input_path, "dsh_test_input");
-  const testOutputPath = safeSessionPath(input?.test_output_path, "dsh_test_output");
+  let testInputPath;
+  let testOutputPath;
   const _tier = model_tier || "balanced";
   if (!capability_id) throw new Error("agentry.synthesize_via_dsh requires capability_id");
   if (typeof ctx.invoke !== "function") throw new Error("agentry.synthesize_via_dsh requires ctx.invoke");
@@ -424,6 +424,8 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
   }
   const finalText = String(dshRes.output?.final || "");
   const spec = extractJson(finalText);
+  testInputPath = safeSessionPath(spec?.test_input_path || input?.test_input_path, "dsh_test_input");
+  testOutputPath = safeSessionPath(spec?.test_output_path || input?.test_output_path, "dsh_test_output");
   if (!spec) {
     // v0.52.27 — log the full DSH result shape so next debug doesn't need
     // a separate probe. Prior version only logged final_preview which was
