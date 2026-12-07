@@ -118,14 +118,15 @@ const server = createServer(async (req, res) => {
   if (!tenantId) {
     return send(res, 401, { error: { code: "UNAUTHORIZED", message: "valid bearer token required" } });
   }
-  const tenantSessions = sessions.forTenant(tenantId);
-  if (!tenantSessions.get("default")) tenantSessions.create({ id: "default" });
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const key = `${req.method} ${url.pathname}`;
   const handler = ROUTES[key];
   res.setHeader("x-agentry-kernel", "0.13.2");
 
   if (!handler) return send(res, 404, { error: { code: "NOT_FOUND", message: `no route: ${key}` } });
+
+  const tenantSessions = sessions.forTenant(tenantId);
+  if (!tenantSessions.get("default")) tenantSessions.create({ id: "default" });
 
   try {
     let body = {};
