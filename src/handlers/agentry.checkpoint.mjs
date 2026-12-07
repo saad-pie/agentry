@@ -144,7 +144,7 @@ export default async function agentryCheckpoint(input, ctx) {
 
   // Push — no --force. If origin moved, fail loudly; the next checkpoint
   // or the entrypoint autosave loop will reconcile.
-  const push = runGit(["push", "-u", "origin", "HEAD"], { timeout: 60000 });
+  const push = await runGit(["push", "-u", "origin", "HEAD"], { timeout: 60000 });
   if (push.exit_code !== 0) {
     ctx.events.emit("checkpoint.push_failed", {
       reason,
