@@ -538,7 +538,7 @@ export default async function agentrySynthesize(input, ctx) {
     }
     // Syntax check the rendered handler
     const { spawnSync } = await import("node:child_process");
-    const _check = spawnSync("node", ["--check", handlerPath], { encoding: "utf8", timeout: 15000 });
+    const _check = spawnSync(process.execPath, ["--check", handlerPath], { encoding: "utf8", timeout: 15000, env: buildChildEnv({ hostEnv: process.env }) });
     if (_check.status !== 0) {
       events.emit("synthesize.syntax_error", {
         proposal_id, candidate_id, capability_id: spec.capability.id,

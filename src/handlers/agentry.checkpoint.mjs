@@ -26,6 +26,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const STATE_DIR = process.env.AGENTRY_STATE_DIR || "/tmp/home/.dsh";
 
@@ -41,7 +42,7 @@ const DEFAULT_PATHS = [
 function git(args, opts = {}, stateDir = STATE_DIR) {
   const r = spawnSync("git", args, {
     cwd: stateDir,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    env: buildChildEnv({ hostEnv: process.env, explicitEnv: { GIT_TERMINAL_PROMPT: "0" } }),
     timeout: opts.timeout || 30000,
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024,

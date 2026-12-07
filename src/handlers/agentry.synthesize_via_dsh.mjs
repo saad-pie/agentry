@@ -26,6 +26,7 @@ import { extractJson } from "./synthesize/validate/json.mjs";
 import { pickReferenceHandlers, formatReferences } from "./synthesize/references.mjs";
 import { recordOutcome, writeReference } from "./synthesize/outcomes.mjs";
 import { synthesisPaths } from "./synthesize/config.mjs";
+import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const INSTALLER_PATH = "/tmp/home/.dsh/node_modules/agentry/src/runtime/installer.mjs";
 
@@ -608,7 +609,7 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
   }
 
   // ── 3. Syntax check ──
-  const check = spawnSync("node", ["--check", handlerPath], { encoding: "utf8", timeout: 15000 });
+  const check = spawnSync(process.execPath, ["--check", handlerPath], { encoding: "utf8", timeout: 15000, env: buildChildEnv({ hostEnv: process.env }) });
   if (check.status !== 0) {
     events.emit("dsh_synth.syntax_error", { capability_id, stderr: String(check.stderr || "").slice(0, 400) });
     try { unlinkSync(handlerPath); } catch {}

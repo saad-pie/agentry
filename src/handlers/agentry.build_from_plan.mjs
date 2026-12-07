@@ -5,6 +5,7 @@ import { writeFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { synthesisPaths } from "./synthesize/config.mjs";
+import { buildChildEnv } from "../kernel/child_env.mjs";
 
 
 function sanitizeId(id) {
@@ -193,7 +194,7 @@ export default async function agentryBuildFromPlan(input, ctx) {
     return { output: { ok: false, reason: "render_failed: " + e.message, phase: "render" }, cost: { time_ms: Date.now() - started } };
   }
 
-  const chk = spawnSync(process.execPath, ["--check", handlerPath], { encoding: "utf8", timeout: 15000 });
+  const chk = spawnSync(process.execPath, ["--check", handlerPath], { encoding: "utf8", timeout: 15000, env: buildChildEnv({ hostEnv: process.env }) });
   if (chk.status !== 0) {
     try { unlinkSync(handlerPath); } catch {}
     return {

@@ -31,6 +31,7 @@
 import { link, RELATIONS } from "../graph/edges.mjs";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { buildChildEnv } from "../kernel/child_env.mjs";
 import { emitTrace, formatTraceEmail } from "./synthesize/outcomes.mjs";
 import { acquireOperationLock } from "../operation_lock.mjs";
 
@@ -198,7 +199,7 @@ function recordSynthesisAttempt(ctx, { proposal, candidate, phase, error, synthe
 //   3. boilerplate markers preserved from original
 // Any failure → caller marks candidate failed, does not re-trial.
 function checkRepairedHandler(path, originalSource) {
-  const res = spawnSync("node", ["--check", path], { encoding: "utf8", timeout: 15000 });
+  const res = spawnSync(process.execPath, ["--check", path], { encoding: "utf8", timeout: 15000, env: buildChildEnv({ hostEnv: process.env }) });
   if (res.status !== 0) {
     return { ok: false, phase: "syntax", detail: String(res.stderr || "").slice(0, 300) };
   }

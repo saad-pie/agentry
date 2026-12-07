@@ -14,7 +14,7 @@ const BLOCKED_ENV = new Set([
 function copyStringEntries(target, source, allow = null) {
   if (!source || typeof source !== "object" || Array.isArray(source)) return;
   for (const [key, value] of Object.entries(source)) {
-    if (typeof key !== "string" || !key || BLOCKED_ENV.has(key)) continue;
+    if (typeof key !== "string" || !key || BLOCKED_ENV.has(key.toUpperCase())) continue;
     if (allow && !allow.has(key.toUpperCase())) continue;
     if (value === undefined || value === null) continue;
     target[key] = String(value);

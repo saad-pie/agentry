@@ -21,12 +21,13 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { buildChildEnv } from "../kernel/child_env.mjs";
 
 function resolveDshBin() {
   if (process.env.DSH_BIN && process.env.DSH_BIN.trim()) return process.env.DSH_BIN.trim();
-  const which = spawnSync("which", ["dsh"], { encoding: "utf8", timeout: 5000 });
+  const which = spawnSync("which", ["dsh"], { encoding: "utf8", timeout: 5000, env: buildChildEnv({ hostEnv: process.env }) });
   if (which.status === 0 && String(which.stdout || "").trim()) return String(which.stdout).trim();
-  const find = spawnSync("find", ["/tmp/home/.npm/_npx", "-name", "dsh", "-type", "f", "-path", "*/.bin/dsh"], { encoding: "utf8", timeout: 10000 });
+  const find = spawnSync("find", ["/tmp/home/.npm/_npx", "-name", "dsh", "-type", "f", "-path", "*/.bin/dsh"], { encoding: "utf8", timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
   if (find.status === 0 && String(find.stdout || "").trim()) return String(find.stdout).trim().split("\n")[0];
   return null;
 }
@@ -41,7 +42,7 @@ function runAdd(dshBin, profile, spec, timeout_ms) {
     encoding: "utf8",
     timeout: timeout_ms,
     maxBuffer: 4 * 1024 * 1024,
-    env: { ...process.env, CI: "1", NPM_CONFIG_YES: "true" },
+    env: buildChildEnv({ hostEnv: process.env, explicitEnv: { CI: "1", NPM_CONFIG_YES: "true" } }),
   });
   return {
     exit_code: r.status,

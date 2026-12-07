@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { invalidateHandler } from "../invokers/in_process_js.mjs";
 import { spawnSync } from "node:child_process";
+import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120000;
 
@@ -372,7 +373,7 @@ export default async function agentryPromote(input, ctx) {
   try { writeFileSync(stagedPath, improved); }
   catch (e) { return _fail("staged_write_failed: " + e.message); }
 
-  const chk = spawnSync(process.execPath, ["--check", stagedPath], { encoding: "utf8", timeout: 15000 });
+  const chk = spawnSync(process.execPath, ["--check", stagedPath], { encoding: "utf8", timeout: 15000, env: buildChildEnv({ hostEnv: process.env }) });
   if (chk.status !== 0) {
     try { unlinkSync(stagedPath); } catch {}
     return _fail("syntax_error: " + String(chk.stderr || "").slice(0, 200), { via: succeededWith });

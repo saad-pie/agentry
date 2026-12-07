@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { scoreOutput } from "../runtime/quality.mjs";
 import { resolveTier } from "../model_tiers.mjs";
 import { synthesisPaths } from "./synthesize/config.mjs";
+import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INSTALLER_PATH = join(HERE, "..", "runtime", "installer.mjs").replace(/\\/g, "/");
@@ -420,7 +421,7 @@ export default async function agentryMature(input, ctx) {
   writeFileSync(v2SeedPath, JSON.stringify(v2Seed, null, 2));
 
   const { spawnSync } = await import("node:child_process");
-  const chk = spawnSync("node", ["--check", v2HandlerPath], { encoding: "utf8", timeout: 15000 });
+  const chk = spawnSync(process.execPath, ["--check", v2HandlerPath], { encoding: "utf8", timeout: 15000, env: buildChildEnv({ hostEnv: process.env }) });
   if (chk.status !== 0) {
     events.emit("mature.v2_syntax_failed", { capability_id, v2_id: v2Id, stderr: String(chk.stderr || "").slice(0, 500) });
     return { output: { matured: false, reason: "v2_syntax_invalid", v2_handler: v2HandlerPath, stderr: String(chk.stderr || "").slice(0, 400), v1_quality: v1Quality, mutation_log: mutationLog }, cost: { time_ms: 0 } };
