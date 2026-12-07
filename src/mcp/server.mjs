@@ -16,6 +16,7 @@ import {
   isAuthorizedMcpRequest,
 } from "./mcp_security.mjs";
 import { normalizePrincipal } from "./principal.mjs";
+import { createRequestLimiter } from "../request_limiter.mjs";
 
 const DEFAULT_PORT = 7863;
 const DEFAULT_HOST = "127.0.0.1";
@@ -109,8 +110,13 @@ async function handleRpc(method, params, ctx) {
 
 export function createMcpServer({ context = {}, authToken, authenticateRequest, allowedOrigins = [] } = {}) {
   const sessions = new Set();
+  const acquireRequest = createRequestLimiter(64);
 
   const server = createServer(async (req, res) => {
+    const release = acquireRequest();
+    if (!release) return json(res, 503, { error: "server_busy" }, { "retry-after": "1" });
+    res.once("finish", release);
+    res.once("close", release);
     const origin = req.headers.origin;
     const cors = origin && isAllowedMcpOrigin(origin, allowedOrigins)
       ? { "access-control-allow-origin": origin, "vary": "Origin" }

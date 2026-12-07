@@ -13,6 +13,7 @@ import { dotnetRun, dotnetVersion } from "./languages/dotnet.mjs";
 import { gitClone, gitStatus, gitCommit, gitLog, gitVersion } from "./git.mjs";
 import { ProcStore } from "./procs.mjs";
 import { assertKernelBindPolicy, parseKernelTenantTokens, resolveKernelTenant } from "./security.mjs";
+import { createRequestLimiter } from "../request_limiter.mjs";
 
 const PORT = Number(process.env.AGENTRY_KERNEL_PORT || 7864);
 const HOST = process.env.AGENTRY_KERNEL_HOST || "127.0.0.1";
@@ -25,6 +26,7 @@ assertKernelBindPolicy(HOST, AUTH_ENABLED ? "configured" : "");
 const sessions = new SessionStore({ root: ROOT });
 const shell = new ShellStore();
 const procs = new ProcStore();
+const acquireRequest = createRequestLimiter(64);
 
 sessions.create({ id: "default" });
 
@@ -110,6 +112,10 @@ const ROUTES = {
 };
 
 const server = createServer(async (req, res) => {
+  const release = acquireRequest();
+  if (!release) return send(res, 503, { error: { code: "SERVER_BUSY", message: "too many active requests" } });
+  res.once("finish", release);
+  res.once("close", release);
   const tenantId = resolveKernelTenant(req.headers.authorization, {
     authToken: AUTH_TOKEN,
     tenantTokens: TENANT_TOKENS,

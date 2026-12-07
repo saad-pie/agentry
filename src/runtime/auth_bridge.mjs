@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadAuthBridgeConfig, isAllowedAuthOrigin } from "./auth_bridge_config.mjs";
 import { readBoundedBody } from "../http_body.mjs";
+import { createRequestLimiter } from "../request_limiter.mjs";
 
 const PORT = 7866, HOST = "127.0.0.1";
 const AUTH_CONFIG = loadAuthBridgeConfig();
@@ -12,6 +13,7 @@ const DSH_ADMIN = AUTH_CONFIG.dshAdminToken;
 const SPACE_HOST = process.env.SPACE_HOST || "saadpie1-deepseek-harness.hf.space";
 const WORKSPACES_DIR = "/tmp/home/.dsh/agentry-workspaces";
 const DEFAULT_AGENTS_MD = join(WORKSPACES_DIR, "default", "AGENTS.md");
+const acquireRequest = createRequestLimiter(16);
 
 async function verifyFirebaseToken(idToken) {
   const res = await fetch(
@@ -92,6 +94,10 @@ async function readBody(req) {
 
 const server = createServer(async (req, res) => {
   const origin = req.headers.origin;
+  const release = acquireRequest();
+  if (!release) return send(res, 503, { ok: false, error: "server_busy" }, origin);
+  res.once("finish", release);
+  res.once("close", release);
   if (origin && !isAllowedAuthOrigin(origin, AUTH_CONFIG.allowedOrigins)) {
     return send(res, 403, { ok: false, error: "origin_not_allowed" });
   }
