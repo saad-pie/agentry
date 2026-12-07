@@ -379,7 +379,7 @@ export default async function agentryPromote(input, ctx) {
   // Stage + syntax check
   const ts = Date.now().toString(36);
   const stagedPath = assertHandlerPath(ctx, originalHandlerPath.replace(/\.mjs$/, ".promote" + ts + ".mjs"));
-  try { writeFileSync(stagedPath, improved); }
+  try { writeFileSync(stagedPath, improved, { flag: "wx", mode: 0o600 }); }
   catch (e) { return _fail("staged_write_failed: " + e.message); }
 
   const chk = spawnSync(process.execPath, ["--check", stagedPath], { encoding: "utf8", timeout: 15000, env: buildChildEnv({ hostEnv: process.env }) });
