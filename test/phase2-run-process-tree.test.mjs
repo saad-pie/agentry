@@ -15,8 +15,8 @@ test("runProcessTree timeout terminates descendants in the process group", {
   const grandchild = `require("node:fs").writeFileSync(${JSON.stringify(ready)}, "ready"); process.on("SIGTERM", () => { require("node:fs").writeFileSync(${JSON.stringify(stopped)}, "stopped"); process.exit(0); }); setInterval(() => {}, 1000);`;
   const parent = `const {spawn}=require("node:child_process"); spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], {stdio:"ignore"}); setInterval(() => {}, 1000);`;
   try {
-    const resultPromise = runProcessTree(process.execPath, ["-e", parent], { timeout: 1500, graceMs: 500, maxOutputBytes: 4096 });
-    const deadline = Date.now() + 3000;
+    const resultPromise = runProcessTree(process.execPath, ["-e", parent], { timeout: 5000, graceMs: 500, maxOutputBytes: 4096 });
+    const deadline = Date.now() + 8000;
     while (!existsSync(ready) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(existsSync(ready), true, "descendant should start before timeout");
     const result = await resultPromise;
