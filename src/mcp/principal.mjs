@@ -6,10 +6,10 @@ export function normalizePrincipal(value) {
   }
   const tenantId = typeof value.tenant_id === "string" ? value.tenant_id.trim() : "";
   const userId = typeof value.user_id === "string" ? value.user_id.trim() : "";
-  if (!tenantId || tenantId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(tenantId)) {
+  if (!tenantId || tenantId.length > 256 || /[\u0000-\u001f\u007f]/.test(tenantId)) {
     throw new TypeError("principal.tenant_id must be a non-empty safe string");
   }
-  if (!userId || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId)) {
+  if (!userId || userId.length > 256 || /[\u0000-\u001f\u007f]/.test(userId)) {
     throw new TypeError("principal.user_id must be a non-empty safe string");
   }
   const roles = Array.isArray(value.roles)
