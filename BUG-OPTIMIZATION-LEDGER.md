@@ -140,3 +140,8 @@ When an item changes, update its status and add the commit SHA, test name, and v
 | Commit | Change | Verification |
 |---|---|---|
 | `d23b03d3` | Enforce the already-configured MCP per-IP limiter and clear each runtime's reliability rollup timer on stop/reboot. | `test/phase2-mcp-security.test.mjs` extended; runtime lifecycle test still needed. |
+
+
+| Commit | Change | Verification |
+|---|---|---|
+| Pending | Preserve the tenant ID through `loadConfig` so tenant runtime background watchers and runtime metadata do not silently fall back to `local`. | `test/phase2-tenant-registry.test.mjs` extended; local run pending. |

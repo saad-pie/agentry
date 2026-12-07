@@ -30,6 +30,8 @@ test("tenant runtime registry creates isolated data roots and reuses each tenant
     assert.equal(a.graph.tenantDir, aAgain.graph.tenantDir);
     assert.notEqual(a.graph.tenantDir, b.graph.tenantDir);
     assert.equal(created.length, 2);
+    assert.equal(a.runtime.config.tenantId, "tenant-a");
+    assert.equal(b.runtime.config.tenantId, "tenant-b");
     assert.deepEqual(await a.invoke("cap", {}, {}), { tenant: "tenant-a" });
   } finally {
     registry.close();
