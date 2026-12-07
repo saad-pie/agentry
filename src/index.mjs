@@ -7,3 +7,5 @@ export { invoke, registerInvoker, listInvokers } from "./invoke.mjs";
 export { loadSeed } from "./seed.mjs";
 
 import "./invokers/in_process_js.mjs";
+
+export { TenantRuntimeRegistry } from "./runtime/tenant_registry.mjs";
