@@ -42,7 +42,7 @@ function normalizeModel(model, fetchedAt) {
     modalities: Array.isArray(model.modalities)
       ? [...new Set(model.modalities.filter(value => typeof value === "string").map(value => value.slice(0, 32)))].slice(0, 16)
       : [],
-    metadata_updated_at: Number.isFinite(Number(model.metadata_updated_at))
+    metadata_updated_at: model.metadata_updated_at !== null && model.metadata_updated_at !== undefined && Number.isFinite(Number(model.metadata_updated_at))
       ? Number(model.metadata_updated_at)
       : fetchedAt,
   };
