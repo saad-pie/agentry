@@ -92,6 +92,8 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 
 ## Phase 2.5 — Model registry and routing (P1)
 
+**Implementation added; provider integration and routing tests pending:** registry metadata now includes context window, output budget, tool support, structured-output support, modalities and freshness. Invalid/empty refresh payloads preserve the last valid snapshot; unknown metadata remains unknown rather than being treated as unsupported.
+
 - [ ] Define the provider model metadata contract: context window, tool calling, structured output, modalities, rate limits, quota class, and freshness.
 - [ ] Validate every configured model chain at boot and report why each model is eligible/ineligible.
 - [ ] Avoid hard-coded universal context thresholds; calculate required context from system prompt, tools, task, and output budget.
