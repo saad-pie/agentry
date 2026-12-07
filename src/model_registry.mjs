@@ -17,12 +17,44 @@
 
 const ACCEPTED_LIMIT_TYPES = new Set(["per_week", "fixed_token_quota", "per_minute"]);
 
+function positiveInteger(value) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
+}
+
+function triState(value) {
+  return typeof value === "boolean" ? value : null;
+}
+
+function normalizeModel(model, fetchedAt) {
+  if (!model || typeof model.id !== "string" || !model.id.trim() || model.id.length > 256) return null;
+  return {
+    id: model.id,
+    provider: typeof model.provider === "string" && model.provider ? model.provider : "unknown",
+    limit_type: typeof model.limit_type === "string" ? model.limit_type : null,
+    rpm: positiveInteger(model.rpm),
+    tpm: positiveInteger(model.tpm),
+    rpd: positiveInteger(model.rpd),
+    context_window: positiveInteger(model.context_window ?? model.context_length ?? model.max_context_tokens),
+    max_output_tokens: positiveInteger(model.max_output_tokens ?? model.max_output),
+    supports_tools: triState(model.supports_tools ?? model.tool_calling ?? model.supports_tool_calling),
+    supports_structured_output: triState(model.supports_structured_output ?? model.structured_output),
+    modalities: Array.isArray(model.modalities)
+      ? [...new Set(model.modalities.filter(value => typeof value === "string").map(value => value.slice(0, 32)))].slice(0, 16)
+      : [],
+    metadata_updated_at: Number.isFinite(Number(model.metadata_updated_at))
+      ? Number(model.metadata_updated_at)
+      : fetchedAt,
+  };
+}
+
 export class ModelRegistry {
-  constructor({ baseUrl, apiKey, timeoutMs = 15000 }) {
+  constructor({ baseUrl, apiKey, timeoutMs = 15000, maxAgeMs = 6 * 60 * 60 * 1000 }) {
     this.baseUrl = baseUrl;
     this.apiKey = apiKey;
-    this.timeoutMs = timeoutMs;
-    this.models = new Map();      // id → { id, provider, limit_type, rpm, tpm, rpd }
+    this.timeoutMs = Math.max(1000, Math.min(60_000, Number(timeoutMs) || 15000));
+    this.maxAgeMs = Math.max(60_000, Number(maxAgeMs) || 6 * 60 * 60 * 1000);
+    this.models = new Map();      // id → normalized provider metadata
     this.fetchedAt = null;
     this.fetchError = null;
   }
@@ -39,20 +71,21 @@ export class ModelRegistry {
         return { ok: false, error: this.fetchError };
       }
       const data = await res.json();
-      const list = Array.isArray(data.data) ? data.data : [];
-      this.models.clear();
-      for (const m of list) {
-        if (!m?.id) continue;
-        this.models.set(m.id, {
-          id: m.id,
-          provider: m.provider || "unknown",
-          limit_type: m.limit_type || null,
-          rpm: m.rpm ?? null,
-          tpm: m.tpm ?? null,
-          rpd: m.rpd ?? null,
-        });
+      if (!data || !Array.isArray(data.data)) {
+        throw new Error("provider returned an invalid model registry payload");
       }
-      this.fetchedAt = Date.now();
+      const fetchedAt = Date.now();
+      const nextModels = new Map();
+      for (const rawModel of data.data) {
+        const model = normalizeModel(rawModel, fetchedAt);
+        if (!model) continue;
+        nextModels.set(model.id, model);
+      }
+      if (nextModels.size === 0) {
+        throw new Error("provider returned an empty or unusable model registry");
+      }
+      this.models = nextModels;
+      this.fetchedAt = fetchedAt;
       this.fetchError = null;
       return { ok: true, count: this.models.size };
     } catch (e) {
@@ -93,11 +126,47 @@ export class ModelRegistry {
     return null;
   }
 
+  metadata(modelId) {
+    return this.models.get(modelId) || null;
+  }
+
+  supports(modelId, feature) {
+    const model = this.models.get(modelId);
+    if (!model) return null;
+    if (feature === "tools") return model.supports_tools;
+    if (feature === "structured_output") return model.supports_structured_output;
+    return null;
+  }
+
+  validateChain(chain = [], { requireTools = false, requiredContext = 0 } = {}) {
+    return chain.map(entry => {
+      const model = this.models.get(entry.model) || null;
+      if (!model) return { ...entry, eligible: false, reason: "model_not_in_snapshot" };
+      if (model.provider !== entry.provider) return { ...entry, eligible: false, reason: "provider_mismatch" };
+      if (!ACCEPTED_LIMIT_TYPES.has(model.limit_type)) return { ...entry, eligible: false, reason: "quota_class_not_accepted" };
+      if (requireTools && model.supports_tools === false) return { ...entry, eligible: false, reason: "tools_unsupported" };
+      if (requiredContext > 0 && model.context_window !== null && model.context_window < requiredContext) {
+        return { ...entry, eligible: false, reason: "context_window_too_small" };
+      }
+      return {
+        ...entry,
+        eligible: true,
+        reason: model.supports_tools === null && requireTools ? "eligible_feature_support_unknown" : null,
+        metadata: model,
+      };
+    });
+  }
+
   snapshot() {
+    const ageMs = this.fetchedAt === null ? null : Math.max(0, Date.now() - this.fetchedAt);
     return {
       fetched_at: this.fetchedAt,
+      age_ms: ageMs,
+      stale: ageMs === null || ageMs > this.maxAgeMs,
       count: this.models.size,
       error: this.fetchError,
+      missing_context_window: [...this.models.values()].filter(model => model.context_window === null).length,
+      unknown_tool_support: [...this.models.values()].filter(model => model.supports_tools === null).length,
       by_provider: this.candidates().reduce((acc, m) => {
         acc[m.provider] = (acc[m.provider] || 0) + 1;
         return acc;
