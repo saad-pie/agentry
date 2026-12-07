@@ -134,7 +134,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       (input && typeof input === "object" && typeof input.session === "string")
         ? input.session
         : null;
-    recordRun(graph, {
+    const runRecord = recordRun(graph, {
       capability_id: capabilityId,
       session_id: inputSession,
       tenant: context.tenant || null,
@@ -149,6 +149,12 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       error_message: result.ok ? null : (result.error?.message || null),
       cost: result.cost || null,
     });
+    if (runRecord?.maintenance_error) {
+      events.emit("runs.maintenance_failed", {
+        capability_id: capabilityId,
+        error: runRecord.maintenance_error,
+      });
+    }
   } catch (e) {
     events.emit("invoke.run_record_failed", { capability_id: capabilityId, error: e.message });
   }
