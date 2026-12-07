@@ -81,3 +81,41 @@ test("session reaper protects live process sessions and archives expired workspa
   assert.equal(existsSync(expired.root), false);
   assert.equal(store.cleanupTrash({ now: now + 8 * 24 * 60 * 60 * 1000, retentionMs: 7 * 24 * 60 * 60 * 1000 }).removed, 1);
 });
+
+
+test("process ownership is isolated even when two tenants use the same session id", async (t) => {
+  const { ProcStore } = await import("../src/kernel/procs.mjs");
+  const root = tempRoot(t);
+  const sessions = new SessionStore({ root });
+  const tenantA = sessions.forTenant("tenant-a");
+  const tenantB = sessions.forTenant("tenant-b");
+  tenantA.create({ id: "same-session" });
+  tenantB.create({ id: "same-session" });
+  const processes = new ProcStore();
+  const a = processes.start(tenantA, {
+    session: "same-session",
+    cmd: process.execPath,
+    args: ["-e", "setInterval(() => {}, 1000)"],
+  });
+  const b = processes.start(tenantB, {
+    session: "same-session",
+    cmd: process.execPath,
+    args: ["-e", "setInterval(() => {}, 1000)"],
+  });
+  try {
+    assert.equal(processes.list(tenantA, { session: "same-session" }).processes.length, 1);
+    assert.equal(processes.list(tenantB, { session: "same-session" }).processes.length, 1);
+    assert.throws(
+      () => processes.status(tenantB, { session: "same-session", proc_id: a.proc_id }),
+      error => error.code === "NOT_FOUND"
+    );
+    assert.throws(
+      () => processes.stop(tenantA, { session: "same-session", proc_id: b.proc_id }),
+      error => error.code === "NOT_FOUND"
+    );
+  } finally {
+    processes.stop(tenantA, { session: "same-session", proc_id: a.proc_id });
+    processes.stop(tenantB, { session: "same-session", proc_id: b.proc_id });
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+});
