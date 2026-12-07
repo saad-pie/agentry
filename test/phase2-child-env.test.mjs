@@ -62,7 +62,7 @@ test("blocked environment variable names are matched case-insensitively", () => 
   assert.equal(env.bash_env, undefined);
 });
 
-test("Node language runner cannot see host secrets or NODE_OPTIONS", (t) => {
+test("Node language runner cannot see host secrets or NODE_OPTIONS", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "agentry-node-env-"));
   const oldSecret = process.env.AGENTRY_TEST_SECRET;
   const oldNodeOptions = process.env.NODE_OPTIONS;
@@ -78,7 +78,7 @@ test("Node language runner cannot see host secrets or NODE_OPTIONS", (t) => {
   const store = new SessionStore({ root });
   const scoped = store.forTenant("test-tenant");
   scoped.create({ id: "runner-session", env: { SESSION_FLAG: "session-value" } });
-  const result = nodeRun(scoped, {
+  const result = await nodeRun(scoped, {
     session: "runner-session",
     code: 'console.log(JSON.stringify({ host: process.env.AGENTRY_TEST_SECRET || null, session: process.env.SESSION_FLAG || null, task: process.env.TASK_FLAG || null, nodeOptions: process.env.NODE_OPTIONS || null }));',
     env: { TASK_FLAG: "task-value" },
