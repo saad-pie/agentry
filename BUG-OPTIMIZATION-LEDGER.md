@@ -8,12 +8,12 @@
 
 | ID | Type | Severity | Area | Finding / evidence | Next action | Status |
 |---|---|---:|---|---|---|---|
-| BUG-001 | BUG | P1 | Packaging | `package.json` includes `README.md` in `files`, but root README is absent from the branch tree. | Add README; verify `npm pack --dry-run`. | Open |
+| BUG-001 | BUG | P1 | Packaging | `package.json` includes `README.md` in `files`, but root README was absent. | Added root README; `npm pack --dry-run` lists it. | Verified locally |
 | BUG-002 | BUG | P1 | MCP identity | `src/mcp/tools.mjs` hardcodes `tenant: "mcp"` in tool invocations and ignores `_ctx`; request identity is not propagated by this adapter. | Define principal context and tenant-aware storage before enabling multi-user use. | Open |
 | BUG-003 | BUG | P1 | Model registry | `src/model_registry.mjs` stores provider/quota/RPM/TPM/RPD but not context-window or tool-calling metadata called for by the Phase 1 benchmark. | Extend metadata contract and boot validation. | Open |
-| BUG-004 | BUG | P1 | Session persistence | `SessionStore._load()` silently returned an empty map after read/parse failure; direct index writes could truncate state on interruption. | Implemented fail-closed corrupt-index handling and fsync + atomic rename persistence in `7525616c`; tests added, execution verification pending. | Implemented; verify |
+| BUG-004 | BUG | P1 | Session persistence | `SessionStore._load()` silently returned an empty map after read/parse failure; direct index writes could truncate state on interruption. | Fail-closed corrupt-index handling and fsync + atomic rename in `7525616c`; 3 tests pass (`test/phase2-sessions.test.mjs`). | Verified locally |
 | BUG-005 | BUG | P1 | Session lifecycle | `SessionStore.reap()` removes records from the index but intentionally leaves session work directories; repeated expiry can accumulate disk usage. | Add artifact retention/cleanup policy and tests. | Open |
-| BUG-006 | BUG | P1 | Process environment | `ProcStore.start()` and `ShellStore.spawn()` merged all of `process.env` into child env and blocked only a short denylist. | Implemented host allowlist and explicit session/task env layering in `c1af5a12`; regression tests added, execution verification pending. | Implemented; verify |
+| BUG-006 | BUG | P1 | Process environment | `ProcStore.start()` and `ShellStore.spawn()` merged all of `process.env` into child env and blocked only a short denylist. | Host allowlist and explicit session/task env layering in `c1af5a12`; 3 tests pass (`test/phase2-child-env.test.mjs`). | Verified locally |
 | BUG-007 | BUG | P1 | Event retention | Event rotation defaults to keeping only two archives, despite comments describing full history preservation. | Clarify retention guarantees; make policy configurable and observable. | Open |
 | BUG-008 | BUG | P1 | MCP perimeter | `src/mcp/server.mjs` enables wildcard CORS and can bind to a configurable host; no request authentication is visible in the inspected server. Default host is loopback, so exposure depends on deployment configuration. | Enforce loopback-only or authenticated remote mode; CORS allowlist. | Open |
 | BUG-009 | BUG | P1 | Auth bridge secrets | `src/runtime/auth_bridge.mjs` has a hard-coded default for `DSH_ADMIN_TOKEN`. | Remove fallback; require injected secret and fail closed. | Open |
@@ -58,12 +58,12 @@
 
 ## Resolved / inherited from Phase 1
 
-### Phase 2 fixes awaiting local execution verification
+### Phase 2 fixes verified locally
 
 | ID | Finding | Resolution |
 |---|---|---|
-| P2-FIX-001 | Child processes inherited arbitrary host environment variables. | Added host environment allowlist and explicit session/task environment layering; `test/phase2-child-env.test.mjs`. Commit `c1af5a12`. |
-| P2-FIX-002 | Corrupt session index could be silently treated as empty and overwritten; writes were non-atomic. | Fail closed on corrupt index; write temp file, fsync, atomic rename; `test/phase2-sessions.test.mjs`. Commit `7525616c`. |
+| P2-FIX-001 | Child processes inherited arbitrary host environment variables. | Added host environment allowlist and explicit session/task environment layering; `test/phase2-child-env.test.mjs` (3/3 pass). Commit `c1af5a12`. |
+| P2-FIX-002 | Corrupt session index could be silently treated as empty and overwritten; writes were non-atomic. | Fail closed on corrupt index; write temp file, fsync, atomic rename; `test/phase2-sessions.test.mjs` (3/3 pass). Commit `7525616c`. |
 
 ## Resolved / inherited from Phase 1
 
@@ -79,7 +79,7 @@
 | FIX-008 | Watch retries could consume permanent-failure budget. | Retryable/rate-limited deferral. |
 | FIX-009 | Runtime promotion tick was missing. | `_maybePromoteTick()` restored. |
 | FIX-010 | Root package entry point was corrupted. | `src/index.mjs` restored. |
-| FIX-011 | Unused vulnerable Nodemailer dependency. | Removed from package manifest and lockfile; npm verification still required. |
+| FIX-011 | Unused vulnerable Nodemailer dependency. | Removed from package manifest and lockfile; `npm ci` succeeded and `npm audit` reports 0 vulnerabilities. |
 
 ## Ledger maintenance
 
