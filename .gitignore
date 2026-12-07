@@ -1,1 +1,46 @@
 node_modules
+
+
+# Generated output and dependency caches
+coverage/
+dist/
+build/
+target/
+obj/
+.gradle/
+.cache/
+.pytest_cache/
+__pycache__/
+.venv/
+venv/
+
+# Local runtime state, sessions, logs and temporary files
+.agentry/
+.agentry-data/
+agentry-data/
+workspaces/
+sessions/
+logs/
+tmp/
+*.log
+*.pid
+*.tmp
+*.tmp-*
+*.lock.tmp
+
+# Local credentials and environment configuration
+.env
+.env.*
+!.env.example
+.npmrc
+.pypirc
+
+# Editor / operating system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Historical snapshots are not source-of-truth files.
+# Existing tracked snapshots remain tracked until their contents are reviewed.
+src.bak*/
