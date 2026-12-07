@@ -71,7 +71,10 @@ export class SessionStore {
 
   get(id, tenantId = "local") {
     const s = this._cache.get(sessionKey(id, tenantId)) || null;
-    if (s) s.last_used_at = Date.now();
+    if (s) {
+      mkdirSync(join(s.root, ".tmp"), { recursive: true, mode: 0o700 });
+      s.last_used_at = Date.now();
+    }
     return s;
   }
 
