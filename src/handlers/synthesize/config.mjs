@@ -1,9 +1,10 @@
 // agentry/src/handlers/synthesize/config.mjs
 // v0.53.0 — extracted from agentry.synthesize.mjs.
 
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { existsSync, lstatSync, realpathSync, mkdirSync } from "node:fs";
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const HANDLERS_DIR = process.env.AGENTRY_HANDLERS_DIR
@@ -57,10 +58,45 @@ export function capabilityFileName(capabilityId, extension = ".mjs", prefix = ""
 
 export function capabilityHandlerPath(ctx, capabilityId, prefix = "") {
   const { handlersDir } = synthesisPaths(ctx);
-  return join(handlersDir, capabilityFileName(capabilityId, ".mjs", prefix));
+  return assertHandlerPath(ctx, join(handlersDir, capabilityFileName(capabilityId, ".mjs", prefix)));
 }
 
 export function capabilitySeedPath(ctx, capabilityId, prefix = "") {
   const { seedsDir } = synthesisPaths(ctx);
   return join(seedsDir, capabilityFileName(capabilityId, ".json", prefix));
+}
+
+
+export function assertHandlerPath(ctx, handlerPath) {
+  if (typeof handlerPath !== "string" || !handlerPath) {
+    const error = new Error("handler path must be a non-empty string");
+    error.code = "INVALID_REQUEST";
+    throw error;
+  }
+  const { handlersDir } = synthesisPaths(ctx);
+  mkdirSync(handlersDir, { recursive: true, mode: 0o700 });
+  const root = resolve(handlersDir);
+  const candidate = resolve(handlerPath);
+  const rel = relative(root, candidate);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+    const error = new Error("handler path must be a file inside the configured handlers directory");
+    error.code = "INVALID_REQUEST";
+    throw error;
+  }
+  if (existsSync(candidate)) {
+    if (lstatSync(candidate).isSymbolicLink()) {
+      const error = new Error("handler path cannot be a symbolic link");
+      error.code = "INVALID_REQUEST";
+      throw error;
+    }
+    const realRoot = realpathSync(root);
+    const realCandidate = realpathSync(candidate);
+    const realRel = relative(realRoot, realCandidate);
+    if (realRel.startsWith("..") || isAbsolute(realRel)) {
+      const error = new Error("handler path resolves outside the configured handlers directory");
+      error.code = "INVALID_REQUEST";
+      throw error;
+    }
+  }
+  return candidate;
 }
