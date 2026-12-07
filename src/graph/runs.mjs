@@ -15,9 +15,10 @@
 // survives). Capability reliability is a periodic rollup over the
 // runs log.
 
-import { appendFileSync, readFileSync, existsSync, writeFileSync, statSync } from "node:fs";
+import { constants, appendFileSync, readFileSync, existsSync, writeFileSync, statSync, openSync, closeSync, fsyncSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { withFileLockSync } from "../storage/file_lock.mjs";
 
 const RUNS_FILE = "runs.jsonl";
 const MAX_RUNS_BYTES = 8 * 1024 * 1024;
@@ -25,6 +26,23 @@ const KEEP_LINES = 5000;
 
 function runsPath(graph) {
   return join(graph.dir, RUNS_FILE);
+}
+
+function atomicWriteFile(path, data) {
+  const temp = path + ".tmp-" + randomBytes(8).toString("hex");
+  let fd;
+  try {
+    fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    writeFileSync(fd, data);
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    renameSync(temp, path);
+  } catch (error) {
+    if (fd !== undefined) { try { closeSync(fd); } catch {} }
+    try { unlinkSync(temp); } catch {}
+    throw error;
+  }
 }
 
 function rid() {
@@ -38,6 +56,9 @@ export function recordRun(graph, run) {
     capability_id: run.capability_id,
     session_id: run.session_id || null,
     tenant: run.tenant || null,
+    user_id: run.user_id || null,
+    request_id: run.request_id || null,
+    roles: Array.isArray(run.roles) ? run.roles : [],
     by: run.by || null,
     task_id: run.task_id || null,
     ok: run.ok === true,
@@ -47,21 +68,35 @@ export function recordRun(graph, run) {
     cost: run.cost || null,
     at: Date.now(),
   };
-  try {
-    appendFileSync(runsPath(graph), JSON.stringify(rec) + "\n");
-    maybeTruncate(graph);
-  } catch (e) {}
+  const path = runsPath(graph);
+  withFileLockSync(path, () => {
+    appendFileSync(path, JSON.stringify(rec) + "\n");
+    try { maybeTruncateUnlocked(graph); }
+    catch (error) { rec.maintenance_error = String(error.message || error).slice(0, 200); }
+  });
   return rec;
 }
 
-function maybeTruncate(graph) {
+function maybeTruncateUnlocked(graph) {
   try {
     const p = runsPath(graph);
     if (!existsSync(p)) return;
     if (statSync(p).size < MAX_RUNS_BYTES) return;
     const lines = readFileSync(p, "utf8").split("\n").filter(Boolean);
-    writeFileSync(p, lines.slice(-KEEP_LINES).join("\n") + "\n");
-  } catch (e) {}
+    const parsed = lines.map((line, index) => {
+      try { return JSON.parse(line); }
+      catch (cause) {
+        const error = new Error(`runs log is corrupt at ${p}:${index + 1}: ${cause.message}`);
+        error.code = "RUNS_CORRUPT";
+        error.file = p;
+        error.line = index + 1;
+        throw error;
+      }
+    });
+    atomicWriteFile(p, parsed.slice(-KEEP_LINES).map(row => JSON.stringify(row)).join("\n") + "\n");
+  } catch (error) {
+    throw error;
+  }
 }
 
 export function readRuns(graph) {
@@ -69,9 +104,18 @@ export function readRuns(graph) {
   if (!existsSync(p)) return [];
   const raw = readFileSync(p, "utf8");
   const out = [];
-  for (const line of raw.split("\n")) {
+  const lines = raw.split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (!line) continue;
-    try { out.push(JSON.parse(line)); } catch (e) {}
+    try { out.push(JSON.parse(line)); }
+    catch (cause) {
+      const error = new Error(`runs log is corrupt at ${p}:${index + 1}: ${cause.message}`);
+      error.code = "RUNS_CORRUPT";
+      error.file = p;
+      error.line = index + 1;
+      throw error;
+    }
   }
   return out;
 }
