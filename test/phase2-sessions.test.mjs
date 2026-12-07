@@ -146,3 +146,13 @@ test("session index preserves concurrent creates from separate processes", async
   const store = new SessionStore({ root });
   assert.equal(store.list("tenant-a").length, 100);
 });
+
+
+test("SessionStore rejects a symlinked index instead of reading external state", t => {
+  const root = tempRoot(t);
+  const outside = join(root, "outside-index.json");
+  const indexDir = join(root, "sessions");
+  writeFileSync(outside, JSON.stringify([]));
+  symlinkSync(outside, join(indexDir, "index.json"));
+  assert.throws(() => new SessionStore({ root }), error => error.code === "SESSION_STORE_CORRUPT");
+});
