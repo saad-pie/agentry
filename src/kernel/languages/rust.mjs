@@ -71,7 +71,7 @@ export async function rustRun(sessions, { session, code, file, args = [], cwd, e
 }
 
 export async function rustVersion() {
-  const r = await runSync("rustc", ["--version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
-  const rr = await runSync("rust-script", ["--version"], { timeout: 10000, env: buildChildEnv({ hostEnv: process.env }) });
+  const r = await runSync("rustc", ["--version"], { timeout: 10000, env: buildSessionChildEnv({ hostEnv: process.env }) });
+  const rr = await runSync("rust-script", ["--version"], { timeout: 10000, env: buildSessionChildEnv({ hostEnv: process.env }) });
   return { version: (r.stdout || r.stderr || "").trim(), rust_script: (rr.stdout || rr.stderr || "").trim(), exit_code: r.exit_code };
 }
