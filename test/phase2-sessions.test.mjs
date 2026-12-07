@@ -152,6 +152,7 @@ test("SessionStore rejects a symlinked index instead of reading external state",
   const root = tempRoot(t);
   const outside = join(root, "outside-index.json");
   const indexDir = join(root, "sessions");
+  mkdirSync(indexDir, { recursive: true });
   writeFileSync(outside, JSON.stringify([]));
   symlinkSync(outside, join(indexDir, "index.json"));
   assert.throws(() => new SessionStore({ root }), error => error.code === "SESSION_STORE_CORRUPT");
