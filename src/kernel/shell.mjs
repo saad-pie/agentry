@@ -18,14 +18,14 @@ export class ShellStore {
     this.processes = new Map();  // pid → { id, session, child, stdout, stderr, exit_code, done, started_at }
   }
 
-  _sessionProcs(session) {
-    return Array.from(this.processes.values()).filter(p => p.session === session);
+  _sessionProcs(session, tenantId) {
+    return Array.from(this.processes.values()).filter(p => p.session === session && p.tenant_id === tenantId);
   }
 
   spawn(sessions, { session, cmd, args = [], cwd, env = {}, timeout_ms = 30000 }) {
     const s = sessions.get(session);
     if (!s) throw new Error(`unknown session: ${session}`);
-    const live = this._sessionProcs(session).filter(p => !p.done);
+    const live = this._sessionProcs(session, s.tenant_id || "local").filter(p => !p.done);
     if (live.length >= MAX_CONCURRENT_PROCS) {
       const e = new Error(`too many concurrent processes in session: ${live.length} (max ${MAX_CONCURRENT_PROCS})`);
       e.code = "TOO_MANY_PROCS";
@@ -46,6 +46,7 @@ export class ShellStore {
     const rec = {
       id,
       session,
+      tenant_id: s.tenant_id || "local",
       cmd,
       args,
       cwd: absCwd,
@@ -100,8 +101,9 @@ export class ShellStore {
   }
 
   write(sessions, { session, pid, data }) {
+    const ownerSession = sessions.get(session);
     const rec = this.processes.get(pid);
-    if (!rec || rec.session !== session) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
       const e = new Error(`unknown process: ${pid}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -122,8 +124,9 @@ export class ShellStore {
   }
 
   read(sessions, { session, pid, wait_ms = 0 }) {
+    const ownerSession = sessions.get(session);
     const rec = this.processes.get(pid);
-    if (!rec || rec.session !== session) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
       const e = new Error(`unknown process: ${pid}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -164,8 +167,9 @@ export class ShellStore {
   }
 
   kill(sessions, { session, pid, signal = "SIGTERM" }) {
+    const ownerSession = sessions.get(session);
     const rec = this.processes.get(pid);
-    if (!rec || rec.session !== session) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
       const e = new Error(`unknown process: ${pid}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -182,8 +186,14 @@ export class ShellStore {
   }
 
   list(sessions, { session }) {
+    const ownerSession = sessions.get(session);
+    if (!ownerSession) {
+      const e = new Error(`unknown session: ${session}`);
+      e.code = "NOT_FOUND";
+      throw e;
+    }
     return {
-      processes: this._sessionProcs(session).map(p => ({
+      processes: this._sessionProcs(session, ownerSession.tenant_id || "local").map(p => ({
         pid: p.id,
         cmd: p.cmd,
         args: p.args,

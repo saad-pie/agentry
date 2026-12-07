@@ -18,15 +18,15 @@ export class ProcStore {
     this.procs = new Map();   // proc_id → record
   }
 
-  _sessionProcs(session) {
-    return Array.from(this.procs.values()).filter(p => p.session === session);
+  _sessionProcs(session, tenantId) {
+    return Array.from(this.procs.values()).filter(p => p.session === session && p.tenant_id === tenantId);
   }
 
   start(sessions, { session, name, cmd, args = [], cwd, env = {}, restart = "no", max_restarts = 5, restart_delay_ms = 1000 } = {}) {
     const s = sessions.get(session);
     if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
     if (!cmd) { const e = new Error("proc.start requires 'cmd'"); e.code = "INVALID_REQUEST"; throw e; }
-    const live = this._sessionProcs(session).filter(p => p.state === "running");
+    const live = this._sessionProcs(session, s.tenant_id || "local").filter(p => p.state === "running");
     if (live.length >= MAX_PROCS_PER_SESSION) {
       const e = new Error(`too many live processes in session: ${live.length} (max ${MAX_PROCS_PER_SESSION})`);
       e.code = "TOO_MANY_PROCS";
@@ -38,7 +38,7 @@ export class ProcStore {
     const mergedEnv = buildChildEnv({ sessionEnv: s.env, explicitEnv: env });
 
     const rec = {
-      id, session, name: name || cmd,
+      id, session, tenant_id: s.tenant_id || "local", name: name || cmd,
       cmd, args, cwd: absCwd, env: mergedEnv,
       restart,
       max_restarts: Math.max(0, Math.min(50, Number(max_restarts) || 0)),
@@ -112,8 +112,9 @@ export class ProcStore {
   }
 
   status(sessions, { session, proc_id }) {
+    const ownerSession = sessions.get(session);
     const rec = this.procs.get(proc_id);
-    if (!rec || rec.session !== session) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
       const e = new Error(`unknown process: ${proc_id}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -135,8 +136,9 @@ export class ProcStore {
   }
 
   stop(sessions, { session, proc_id, signal = "SIGTERM", timeout_ms = 5000 }) {
+    const ownerSession = sessions.get(session);
     const rec = this.procs.get(proc_id);
-    if (!rec || rec.session !== session) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
       const e = new Error(`unknown process: ${proc_id}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -153,8 +155,9 @@ export class ProcStore {
   }
 
   logs(sessions, { session, proc_id, tail = 100 } = {}) {
+    const ownerSession = sessions.get(session);
     const rec = this.procs.get(proc_id);
-    if (!rec || rec.session !== session) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
       const e = new Error(`unknown process: ${proc_id}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -170,8 +173,14 @@ export class ProcStore {
   }
 
   list(sessions, { session }) {
+    const ownerSession = sessions.get(session);
+    if (!ownerSession) {
+      const e = new Error(`unknown session: ${session}`);
+      e.code = "NOT_FOUND";
+      throw e;
+    }
     return {
-      processes: this._sessionProcs(session).map(rec => ({
+      processes: this._sessionProcs(session, ownerSession.tenant_id || "local").map(rec => ({
         proc_id: rec.id,
         name: rec.name,
         state: rec.state,
