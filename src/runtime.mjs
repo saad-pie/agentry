@@ -102,9 +102,9 @@ export class Runtime {
     });
     this.events.emit("runtime.boot.seeded", seedResult);
 
-    watcher.clearWatches();
+    watcher.clearWatches(this.graph);
     for (const cap of this.graph.capabilities().values()) {
-      if (cap.kind === "watch_instance") watcher.getWatches().set(cap.id, cap);
+      if (cap.kind === "watch_instance") watcher.getWatches(this.graph).set(cap.id, cap);
     }
     this.events.emit("runtime.boot.watches_loaded", { count: watcher.getWatches().size });
 

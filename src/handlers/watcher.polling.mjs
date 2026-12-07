@@ -2,9 +2,21 @@
 import { invoke } from "../invoke.mjs";
 import { link, RELATIONS } from "../graph/edges.mjs";
 
-const watches = new Map();
-export function getWatches() { return watches; }
-export function clearWatches() { watches.clear(); }
+const watchStores = new WeakMap();
+const fallbackWatches = new Map();
+
+function watchStore(graph) {
+  if (!graph || (typeof graph !== "object" && typeof graph !== "function")) return fallbackWatches;
+  let store = watchStores.get(graph);
+  if (!store) {
+    store = new Map();
+    watchStores.set(graph, store);
+  }
+  return store;
+}
+
+export function getWatches(graph) { return watchStore(graph); }
+export function clearWatches(graph) { watchStore(graph).clear(); }
 
 const REASON_SEP = "::";
 
@@ -41,7 +53,7 @@ export default async function watcherPolling(input, ctx) {
   };
 
   ctx.graph.putCapability({ ...watch, invoked_via: null, accepts: null, produces: null });
-  watches.set(id, watch);
+  getWatches(ctx.graph).set(id, watch);
 
   ctx.events.emit("watch.created", {
     watch_id: id, source, on_new, interval_ms, reason: watch.reason,
@@ -51,9 +63,9 @@ export default async function watcherPolling(input, ctx) {
   return { output: { watch_id: id, state: watch } };
 }
 
-export function dueWatches(now = Date.now()) {
+export function dueWatches(now = Date.now(), graph = null) {
   const due = [];
-  for (const w of watches.values()) {
+  for (const w of getWatches(graph).values()) {
     const next = Number(w.next_poll_at) || 0;
     const last = Number(w.last_poll_at) || 0;
     if (next ? now >= next : now - last >= w.interval_ms) due.push(w);
@@ -142,11 +154,11 @@ export async function pollWatch(deps, watch) {
     consecutive_failures: _consecutive,
     updated_at: updated.updated_at,
   });
-  watches.set(watch.id, updated);
+  getWatches(graph).set(watch.id, updated);
   if (_shouldRetire) {
     try {
       graph.retireCapability(watch.id, "consecutive_failures_" + _consecutive);
-      watches.delete(watch.id);
+      getWatches(graph).delete(watch.id);
       events.emit("watch.retired_after_failures", {
         watch_id: watch.id, source: watch.source,
         consecutive_failures: _consecutive,
