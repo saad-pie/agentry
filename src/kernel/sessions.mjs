@@ -5,7 +5,7 @@
 // are shared under /work by default; a session can be scoped to a
 // subdirectory if the caller wants stronger isolation.
 
-import { mkdirSync, existsSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, writeFileSync, realpathSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync } from "node:fs";
 import { join, resolve, normalize, relative, isAbsolute, dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -29,14 +29,35 @@ export class SessionStore {
       const raw = readFileSync(this.sessionsFile, "utf8");
       const obj = JSON.parse(raw);
       return new Map(Object.entries(obj));
-    } catch {
-      return new Map();
+    } catch (cause) {
+      const error = new Error(`session store is unreadable; refusing to reset ${this.sessionsFile}: ${cause.message}`);
+      error.code = "SESSION_STORE_CORRUPT";
+      error.cause = cause;
+      throw error;
     }
   }
 
   _persist() {
     const obj = Object.fromEntries(this._cache);
-    writeFileSync(this.sessionsFile, JSON.stringify(obj, null, 2));
+    const payload = JSON.stringify(obj, null, 2);
+    const tempFile = `${this.sessionsFile}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
+    let fd;
+    try {
+      fd = openSync(tempFile, "wx", 0o600);
+      writeSync(fd, payload, null, "utf8");
+      fsyncSync(fd);
+      closeSync(fd);
+      fd = undefined;
+      renameSync(tempFile, this.sessionsFile);
+      try {
+        const dirFd = openSync(dirname(this.sessionsFile), "r");
+        try { fsyncSync(dirFd); } finally { closeSync(dirFd); }
+      } catch { /* Directory fsync is not supported on every platform. */ }
+    } catch (error) {
+      if (fd !== undefined) { try { closeSync(fd); } catch {} }
+      try { unlinkSync(tempFile); } catch {}
+      throw error;
+    }
   }
 
   get(id) {
