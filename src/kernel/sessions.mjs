@@ -258,6 +258,13 @@ export class SessionStore {
       if (existsSync(_rp)) {
         const _real = realpathSync(_rp);
         const _realRoot = realpathSync(normalizedRoot);
+        const _realWorkRoot = realpathSync(this.workRoot);
+        const _sessionRel = relative(_realWorkRoot, _realRoot);
+        if (_sessionRel.startsWith("..") || isAbsolute(_sessionRel)) {
+          const e = new Error("session root symlink escape detected");
+          e.code = "NOT_FOUND";
+          throw e;
+        }
         const _realRel = relative(_realRoot, _real);
         if (_realRel.startsWith("..") || isAbsolute(_realRel)) {
           const e = new Error(`symlink escape detected: ${path}`);
