@@ -14,6 +14,7 @@ import { gitClone, gitStatus, gitCommit, gitLog, gitVersion } from "./git.mjs";
 import { ProcStore } from "./procs.mjs";
 import { assertKernelBindPolicy, parseKernelTenantTokens, resolveKernelTenant } from "./security.mjs";
 import { createRequestLimiter } from "../request_limiter.mjs";
+import { createRateLimiter } from "../rate_limiter.mjs";
 
 const PORT = Number(process.env.AGENTRY_KERNEL_PORT || 7864);
 const HOST = process.env.AGENTRY_KERNEL_HOST || "127.0.0.1";
@@ -27,6 +28,7 @@ const sessions = new SessionStore({ root: ROOT });
 const shell = new ShellStore();
 const procs = new ProcStore();
 const acquireRequest = createRequestLimiter(64);
+const allowTenantClient = createRateLimiter({ limit: 1200, windowMs: 60_000 });
 
 sessions.create({ id: "default" });
 
@@ -123,6 +125,9 @@ const server = createServer(async (req, res) => {
   });
   if (!tenantId) {
     return send(res, 401, { error: { code: "UNAUTHORIZED", message: "valid bearer token required" } });
+  }
+  if (!allowTenantClient(`${tenantId}:${req.socket.remoteAddress || "unknown"}`)) {
+    return send(res, 429, { error: { code: "RATE_LIMITED", message: "request rate limit exceeded" } });
   }
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const key = `${req.method} ${url.pathname}`;

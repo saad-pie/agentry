@@ -17,6 +17,7 @@ import {
 } from "./mcp_security.mjs";
 import { normalizePrincipal } from "./principal.mjs";
 import { createRequestLimiter } from "../request_limiter.mjs";
+import { createRateLimiter } from "../rate_limiter.mjs";
 
 const DEFAULT_PORT = 7863;
 const DEFAULT_HOST = "127.0.0.1";
@@ -111,6 +112,7 @@ async function handleRpc(method, params, ctx) {
 export function createMcpServer({ context = {}, authToken, authenticateRequest, allowedOrigins = [] } = {}) {
   const sessions = new Set();
   const acquireRequest = createRequestLimiter(64);
+  const allowClient = createRateLimiter({ limit: 600, windowMs: 60_000 });
 
   const server = createServer(async (req, res) => {
     const release = acquireRequest();

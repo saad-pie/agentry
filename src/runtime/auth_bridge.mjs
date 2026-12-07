@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { loadAuthBridgeConfig, isAllowedAuthOrigin } from "./auth_bridge_config.mjs";
 import { readBoundedBody } from "../http_body.mjs";
 import { createRequestLimiter } from "../request_limiter.mjs";
+import { createRateLimiter } from "../rate_limiter.mjs";
 
 const PORT = 7866, HOST = "127.0.0.1";
 const AUTH_CONFIG = loadAuthBridgeConfig();
@@ -14,6 +15,7 @@ const SPACE_HOST = process.env.SPACE_HOST || "saadpie1-deepseek-harness.hf.space
 const WORKSPACES_DIR = "/tmp/home/.dsh/agentry-workspaces";
 const DEFAULT_AGENTS_MD = join(WORKSPACES_DIR, "default", "AGENTS.md");
 const acquireRequest = createRequestLimiter(16);
+const allowProvision = createRateLimiter({ limit: 30, windowMs: 60_000 });
 
 async function verifyFirebaseToken(idToken) {
   const res = await fetch(
@@ -114,6 +116,9 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, service: "auth-bridge" }, origin);
   if (req.method === "POST" && req.url === "/api/auth/provision") {
+    if (!allowProvision(req.socket.remoteAddress || "unknown")) {
+      return send(res, 429, { ok: false, error: "rate_limit_exceeded" }, origin);
+    }
     let parsed;
     try { parsed = JSON.parse(await readBody(req)); }
     catch (e) {
