@@ -41,6 +41,9 @@ export async function dotnetRun(sessions, { session, code, file, args = [], cwd,
       DOTNET_CLI_TELEMETRY_OPTOUT: "1",
       DOTNET_NOLOGO: "1",
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1",
+      DOTNET_CLI_HOME: join(s.root, ".dotnet"),
+      NUGET_PACKAGES: join(s.root, ".nuget", "packages"),
+      ...(process.env.DOTNET_ROOT ? { DOTNET_ROOT: process.env.DOTNET_ROOT } : {}),
     },
   });
 

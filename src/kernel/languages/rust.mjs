@@ -43,7 +43,16 @@ export function rustRun(sessions, { session, code, file, args = [], cwd, env = {
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env, });
+  const mergedEnv = buildChildEnv({
+    hostEnv: process.env,
+    sessionEnv: s.env,
+    explicitEnv: {
+      ...env,
+      CARGO_HOME: join(s.root, ".cargo"),
+      CARGO_TARGET_DIR: join(s.root, ".cargo-target"),
+      ...(process.env.RUSTUP_HOME ? { RUSTUP_HOME: process.env.RUSTUP_HOME } : {}),
+    },
+  });
   mergedEnv.PATH = "/root/.cargo/bin:" + (mergedEnv.PATH || "");
 
   // Prefer rust-script (handles inline cargo deps). Fallback to plain rustc.

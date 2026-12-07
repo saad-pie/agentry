@@ -65,7 +65,7 @@ function ensureVenv(sessions, session) {
 
   const s = sessions.get(session);
   const cwd = sessionRoot(sessions, session);
-  const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env });
+  const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { PIP_CACHE_DIR: join(s.root, ".cache", "pip") } });
 
   mkdirSync(vp, { recursive: true });
   const r = runSync("python3", ["-m", "venv", vp], {
@@ -176,7 +176,7 @@ export function pythonInstall(sessions, { session, packages = [], upgrade = fals
   args.push(...packages);
 
   const cwd = sessionRoot(sessions, session);
-  const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env });
+  const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { PIP_CACHE_DIR: join(s.root, ".cache", "pip") } });
 
   const r = runSync(pip, args, { cwd, env, timeout: timeout_ms });
   if (r.exit_code !== 0) {

@@ -91,7 +91,7 @@ export function nodeInstall(sessions, { session, packages = [], dev = false, tim
 
   const r = spawnSync("npm", args, {
     cwd,
-    env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env }),
+    env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { npm_config_cache: join(s.root, ".npm-cache") } }),
     timeout: timeout_ms,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,

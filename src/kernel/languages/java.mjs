@@ -41,7 +41,11 @@ export function javaRun(sessions, { session, code, file, args = [], cwd, env = {
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
+  const mergedEnv = buildChildEnv({
+    hostEnv: process.env,
+    sessionEnv: s.env,
+    explicitEnv: { ...env, ...(process.env.JAVA_HOME ? { JAVA_HOME: process.env.JAVA_HOME } : {}) },
+  });
 
   const cmp = runSync("javac", [scriptPath], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms });
   if (cmp.exit_code !== 0) {

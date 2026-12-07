@@ -30,7 +30,15 @@ export function goRun(sessions, { session, code, file, args = [], cwd, env = {},
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
+  const mergedEnv = buildChildEnv({
+    hostEnv: process.env,
+    sessionEnv: s.env,
+    explicitEnv: {
+      ...env,
+      GOCACHE: join(s.root, ".cache", "go-build"),
+      GOMODCACHE: join(s.root, ".cache", "go-mod"),
+    },
+  });
   mergedEnv.PATH = "/usr/local/go/bin:" + (mergedEnv.PATH || "");
   mergedEnv.GO111MODULE = "on";
   if (!mergedEnv.GOCACHE) mergedEnv.GOCACHE = "/tmp/home/.cache/go-build";
