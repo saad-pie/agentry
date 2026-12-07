@@ -143,33 +143,30 @@ export class EventLog {
   }
 
   /** Read all events. Cheap at our scale. */
+  /** Read all events. Cheap at our scale. */
   all() {
     return withFileLockSync(this.file, () => {
-    if (!existsSync(this.file)) return [];
-    const out = [];
-    const lines = readFileSync(this.file, "utf8").split("\n");
-    for (let index = 0; index < lines.length; index++) {
-      const line = lines[index];
-      if (!line) continue;
-      try {
-        out.push(JSON.parse(line));
-      } catch (cause) {
-        const error = new Error(`event log is corrupt at ${this.file}:${index + 1}; refusing to skip persisted evidence: ${cause.message}`);
-        error.code = "EVENT_LOG_CORRUPT";
-        error.file = this.file;
-        error.line = index + 1;
-        error.cause = cause;
-        throw error;
+      if (!existsSync(this.file)) return [];
+      const out = [];
+      const lines = readFileSync(this.file, "utf8").split("\n");
+      for (let index = 0; index < lines.length; index++) {
+        const line = lines[index];
+        if (!line) continue;
+        try {
+          out.push(JSON.parse(line));
+        } catch (cause) {
+          const error = new Error(`event log is corrupt at ${this.file}:${index + 1}; refusing to skip persisted evidence: ${cause.message}`);
+          error.code = "EVENT_LOG_CORRUPT";
+          error.file = this.file;
+          error.line = index + 1;
+          error.cause = cause;
+          throw error;
+        }
       }
-    }
-    return out;
+      return out;
+    });
   }
 
-  /**
-   * Filter by predicate. Kept as a callback so callers can express
-   * "everything about task X" or "everything of kind Y since time Z"
-   * without us enumerating filters.
-   */
   filter(predicate) {
     return this.all().filter(predicate);
   }
@@ -191,6 +188,5 @@ export class EventLog {
     const out = {};
     for (const e of this.all()) out[e.kind] = (out[e.kind] || 0) + 1;
     return out;
-    });
   }
 }
