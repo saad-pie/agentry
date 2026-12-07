@@ -10,7 +10,9 @@ const HOST_ENV_ALLOWLIST = new Set([
 
 const BLOCKED_ENV = new Set([
   "LD_PRELOAD", "LD_LIBRARY_PATH", "NODE_OPTIONS", "NODE_PATH",
-  "PYTHONSTARTUP", "PYTHONPATH", "BASH_ENV", "ENV", "PERL5OPT", "RUBYOPT",
+  "PYTHONSTARTUP", "PYTHONPATH", "PYTHONHOME", "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS",
+  "PERL5OPT", "RUBYOPT", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
+  "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH", "NPM_CONFIG_PREFIX",
 ]);
 
 function copyStringEntries(target, source, allow = null) {
@@ -46,6 +48,16 @@ export function buildSessionChildEnv({ hostEnv = process.env, sessionEnv = {}, e
     env.TMPDIR = tempRoot;
     env.TMP = tempRoot;
     env.TEMP = tempRoot;
+    env.NPM_CONFIG_CACHE = join(sessionRoot, ".cache", "npm");
+    env.PIP_CACHE_DIR = join(sessionRoot, ".cache", "pip");
+    env.CARGO_HOME = join(sessionRoot, ".cargo");
+    env.RUSTUP_HOME = join(sessionRoot, ".rustup");
+    env.GOPATH = join(sessionRoot, ".go");
+    env.GOCACHE = join(sessionRoot, ".cache", "go-build");
+    env.GOMODCACHE = join(sessionRoot, ".cache", "go-mod");
+    env.GRADLE_USER_HOME = join(sessionRoot, ".gradle");
+    env.DOTNET_CLI_HOME = join(sessionRoot, ".dotnet");
+    env.NUGET_PACKAGES = join(sessionRoot, ".nuget", "packages");
   }
   return env;
 }

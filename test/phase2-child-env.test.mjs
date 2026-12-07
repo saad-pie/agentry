@@ -103,3 +103,17 @@ test("session child environment redirects home and temp paths into the tenant wo
   assert.equal(env.TEMP, "/tenant/work/session/.tmp");
   assert.equal(env.CUSTOM, "yes");
 });
+
+
+test("session child environment isolates package and toolchain caches", () => {
+  const env = buildSessionChildEnv({
+    hostEnv: { PATH: "/safe/bin", HOME: "/host/home" },
+    sessionRoot: "/tenant/work/session",
+  });
+  assert.equal(env.NPM_CONFIG_CACHE, "/tenant/work/session/.cache/npm");
+  assert.equal(env.PIP_CACHE_DIR, "/tenant/work/session/.cache/pip");
+  assert.equal(env.CARGO_HOME, "/tenant/work/session/.cargo");
+  assert.equal(env.GOPATH, "/tenant/work/session/.go");
+  assert.equal(env.GRADLE_USER_HOME, "/tenant/work/session/.gradle");
+  assert.equal(env.NUGET_PACKAGES, "/tenant/work/session/.nuget/packages");
+});
