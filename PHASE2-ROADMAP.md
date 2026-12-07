@@ -51,7 +51,7 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 - [x] Remove the hard-coded DSH admin-token fallback; require injected secret configuration and fail closed (local verification pending).
 - [ ] Review Firebase API-key handling and document that API keys are identifiers, not user authentication.
 - [ ] Validate Firebase token issuer, audience, expiry, subject, and any required email/verification policy.
-- [ ] Prevent auth-bridge provisioning from leaking DSH API keys in URLs, logs, referrers, or analytics.
+- [ ] Replace the DSH API key in the auth-bridge handoff URL with a short-lived secure exchange; prevent key leakage in URLs, logs, referrers, or analytics.
 - [ ] Add rate limits, timeouts, and bounded concurrency.
 - [x] Enforce bounded request bodies and return controlled 400/413 responses across auth bridge, MCP, and kernel; drain rejected request streams (tests pending).
 - [ ] Add authentication, CORS, origin, replay, expiry, and abuse tests.
@@ -59,6 +59,7 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 ## Phase 2.3 — Kernel execution containment (P0)
 
 - [ ] Define a threat model for untrusted generated handlers and package install scripts.
+- [ ] Move generated JavaScript handler execution out of the Agentry process into an OS/container-isolated worker with explicit filesystem and network policy; the current in-process invoker is not a security boundary.
 - [x] Require bearer authentication on every kernel API route when configured; remote kernel binding fails closed without `AGENTRY_KERNEL_AUTH_TOKEN` (tests pending).
 - [ ] Remove ambient host secrets from child-process environments; use explicit allowlisted environment variables.
 - [ ] Define command and executable allowlists or a deliberate policy for arbitrary execution.
@@ -183,6 +184,7 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 
 A Phase 2 release is not complete until:
 - tenant-isolation tests pass;
+- generated handler execution is isolated at the OS/container boundary;
 - MCP/auth perimeter tests pass;
 - kernel containment tests pass on supported deployment targets;
 - persistence/crash-recovery tests pass;

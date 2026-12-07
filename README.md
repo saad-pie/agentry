@@ -56,13 +56,21 @@ The MCP and kernel APIs default to loopback. Remote binding is rejected unless a
 - `AGENTRY_KERNEL_TENANT_TOKENS`: optional JSON object mapping tenant IDs to distinct bearer tokens; each token gets a separate session/workspace/process namespace.
 - `AGENTRY_KERNEL_ROOT`: kernel session/workspace storage root.
 - `DSH_ADMIN_TOKEN`: required to start the auth bridge; there is no built-in fallback.
+- `FIREBASE_API_KEY`: Firebase project identifier used by Identity Toolkit token lookup; it is not a user credential and must not be treated as authentication.
 - `AUTH_BRIDGE_ALLOWED_ORIGINS`: optional comma-separated exact browser origins; no wildcard is used.
 
 For MCP multi-tenant use, embed the server with a trusted `authenticateRequest(req)` callback that verifies the caller's credential and returns `{ tenant_id, user_id, roles }`. Register tools with a `TenantRuntimeRegistry`; authenticated tool calls without a tenant registry are rejected rather than sent to a shared graph. The registry partitions runtime data beneath `<AGENTRY_DIR>/tenants/<tenant-hash>/`. The callback must validate signature, issuer, audience, expiry and revocation using the actual identity provider; do not derive tenant identity from a caller-controlled header or tool argument.
 
 Generate long random bearer credentials and inject them through the deployment's secret manager/environment. Never commit them. The kernel tenant-token map is an administrator-managed credential map; rotation/revocation requires updating that map and restarting the service.
 
-**Important:** Tenant-scoped runtime, MCP principal, synthesis artifact, kernel session and process boundaries have been implemented, but still require local and adversarial integration verification. The auth bridge is not yet wired to a production MCP principal resolver or kernel token issuer. Do not treat this build as multi-tenant certified or expose it to untrusted users until the P0 release gates pass. A Node subprocess boundary is also not a replacement for an OS/container sandbox.
+**Important security limitations:**
+- Tenant-scoped runtime, MCP principal, synthesis artifact, kernel session and process boundaries are implemented but still require local and adversarial integration verification.
+- The auth bridge is not yet wired to a production MCP principal resolver or kernel token issuer.
+- Generated JavaScript handlers currently execute through the in-process JS invoker. That is **not** an OS security boundary; generated code can still access the Agentry process's filesystem, network and runtime privileges.
+- Child-process environment filtering, process-tree timeouts and path checks are defense-in-depth, not a substitute for OS/container isolation.
+- The auth bridge currently returns a DSH handoff URL containing the DSH API key in its query string. This remains a P0 credential-exposure risk until replaced with a short-lived, secure exchange.
+
+Do not treat this build as multi-tenant certified or expose it to untrusted users until the P0 release gates—including isolated handler execution and secure credential handoff—pass.
 
 ## Development
 
