@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildChildEnv } from "../src/kernel/child_env.mjs";
+import { buildChildEnv, buildSessionChildEnv } from "../src/kernel/child_env.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,4 +87,19 @@ test("Node language runner cannot see host secrets or NODE_OPTIONS", async (t) =
   assert.equal(result.exit_code, 0, result.stderr);
   const output = JSON.parse(result.stdout.trim());
   assert.deepEqual(output, { host: null, session: "session-value", task: "task-value", nodeOptions: null });
+});
+
+
+test("session child environment redirects home and temp paths into the tenant workspace", () => {
+  const env = buildSessionChildEnv({
+    hostEnv: { PATH: "/safe/bin", HOME: "/host/home", TMPDIR: "/host/tmp" },
+    sessionEnv: { CUSTOM: "yes" },
+    sessionRoot: "/tenant/work/session",
+  });
+  assert.equal(env.HOME, "/tenant/work/session");
+  assert.equal(env.USERPROFILE, "/tenant/work/session");
+  assert.equal(env.TMPDIR, "/tenant/work/session/.tmp");
+  assert.equal(env.TMP, "/tenant/work/session/.tmp");
+  assert.equal(env.TEMP, "/tenant/work/session/.tmp");
+  assert.equal(env.CUSTOM, "yes");
 });

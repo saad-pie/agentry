@@ -1,3 +1,5 @@
+import { join } from "node:path";
+
 // Build a child-process environment without inheriting the host's secrets.
 // Callers may add explicitly scoped session/task variables; dangerous runtime
 // injection variables are filtered even when supplied explicitly.
