@@ -73,7 +73,17 @@ export class SessionStore {
     let fd;
     try {
       fd = openSync(tempFile, "wx", 0o600);
-      writeSync(fd, payload, null, "utf8");
+      const bytes = Buffer.from(payload, "utf8");
+      let offset = 0;
+      while (offset < bytes.length) {
+        const written = writeSync(fd, bytes, offset, bytes.length - offset, null);
+        if (written <= 0) {
+          const error = new Error("session index write made no forward progress");
+          error.code = "WRITE_FAILED";
+          throw error;
+        }
+        offset += written;
+      }
       fsyncSync(fd);
       closeSync(fd);
       fd = undefined;
