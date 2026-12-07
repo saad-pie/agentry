@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { mkdirSync, chmodSync, lstatSync, realpathSync } from "node:fs";
+import { join, resolve, relative, isAbsolute } from "node:path";
 import { Runtime } from "../runtime.mjs";
 import { loadConfig } from "../config.mjs";
 
@@ -11,7 +11,17 @@ export class TenantRuntimeRegistry {
     this.startRuntime = startRuntime;
     this.runtimes = new Map();
     this.pending = new Map();
-    mkdirSync(join(this.baseDir, "tenants"), { recursive: true, mode: 0o700 });
+    mkdirSync(this.baseDir, { recursive: true, mode: 0o700 });
+    this.baseReal = realpathSync(this.baseDir);
+    this.tenantsRoot = join(this.baseDir, "tenants");
+    mkdirSync(this.tenantsRoot, { recursive: true, mode: 0o700 });
+    if (lstatSync(this.tenantsRoot).isSymbolicLink()) throw new Error("tenant root cannot be a symbolic link");
+    chmodSync(this.tenantsRoot, 0o700);
+    this.tenantsRootReal = realpathSync(this.tenantsRoot);
+    const tenantsRel = relative(this.baseReal, this.tenantsRootReal);
+    if (!tenantsRel || tenantsRel.startsWith("..") || isAbsolute(tenantsRel)) {
+      throw new Error("tenant root escapes Agentry data directory");
+    }
   }
 
   _tenantDir(tenantId) {
@@ -32,7 +42,14 @@ export class TenantRuntimeRegistry {
     const pending = (async () => {
       const dir = this._tenantDir(key);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const config = loadConfig({ dir, tenantId: key });
+      if (lstatSync(dir).isSymbolicLink()) throw new Error("tenant runtime directory cannot be a symbolic link");
+      chmodSync(dir, 0o700);
+      const tenantReal = realpathSync(dir);
+      const tenantRel = relative(this.tenantsRootReal, tenantReal);
+      if (!tenantRel || tenantRel.startsWith("..") || isAbsolute(tenantRel)) {
+        throw new Error("tenant runtime directory escapes tenant root");
+      }
+      const config = loadConfig({ dir: tenantReal, tenantId: key });
       const runtime = await this.runtimeFactory(config, key);
       await runtime.boot();
       if (this.startRuntime) runtime.start();
