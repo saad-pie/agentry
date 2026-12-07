@@ -35,7 +35,7 @@ export function listInvokers() {
  * @param {object}          deps.config
  * @param {string} capabilityId
  * @param {object} input
- * @param {object} context     — { task_id?, tenant?, deadline_ms?, by? }
+ * @param {object} context     — { task_id?, tenant?, user_id?, request_id?, roles?, deadline_ms?, by? }
  * @returns {Promise<{ ok:boolean, output?:any, error?:AgentryError, cost?:object, ms:number }>}
  */
 export async function invoke(deps, capabilityId, input = {}, context = {}) {
@@ -79,6 +79,9 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     invoker: cap.invoked_via,
     task_id: context.task_id ?? null,
     tenant: context.tenant ?? null,
+    user_id: context.user_id ?? null,
+    request_id: context.request_id ?? null,
+    roles: Array.isArray(context.roles) ? context.roles : [],
     input_keys: input && typeof input === "object" ? Object.keys(input) : [],
   });
 
@@ -99,6 +102,10 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
           // Nested handlers may add metadata but cannot switch the tenant
           // established at the outer authenticated boundary.
           tenant: context.tenant ?? otherCtx.tenant,
+          user_id: context.user_id ?? null,
+          request_id: context.request_id ?? null,
+          roles: Array.isArray(context.roles) ? context.roles : [],
+          principal: context.principal ?? null,
           task_id: otherCtx.task_id ?? context.task_id,
         }),
     });
@@ -131,6 +138,9 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       capability_id: capabilityId,
       session_id: inputSession,
       tenant: context.tenant || null,
+      user_id: context.user_id || null,
+      request_id: context.request_id || null,
+      roles: Array.isArray(context.roles) ? context.roles : [],
       by: context.by || null,
       task_id: context.task_id || null,
       ok: result.ok,
@@ -158,6 +168,9 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     capability_id: capabilityId,
     invoker: cap.invoked_via,
     task_id: context.task_id ?? null,
+    tenant: context.tenant ?? null,
+    user_id: context.user_id ?? null,
+    request_id: context.request_id ?? null,
     code: result.ok ? null : result.error.code,
     ms,
   });

@@ -15,15 +15,29 @@ test("nested invocations preserve the authenticated tenant context", async () =>
   const childInvoker = "test.tenant.child." + Date.now();
   graph.putCapability({ id: "root", kind: "tool", invoked_via: rootInvoker });
   graph.putCapability({ id: "child", kind: "tool", invoked_via: childInvoker });
-  registerInvoker(childInvoker, async (_cap, _input, ctx) => ({ output: { tenant: ctx.tenant } }));
+  registerInvoker(childInvoker, async (_cap, _input, ctx) => ({
+    output: { tenant: ctx.tenant, user_id: ctx.user_id, request_id: ctx.request_id, roles: ctx.roles },
+  }));
   registerInvoker(rootInvoker, async (_cap, _input, ctx) => {
-    const child = await ctx.invoke("child", {}, { by: "nested-handler" });
+    const child = await ctx.invoke("child", {}, {
+      by: "nested-handler",
+      tenant: "tenant-b",
+      user_id: "spoofed-user",
+      request_id: "spoofed-request",
+      roles: ["admin"],
+    });
     return { output: child.output };
   });
   try {
-    const result = await invoke({ graph, events, config: {} }, "root", {}, { tenant: "tenant-a", by: "mcp" });
+    const result = await invoke({ graph, events, config: {} }, "root", {}, {
+      tenant: "tenant-a",
+      user_id: "user-a",
+      request_id: "request-a",
+      roles: ["member"],
+      by: "mcp",
+    });
     assert.equal(result.ok, true);
-    assert.deepEqual(result.output, { tenant: "tenant-a" });
+    assert.deepEqual(result.output, { tenant: "tenant-a", user_id: "user-a", request_id: "request-a", roles: ["member"] });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

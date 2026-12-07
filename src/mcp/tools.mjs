@@ -32,6 +32,7 @@ async function requestDeps(deps, ctx) {
           user_id: principal.user_id,
           request_id: principal.request_id,
           roles: principal.roles,
+          principal,
         }),
       },
       tenantId: principal.tenant_id,
