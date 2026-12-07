@@ -1,47 +1,49 @@
 // agentry/src/kernel/git.mjs
 import { buildSessionChildEnv } from "./child_env.mjs";
+import { runProcessTree } from "./run_process_tree.mjs";
 //
 // Git primitives. Clone, status, commit, log. Uses the system git
 // binary. All operations are confined to the session's root.
 
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, isAbsolute } from "node:path";
 
 const DEFAULT_TIMEOUT_MS = 120000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
-function git(sessions, session, args, { cwd, timeout_ms = DEFAULT_TIMEOUT_MS } = {}) {
+async function git(sessions, session, args, { cwd, timeout_ms = DEFAULT_TIMEOUT_MS } = {}) {
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const r = spawnSync("git", args, {
+  const r = await runProcessTree("git", args, {
     cwd: absCwd,
-    env: buildChildEnv({
+    env: buildSessionChildEnv({
       hostEnv: process.env,
       sessionEnv: s.env,
       explicitEnv: { GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo" },
+      sessionRoot: s.root,
     }),
     timeout: timeout_ms,
-    encoding: "utf8",
-    maxBuffer: MAX_OUTPUT_BYTES * 4,
+    maxOutputBytes: MAX_OUTPUT_BYTES * 4,
   });
   return {
     stdout: r.stdout || "",
     stderr: r.stderr || "",
-    exit_code: r.status,
-    error: r.error ? r.error.message : null,
+    exit_code: r.exit_code ?? -1,
+    error: r.error,
   };
 }
 
-export function gitClone(sessions, { session, url, dest, depth, timeout_ms } = {}) {
+export async function gitClone(sessions, { session, url, dest, depth, timeout_ms } = {}) {
   if (!url || typeof url !== "string") {
     const e = new Error("git.clone requires 'url'");
     e.code = "INVALID_REQUEST";
     throw e;
   }
-  // Only allow https URLs — no ssh, no git://, no file://.
-  if (!url.startsWith("https://")) {
+  // Only allow credential-free HTTPS URLs — no ssh, git://, file://, or embedded tokens.
+  let parsedUrl;
+  try { parsedUrl = new URL(url); } catch { parsedUrl = null; }
+  if (!parsedUrl || parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash) {
     const e = new Error(`git.clone only supports https:// URLs, got: ${url}`);
     e.code = "INVALID_REQUEST";
     throw e;
@@ -49,10 +51,11 @@ export function gitClone(sessions, { session, url, dest, depth, timeout_ms } = {
 
   const args = ["clone"];
   if (depth) args.push("--depth", String(Number(depth) || 1));
-  args.push(url);
-  if (dest) args.push(dest);
+  args.push(parsedUrl.toString());
+  const safeDest = dest ? sessions.resolvePath(session, dest) : undefined;
+  if (safeDest) args.push(safeDest);
 
-  const r = git(sessions, session, args, { timeout_ms: timeout_ms || 180000 });
+  const r = await git(sessions, session, args, { timeout_ms: timeout_ms || 180000 });
   let path = dest;
   if (!path) {
     // git clone https://github.com/foo/bar.git → bar
@@ -68,8 +71,8 @@ export function gitClone(sessions, { session, url, dest, depth, timeout_ms } = {
   };
 }
 
-export function gitStatus(sessions, { session, repo } = {}) {
-  const r = git(sessions, session, ["status", "--porcelain=v1", "--branch"], { cwd: repo });
+export async function gitStatus(sessions, { session, repo } = {}) {
+  const r = await git(sessions, session, ["status", "--porcelain=v1", "--branch"], { cwd: repo });
   const lines = r.stdout.split("\n").filter(Boolean);
   const branchLine = lines.find(l => l.startsWith("##"));
   const branch = branchLine ? branchLine.replace(/^##\s*/, "").split("...")[0] : null;
@@ -80,24 +83,40 @@ export function gitStatus(sessions, { session, repo } = {}) {
   return { branch, dirty: files.length > 0, files, exit_code: r.exit_code };
 }
 
-export function gitCommit(sessions, { session, repo, message, files, sign = false } = {}) {
+export async function gitCommit(sessions, { session, repo, message, files, sign = false } = {}) {
   if (!message || typeof message !== "string") {
     const e = new Error("git.commit requires 'message'");
     e.code = "INVALID_REQUEST";
     throw e;
   }
   const cwd = repo;
-  // Add files (or everything).
-  const addArgs = ["add", "--"];
-  addArgs.push(...(Array.isArray(files) && files.length ? files : ["."]));
-  const addR = git(sessions, session, addArgs, { cwd });
+  // Validate every requested path against both the session root and repo root.
+  const repoRoot = sessions.resolvePath(session, cwd || ".");
+  const requestedFiles = Array.isArray(files) && files.length ? files : ["."];
+  const safeFiles = requestedFiles.map(file => {
+    if (typeof file !== "string" || !file) {
+      const error = new Error("git.commit files must be non-empty relative paths");
+      error.code = "INVALID_REQUEST";
+      throw error;
+    }
+    const absFile = sessions.resolvePath(session, join(cwd || ".", file));
+    const relFile = relative(repoRoot, absFile);
+    if (relFile.startsWith("..") || isAbsolute(relFile)) {
+      const error = new Error(`git.commit path escapes repository: ${file}`);
+      error.code = "INVALID_REQUEST";
+      throw error;
+    }
+    return relFile || ".";
+  });
+  const addArgs = ["add", "--", ...safeFiles];
+  const addR = await git(sessions, session, addArgs, { cwd });
   if (addR.exit_code !== 0) {
     return { sha: null, exit_code: addR.exit_code, stderr: addR.stderr, added: false };
   }
 
   const commitArgs = ["commit", "-m", message];
   if (sign) commitArgs.push("-S");
-  const commitR = git(sessions, session, commitArgs, { cwd });
+  const commitR = await git(sessions, session, commitArgs, { cwd });
 
   // Extract sha from stdout if commit succeeded.
   let sha = null;
@@ -113,8 +132,8 @@ export function gitCommit(sessions, { session, repo, message, files, sign = fals
   };
 }
 
-export function gitLog(sessions, { session, repo, n = 5 } = {}) {
-  const r = git(sessions, session, ["log", `-${Math.min(Number(n) || 5, 50)}`, "--oneline"], { cwd: repo });
+export async function gitLog(sessions, { session, repo, n = 5 } = {}) {
+  const r = await git(sessions, session, ["log", `-${Math.min(Number(n) || 5, 50)}`, "--oneline"], { cwd: repo });
   const commits = r.stdout.split("\n").filter(Boolean).map(line => {
     const [sha, ...rest] = line.split(" ");
     return { sha, message: rest.join(" ") };
@@ -122,7 +141,7 @@ export function gitLog(sessions, { session, repo, n = 5 } = {}) {
   return { commits, exit_code: r.exit_code };
 }
 
-export function gitVersion(sessions, { session }) {
-  const r = git(sessions, session, ["--version"]);
+export async function gitVersion(sessions, { session }) {
+  const r = await git(sessions, session, ["--version"]);
   return { version: r.stdout.trim() || r.stderr.trim(), exit_code: r.exit_code };
 }
