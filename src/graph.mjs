@@ -59,12 +59,19 @@ export class CapabilityGraph {
     if (!existsSync(file)) return [];
     const raw = readFileSync(file, "utf8");
     const out = [];
-    for (const line of raw.split("\n")) {
+    const lines = raw.split("\n");
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
       if (!line) continue;
-      try { out.push(JSON.parse(line)); } catch (e) {
-        // A corrupt line is not fatal; log and skip. Append-only means we can
-        // always find the last good version of anything.
-        console.error(`[graph] skipping malformed line in ${file}: ${e.message}`);
+      try {
+        out.push(JSON.parse(line));
+      } catch (cause) {
+        const error = new Error(`graph data is corrupt at ${file}:${index + 1}; refusing to skip persisted state: ${cause.message}`);
+        error.code = "GRAPH_CORRUPT";
+        error.file = file;
+        error.line = index + 1;
+        error.cause = cause;
+        throw error;
       }
     }
     return out;
@@ -178,6 +185,13 @@ export class CapabilityGraph {
         const o = JSON.parse(line);
         if (o.id) byId.set(o.id, line);
       } catch { parse_errors++; }
+    }
+    if (parse_errors > 0) {
+      const error = new Error(`refusing to compact ${this.capsFile}: ${parse_errors} malformed JSONL record(s); original data and archive preserved`);
+      error.code = "GRAPH_CORRUPT";
+      error.file = this.capsFile;
+      error.parse_errors = parse_errors;
+      throw error;
     }
     writeFileSync(this.capsFile, Array.from(byId.values()).join("\n") + "\n");
     this._cache = null;
