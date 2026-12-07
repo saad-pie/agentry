@@ -3,11 +3,32 @@
 // Separate from the graph because events outlive tasks and capabilities.
 // If you delete every other file, events.jsonl is enough to rebuild the rest.
 
-import { appendFileSync, readFileSync, existsSync, mkdirSync, statSync, writeFileSync, readdirSync, unlinkSync, openSync, readSync, closeSync } from "node:fs";
-import { join } from "node:path";
+import { constants, appendFileSync, readFileSync, existsSync, mkdirSync, statSync, writeFileSync, readdirSync, unlinkSync, openSync, readSync, closeSync, fsyncSync, renameSync } from "node:fs";
+import { join, dirname } from "node:path";
 import { errors } from "./errors.mjs";
 import { withFileLockSync } from "./storage/file_lock.mjs";
 import { randomBytes } from "node:crypto";
+
+function atomicWriteFile(path, data) {
+  const temp = path + ".tmp-" + randomBytes(8).toString("hex");
+  let fd;
+  try {
+    fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    writeFileSync(fd, data);
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    renameSync(temp, path);
+    try {
+      const dirFd = openSync(dirname(path), constants.O_RDONLY);
+      try { fsyncSync(dirFd); } finally { closeSync(dirFd); }
+    } catch {}
+  } catch (error) {
+    if (fd !== undefined) { try { closeSync(fd); } catch {} }
+    try { unlinkSync(temp); } catch {}
+    throw error;
+  }
+}
 
 export class EventLog {
   constructor({ dir }) {
@@ -60,11 +81,11 @@ export class EventLog {
     const archive = join(this.dir, "events-" + ts + "-" + randomBytes(3).toString("hex") + ".archive.jsonl");
     const archived = lines.slice(0, lines.length - keepLines);
     const kept = lines.slice(-keepLines);
-    writeFileSync(archive, archived.join("\n") + "\n");
-    writeFileSync(this.file, kept.join("\n") + "\n");
+    atomicWriteFile(archive, archived.join("\n") + "\n");
+    atomicWriteFile(this.file, kept.join("\n") + "\n");
     try {
       const all = readdirSync(this.dir)
-        .filter(f => /^events-\d+\.archive\.jsonl$/.test(f))
+        .filter(f => /^events-\d+-[a-f0-9]+\.archive\.jsonl$/.test(f))
         .sort();
       while (all.length > keepArchives) {
         const oldest = all.shift();
