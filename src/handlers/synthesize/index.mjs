@@ -12,11 +12,11 @@
 // v0.17.9 — correct module-loading rule: dynamic import only.
 // v0.53.4 — moved from agentry.synthesize.mjs. That file is now a re-export.
 
-import { writeFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { writeFileSync, mkdirSync, lstatSync, realpathSync } from "node:fs";
+import { join, relative, isAbsolute } from "node:path";
 import { getShape } from "../_shapes.mjs";
 import {
-  MODEL_CHAIN, synthesisPaths,
+  MODEL_CHAIN, synthesisPaths, capabilityHandlerPath, capabilitySeedPath, capabilityFileName,
 } from "./config.mjs";
 import { readRepoTerritory } from "./readers/repo.mjs";
 import { readNpmPackage } from "./readers/npm.mjs";
