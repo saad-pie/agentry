@@ -508,7 +508,7 @@ export default async function agentrySynthesize(input, ctx) {
 
   autoFixtures(spec);
   const renderedHandler = isSkillWrapper ? renderSkillHandler(spec) : renderHandler(spec);
-  writeFileSync(handlerPath, renderedHandler);
+  writeFileSync(handlerPath, renderedHandler, { flag: "wx", mode: 0o600 });
 
   // v0.24.0 — pre-flight validation. Catch syntax errors before
   // declaring synthesize_completed. Prior versions let broken handlers
@@ -548,7 +548,7 @@ export default async function agentrySynthesize(input, ctx) {
     }
   }
 
-  writeFileSync(seedPath, JSON.stringify(renderSeed(spec, handlerPath), null, 2));
+  writeFileSync(seedPath, JSON.stringify(renderSeed(spec, handlerPath), null, 2), { flag: "wx", mode: 0o600 });
 
   // v0.58.5b — mark the synth session as prepared for this capId so trial's
   // prepareSession skips reinstall. Prior version saved ~0s because the
@@ -586,7 +586,7 @@ export default async function agentrySynthesize(input, ctx) {
         "---",
         "",
       ].join("\n");
-      writeFileSync(join(_skillDir, "SKILL.md"), _frontmatter + String(spec.skill.body));
+      writeFileSync(join(_skillDir, "SKILL.md"), _frontmatter + String(spec.skill.body), { flag: "wx", mode: 0o600 });
       events.emit("synthesize.skill_md_written", {
         capability_id: spec.capability.id,
         path: join(_skillDir, "SKILL.md"),

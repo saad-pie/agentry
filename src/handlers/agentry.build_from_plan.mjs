@@ -100,9 +100,13 @@ function renderHandlerFromPlan(spec) {
   out.push("  await prepareSession(deps, { capId: CAP_ID, session, requires_override: REQUIRES });");
   out.push("  const FIXTURES = " + JSON.stringify(spec.accept_spec?._fixtures || {}) + ";");
   out.push("  if (Object.keys(FIXTURES).length > 0) {");
-  out.push("    const fs = await import(\"node:fs\"); const path = await import(\"node:path\");");
+  out.push("    const path = await import(\"node:path\");");
   out.push("    for (const [fp, content] of Object.entries(FIXTURES)) {");
-  out.push("      try { fs.mkdirSync(path.dirname(fp), { recursive: true }); fs.writeFileSync(fp, String(content)); } catch (e) {}");
+  out.push("      if (typeof fp !== \"string\" || path.isAbsolute(fp)) throw new Error(\"accept fixture paths must be relative to the session workspace\");");
+  out.push("      const normalized = path.normalize(fp);");
+  out.push("      if (!normalized || normalized === \".\" || normalized === \"..\" || normalized.startsWith(\"..\" + path.sep) || normalized.includes(\"\\\\0\")) throw new Error(\"accept fixture path escapes session workspace\");");
+  out.push("      const written = await deps.invoke(\"agentry.os\", { action: \"fs.write\", session, path: normalized, content: String(content) });");
+  out.push("      if (!written.ok) throw new Error(\"accept fixture write failed: \" + (written.error?.message || \"unknown error\"));");
   out.push("    }");
   out.push("  }");
   out.push("  const probe = await run(" + JSON.stringify(spec.accept_spec?.input || {}) + ", deps, { session });");

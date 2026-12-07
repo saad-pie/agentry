@@ -84,8 +84,8 @@ function buildDshPrompt({ capability_id, intent, wanted_kind, wanted_description
   L.push('  "accepts": ' + JSON.stringify(accepts) + ",");
   L.push('  "produces": ' + JSON.stringify(produces) + ",");
   L.push('  "test_fixture": "<bash command creating a real fixture file at test_input_path>",');
-  L.push('  "test_input_path": "/tmp/dsh_test_input.<ext>",');
-  L.push('  "test_output_path": "/tmp/dsh_test_output.<ext>",');
+  L.push('  "test_input_path": "dsh_test_input.<ext>",');
+  L.push('  "test_output_path": "dsh_test_output.<ext>",');
   L.push('  "notes": "<free-form: anything a future AI should know about this capability. Gotchas, edge cases, packages tried and discarded, API quirks. No schema — write whatever helps.>"');
   L.push("}");
   L.push("");
@@ -101,7 +101,7 @@ function buildDshPrompt({ capability_id, intent, wanted_kind, wanted_description
   L.push("- code_body runs INSIDE an async function body. Use `const fs = await import('node:fs')` for imports. NO top-level imports.");
   L.push("- Inputs come from process.env." + env_map + ". NOT function parameters.");
   L.push("- Emit final output with `console.log(JSON.stringify({...}))` as the LAST line.");
-  L.push("- test_fixture MUST create the file at test_input_path. For binary use base64: `node -e \"require('fs').writeFileSync('/tmp/x.png', Buffer.from('<b64>', 'base64'))\"`.");
+  L.push("- test_fixture MUST create the file at the relative test_input_path inside the session workspace. For binary use base64: `node -e \"require('fs').writeFileSync('input.png', Buffer.from('<b64>', 'base64'))\"`. Never use absolute paths or parent-directory traversal.");
   L.push("- Your budget is precious. Do NOT spend it on research, essays, or narration. Pick a package, verify it installs, write the test_script, run it, FIX any errors, THEN return the spec. If you cannot make it work after 2 attempts, return `{\"error\": \"<reason>\"}` instead of a spec.");
   return L.join("\n");
 }
@@ -551,8 +551,8 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
     }
 
     const testEnv = {
-      INPUT_PATH: spec.test_input_path || "/tmp/dsh_test_input",
-      OUTPUT_PATH: spec.test_output_path || "/tmp/dsh_test_output",
+      INPUT_PATH: spec.test_input_path || "dsh_test_input",
+      OUTPUT_PATH: spec.test_output_path || "dsh_test_output",
     };
     const testRes = await ctx.invoke("agentry.os", {
       action: "node.run", session: preTestSession, code: String(spec.test_script),
