@@ -4,14 +4,14 @@ import { buildChildEnv } from "../child_env.mjs";
 // Node.js runtime primitives. Runs JS files, installs npm packages,
 // runs npx. Uses the same Node binary that runs the kernel.
 
-import { spawnSync } from "node:child_process";
+import { runProcessTree } from "../run_process_tree.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
 
-export function nodeRun(sessions, { session, code, file, args = [], cwd, env = {}, timeout_ms = DEFAULT_TIMEOUT_MS } = {}) {
+export async function nodeRun(sessions, { session, code, file, args = [], cwd, env = {}, timeout_ms = DEFAULT_TIMEOUT_MS } = {}) {
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
   if (!code && !file) {
@@ -39,25 +39,24 @@ export function nodeRun(sessions, { session, code, file, args = [], cwd, env = {
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
   const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
 
-  const r = spawnSync(process.execPath, [scriptPath, ...args], {
+  const r = await runProcessTree(process.execPath, [scriptPath, ...args], {
     cwd: absCwd,
     env: mergedEnv,
     timeout: timeout_ms,
-    encoding: "utf8",
-    maxBuffer: MAX_OUTPUT_BYTES * 4,
+    maxOutputBytes: MAX_OUTPUT_BYTES * 4,
   });
 
   return {
     stdout: r.stdout || "",
     stderr: r.stderr || "",
-    exit_code: r.status,
+    exit_code: r.exit_code ?? -1,
     signal: r.signal,
     script_path: code ? scriptPath.replace(s.root + "/", "") : file,
-    error: r.error ? r.error.message : null,
+    error: r.error,
   };
 }
 
-export function nodeInstall(sessions, { session, packages = [], dev = false, timeout_ms = 180000 } = {}) {
+export async function nodeInstall(sessions, { session, packages = [], dev = false, timeout_ms = 180000 } = {}) {
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
   if (!Array.isArray(packages) || packages.length === 0) {
@@ -89,24 +88,23 @@ export function nodeInstall(sessions, { session, packages = [], dev = false, tim
   if (dev) args.push("--save-dev");
   args.push(...packages);
 
-  const r = spawnSync("npm", args, {
+  const r = await runProcessTree("npm", args, {
     cwd,
     env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { npm_config_cache: join(s.root, ".npm-cache") } }),
     timeout: timeout_ms,
-    encoding: "utf8",
-    maxBuffer: MAX_OUTPUT_BYTES * 4,
+    maxOutputBytes: MAX_OUTPUT_BYTES * 4,
   });
 
   return {
     stdout: r.stdout || "",
     stderr: r.stderr || "",
-    exit_code: r.status,
+    exit_code: r.exit_code ?? -1,
     installed: packages,
-    error: r.error ? r.error.message : null,
+    error: r.error,
   };
 }
 
-export function nodeNpx(sessions, { session, pkg, args = [], cwd, timeout_ms = 120000 } = {}) {
+export async function nodeNpx(sessions, { session, pkg, args = [], cwd, timeout_ms = 120000 } = {}) {
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
   if (!pkg || typeof pkg !== "string") {
@@ -115,17 +113,16 @@ export function nodeNpx(sessions, { session, pkg, args = [], cwd, timeout_ms = 1
     throw e;
   }
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const r = spawnSync("npx", ["-y", pkg, ...args], {
+  const r = await runProcessTree("npx", ["-y", pkg, ...args], {
     cwd: absCwd,
     env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { npm_config_cache: join(s.root, ".npm-cache") } }),
     timeout: timeout_ms,
-    encoding: "utf8",
-    maxBuffer: MAX_OUTPUT_BYTES * 4,
+    maxOutputBytes: MAX_OUTPUT_BYTES * 4,
   });
   return {
     stdout: r.stdout || "",
     stderr: r.stderr || "",
-    exit_code: r.status,
+    exit_code: r.exit_code ?? -1,
     pkg,
   };
 }

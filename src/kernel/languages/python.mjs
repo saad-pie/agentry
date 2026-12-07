@@ -14,7 +14,7 @@ import { buildChildEnv } from "../child_env.mjs";
 // pip lives inside the venv (ships with CPython's venv module). No
 // ensurepip, no get-pip.py, no network at bootstrap time.
 
-import { spawnSync } from "node:child_process";
+import { runProcessTree } from "../run_process_tree.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -22,19 +22,21 @@ const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
 const VENV_TIMEOUT_MS = 120000;
 
-function runSync(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, {
+async function runSync(cmd, args, opts = {}) {
+  const r = await runProcessTree(cmd, args, {
+    cwd: opts.cwd,
+    env: opts.env,
     timeout: opts.timeout || DEFAULT_TIMEOUT_MS,
-    encoding: "utf8",
-    maxBuffer: MAX_OUTPUT_BYTES * 4,
-    ...opts,
+    maxOutputBytes: MAX_OUTPUT_BYTES * 4,
   });
   return {
     stdout: r.stdout || "",
     stderr: r.stderr || "",
-    exit_code: typeof r.status === "number" ? r.status : -1,
+    exit_code: typeof r.exit_code === "number" ? r.exit_code : -1,
     signal: r.signal,
-    error: r.error ? r.error.message : null,
+    error: r.error,
+    timed_out: r.timed_out,
+    output_limited: r.output_limited,
   };
 }
 
@@ -58,7 +60,7 @@ function venvPip(sessions, session) {
  * Create the session's venv if missing. Returns the venv root.
  * Throws if python3 -m venv fails — loud, not silent.
  */
-function ensureVenv(sessions, session) {
+async function ensureVenv(sessions, session) {
   const vp = venvPath(sessions, session);
   const py = venvPython(sessions, session);
   if (existsSync(py)) return vp;
@@ -68,7 +70,7 @@ function ensureVenv(sessions, session) {
   const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { PIP_CACHE_DIR: join(s.root, ".cache", "pip") } });
 
   mkdirSync(vp, { recursive: true });
-  const r = runSync("python3", ["-m", "venv", vp], {
+  const r = await runSync("python3", ["-m", "venv", vp], {
     cwd, env, timeout: VENV_TIMEOUT_MS,
   });
   if (r.exit_code !== 0) {
@@ -93,7 +95,7 @@ function choosePython(sessions, session) {
   return existsSync(py) ? py : "python3";
 }
 
-export function pythonRun(sessions, shell, { session, code, file, args = [], cwd, env = {}, timeout_ms = DEFAULT_TIMEOUT_MS } = {}) {
+export async function pythonRun(sessions, shell, { session, code, file, args = [], cwd, env = {}, timeout_ms = DEFAULT_TIMEOUT_MS } = {}) {
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
 
@@ -123,22 +125,22 @@ export function pythonRun(sessions, shell, { session, code, file, args = [], cwd
   const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
   const python = choosePython(sessions, session);
 
-  const r = spawnSync(python, [scriptPath, ...args], {
+  const r = await runProcessTree(python, [scriptPath, ...args], {
     cwd: absCwd,
     env: mergedEnv,
     timeout: timeout_ms,
     encoding: "utf8",
-    maxBuffer: MAX_OUTPUT_BYTES * 4,
+    maxOutputBytes: MAX_OUTPUT_BYTES * 4,
   });
 
   return {
     stdout: r.stdout || "",
     stderr: r.stderr || "",
-    exit_code: typeof r.status === "number" ? r.status : -1,
+    exit_code: typeof r.exit_code === "number" ? r.exit_code : -1,
     signal: r.signal,
     script_path: code ? scriptPath.replace(s.root + "/", "") : file,
     python_used: python,
-    error: r.error ? r.error.message : null,
+    error: r.error,
   };
 }
 
@@ -146,7 +148,7 @@ export function pythonRun(sessions, shell, { session, code, file, args = [], cwd
  * Install packages into the session's venv. Creates the venv on first
  * use. Throws on any failure — callers see ok:false, not a silent pass.
  */
-export function pythonInstall(sessions, { session, packages = [], upgrade = false, timeout_ms = 120000 } = {}) {
+export async function pythonInstall(sessions, { session, packages = [], upgrade = false, timeout_ms = 120000 } = {}) {
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
   if (!Array.isArray(packages) || packages.length === 0) {
@@ -162,7 +164,7 @@ export function pythonInstall(sessions, { session, packages = [], upgrade = fals
     }
   }
 
-  ensureVenv(sessions, session);
+  await ensureVenv(sessions, session);
 
   const pip = venvPip(sessions, session);
   if (!existsSync(pip)) {
@@ -178,7 +180,7 @@ export function pythonInstall(sessions, { session, packages = [], upgrade = fals
   const cwd = sessionRoot(sessions, session);
   const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { PIP_CACHE_DIR: join(s.root, ".cache", "pip") } });
 
-  const r = runSync(pip, args, { cwd, env, timeout: timeout_ms });
+  const r = await runSync(pip, args, { cwd, env, timeout: timeout_ms });
   if (r.exit_code !== 0) {
     const detail = (r.stderr || r.stdout || r.error || "").toString().slice(0, 500);
     const e = new Error(`pip install failed (exit ${r.exit_code}): ${detail}`);
@@ -198,11 +200,11 @@ export function pythonInstall(sessions, { session, packages = [], upgrade = fals
   };
 }
 
-export function pythonVersion(sessions, { session }) {
+export async function pythonVersion(sessions, { session }) {
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
   const python = choosePython(sessions, session);
-  const r = runSync(python, ["--version"], { env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env }) });
+  const r = await runSync(python, ["--version"], { env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env }) });
   return {
     version: (r.stdout || r.stderr || "").trim(),
     exit_code: r.exit_code,
