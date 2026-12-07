@@ -250,7 +250,7 @@ export async function prepareSession(deps, { capId, session, stack = [], require
       if (!_spec) continue;
       const _profile = (typeof _item === "object" && _item.profile) || _defaultProfile;
       events.emit("installer.dsh_plugin_starting", { capId, session, spec: _spec, profile: _profile });
-      const _r = await installDshPlugin({ profile: _profile, spec: _spec });
+      const _r = await installDshPlugin({ profile: _profile, spec: _spec, tenant_id: deps.config?.tenantId || null });
       if (!_r.ok) {
         events.emit("installer.dsh_plugin_failed", {
           capId, spec: _spec, profile: _profile,

@@ -19,6 +19,7 @@
 //   unknown_failure                 — catch-all, includes stderr tail
 
 import { spawnSync } from "node:child_process";
+import { runProcessTree } from "../kernel/run_process_tree.mjs";
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { buildChildEnv } from "../kernel/child_env.mjs";
@@ -33,23 +34,25 @@ function resolveDshBin() {
 }
 
 function profileDir(profile) {
+  if (typeof profile !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(profile) || profile === "." || profile === "..") {
+    throw new Error("invalid DSH profile name");
+  }
   return `/tmp/home/.dsh/profiles/${profile}`;
 }
 
-function runAdd(dshBin, profile, spec, timeout_ms) {
+async function runAdd(dshBin, profile, spec, timeout_ms) {
   const started = Date.now();
-  const r = spawnSync(dshBin, ["plugin", "--profile", profile, "add", spec], {
-    encoding: "utf8",
+  const r = await runProcessTree(dshBin, ["plugin", "--profile", profile, "add", spec], {
     timeout: timeout_ms,
-    maxBuffer: 4 * 1024 * 1024,
+    maxOutputBytes: 4 * 1024 * 1024,
     env: buildChildEnv({ hostEnv: process.env, explicitEnv: { CI: "1", NPM_CONFIG_YES: "true" } }),
   });
   return {
-    exit_code: r.status,
+    exit_code: r.exit_code ?? -1,
     signal: r.signal,
     stdout: String(r.stdout || ""),
     stderr: String(r.stderr || ""),
-    error: r.error ? r.error.message : null,
+    error: r.error,
     ms: Date.now() - started,
   };
 }
@@ -107,16 +110,26 @@ function appendYamlKey(profile, key, entry) {
   return wsPath;
 }
 
-export async function installDshPlugin({ profile = "headless", spec, timeout_ms = 180000 } = {}) {
-  if (!spec || typeof spec !== "string") {
+export async function installDshPlugin({ profile = "headless", spec, timeout_ms = 180000, tenant_id } = {}) {
+  if (tenant_id) {
+    return {
+      ok: false,
+      reason: "tenant_isolation_unavailable",
+      detail: "DSH plugin installation runs with host-level privileges and is disabled in tenant-scoped runtimes",
+      retried: false,
+    };
+  }
+  if (!spec || typeof spec !== "string" || spec.length > 256 || spec.startsWith("-") || /[\u0000-\u001f\u007f]/.test(spec)) {
     return { ok: false, reason: "invalid_spec", detail: "spec must be a non-empty string", retried: false };
   }
+  try { profileDir(profile); }
+  catch (error) { return { ok: false, reason: "invalid_profile", detail: error.message, retried: false }; }
   const dshBin = resolveDshBin();
   if (!dshBin) {
     return { ok: false, reason: "dsh_binary_not_found", detail: "cannot locate dsh; set DSH_BIN env var or install globally", retried: false };
   }
   const t0 = Date.now();
-  let r = runAdd(dshBin, profile, spec, timeout_ms);
+  let r = await runAdd(dshBin, profile, spec, timeout_ms);
   let c = classify(r);
 
   if (c.class === "already_installed" || c.class === "installed") {
@@ -126,7 +139,7 @@ export async function installDshPlugin({ profile = "headless", spec, timeout_ms 
   if (c.class === "allow_builds" && c.pkg) {
     try {
       const wsPath = appendYamlKey(profile, "allowBuilds", c.pkg + ": true");
-      r = runAdd(dshBin, profile, spec, timeout_ms);
+      r = await runAdd(dshBin, profile, spec, timeout_ms);
       c = classify(r);
       if (c.class === "already_installed" || c.class === "installed") {
         return { ok: true, reason: "allow_builds_retry", allow_builds_key: c.pkg, ws_path: wsPath, ms: Date.now() - t0, retried: true };
