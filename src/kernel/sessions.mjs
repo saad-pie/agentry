@@ -224,6 +224,11 @@ export class SessionStore {
         renameSync(session.root, join(this.trashRoot, archiveName));
       } catch (error) {
         const record = reaped.find(item => item.id === session.id && item.tenant_id === (session.tenant_id || "local"));
+        this._cache.set(sessionKey(session.id, session.tenant_id || "local"), session);
+        try { this._persist(); }
+        catch (persistError) {
+          if (record) record.restore_error = persistError.message;
+        }
         if (record) record.cleanup_error = error.message;
       }
     }
