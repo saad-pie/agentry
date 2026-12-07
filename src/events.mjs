@@ -109,6 +109,7 @@ export class EventLog {
    * getPriorTurns to avoid loading 11MB events.jsonl on every chat turn.
    */
   recent(n = 500) {
+    return withFileLockSync(this.file, () => {
     if (!existsSync(this.file)) return [];
     // v0.60.0-phase2 — real backwards chunked reader.
     const st = statSync(this.file);
@@ -138,10 +139,12 @@ export class EventLog {
       }
     }
     return out;
+    });
   }
 
   /** Read all events. Cheap at our scale. */
   all() {
+    return withFileLockSync(this.file, () => {
     if (!existsSync(this.file)) return [];
     const out = [];
     const lines = readFileSync(this.file, "utf8").split("\n");
@@ -188,5 +191,6 @@ export class EventLog {
     const out = {};
     for (const e of this.all()) out[e.kind] = (out[e.kind] || 0) + 1;
     return out;
+    });
   }
 }
