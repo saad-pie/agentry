@@ -1,5 +1,5 @@
 // agentry/src/kernel/languages/rust.mjs
-import { buildChildEnv } from "../child_env.mjs";
+import { buildSessionChildEnv } from "../child_env.mjs";
 // Rust runtime — writes .rs file, runs `rust-script` which handles
 // inline cargo blocks (//! ```cargo ... ```) for crate deps.
 import { runProcessTree } from "../run_process_tree.mjs";
@@ -43,9 +43,10 @@ export async function rustRun(sessions, { session, code, file, args = [], cwd, e
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = buildChildEnv({
+  const mergedEnv = buildSessionChildEnv({
     hostEnv: process.env,
     sessionEnv: s.env,
+    sessionRoot: s.root,
     explicitEnv: {
       ...env,
       CARGO_HOME: join(s.root, ".cargo"),

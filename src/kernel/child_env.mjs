@@ -33,3 +33,17 @@ export function buildChildEnv({ hostEnv = process.env, sessionEnv = {}, explicit
   copyStringEntries(env, explicitEnv);
   return env;
 }
+
+
+export function buildSessionChildEnv({ hostEnv = process.env, sessionEnv = {}, explicitEnv = {}, sessionRoot } = {}) {
+  const env = buildChildEnv({ hostEnv, sessionEnv, explicitEnv });
+  if (typeof sessionRoot === "string" && sessionRoot) {
+    const tempRoot = join(sessionRoot, ".tmp");
+    env.HOME = sessionRoot;
+    env.USERPROFILE = sessionRoot;
+    env.TMPDIR = tempRoot;
+    env.TMP = tempRoot;
+    env.TEMP = tempRoot;
+  }
+  return env;
+}

@@ -1,5 +1,5 @@
 // agentry/src/kernel/languages/dotnet.mjs
-import { buildChildEnv } from "../child_env.mjs";
+import { buildSessionChildEnv } from "../child_env.mjs";
 // .NET 8 — writes Program.cs, creates project if needed, runs dotnet run.
 import { runProcessTree } from "../run_process_tree.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -35,9 +35,10 @@ export async function dotnetRun(sessions, { session, code, file, args = [], cwd,
     source = fs.readFileSync(filePath, "utf8");
   }
 
-  const mergedEnv = buildChildEnv({
+  const mergedEnv = buildSessionChildEnv({
     hostEnv: process.env,
     sessionEnv: s.env,
+    sessionRoot: s.root,
     explicitEnv: {
       ...env,
       DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1",

@@ -7,7 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { buildChildEnv } from "./child_env.mjs";
+import { buildSessionChildEnv } from "./child_env.mjs";
 import { signalProcessTree } from "./process_tree.mjs";
 
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;  // 1 MB per stream per process
@@ -45,7 +45,7 @@ export class ShellStore {
     }
 
     const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-    const mergedEnv = buildChildEnv({ sessionEnv: s.env, explicitEnv: env });
+    const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
 
     const child = spawn(cmd, args, {
       cwd: absCwd,

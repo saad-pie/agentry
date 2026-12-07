@@ -7,7 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { buildChildEnv } from "./child_env.mjs";
+import { buildSessionChildEnv } from "./child_env.mjs";
 import { signalProcessTree } from "./process_tree.mjs";
 
 const MAX_LOG_LINES = 5000;
@@ -67,7 +67,7 @@ export class ProcStore {
 
     const id = `proc_${randomBytes(6).toString("hex")}`;
     const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-    const mergedEnv = buildChildEnv({ sessionEnv: s.env, explicitEnv: env });
+    const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
 
     const rec = {
       id, session, tenant_id: s.tenant_id || "local", name: name || cmd,

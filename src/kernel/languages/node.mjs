@@ -1,5 +1,5 @@
 // agentry/src/kernel/languages/node.mjs
-import { buildChildEnv } from "../child_env.mjs";
+import { buildSessionChildEnv } from "../child_env.mjs";
 //
 // Node.js runtime primitives. Runs JS files, installs npm packages,
 // runs npx. Uses the same Node binary that runs the kernel.
@@ -37,7 +37,7 @@ export async function nodeRun(sessions, { session, code, file, args = [], cwd, e
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
+  const mergedEnv = buildSessionChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
 
   const r = await runProcessTree(process.execPath, [scriptPath, ...args], {
     cwd: absCwd,
@@ -90,7 +90,7 @@ export async function nodeInstall(sessions, { session, packages = [], dev = fals
 
   const r = await runProcessTree("npm", args, {
     cwd,
-    env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { npm_config_cache: join(s.root, ".npm-cache") } }),
+    env: buildSessionChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { npm_config_cache: join(s.root, ".npm-cache") }, sessionRoot: s.root }),
     timeout: timeout_ms,
     maxOutputBytes: MAX_OUTPUT_BYTES * 4,
   });
@@ -115,7 +115,7 @@ export async function nodeNpx(sessions, { session, pkg, args = [], cwd, timeout_
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
   const r = await runProcessTree("npx", ["-y", pkg, ...args], {
     cwd: absCwd,
-    env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { npm_config_cache: join(s.root, ".npm-cache") } }),
+    env: buildSessionChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { npm_config_cache: join(s.root, ".npm-cache") }, sessionRoot: s.root }),
     timeout: timeout_ms,
     maxOutputBytes: MAX_OUTPUT_BYTES * 4,
   });

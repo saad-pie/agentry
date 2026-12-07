@@ -1,5 +1,5 @@
 // agentry/src/kernel/git.mjs
-import { buildChildEnv } from "./child_env.mjs";
+import { buildSessionChildEnv } from "./child_env.mjs";
 //
 // Git primitives. Clone, status, commit, log. Uses the system git
 // binary. All operations are confined to the session's root.

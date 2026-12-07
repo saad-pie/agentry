@@ -1,5 +1,5 @@
 // agentry/src/kernel/languages/java.mjs
-import { buildChildEnv } from "../child_env.mjs";
+import { buildSessionChildEnv } from "../child_env.mjs";
 // Java 17+ — single .java file, javac + java.
 import { runProcessTree } from "../run_process_tree.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -44,9 +44,10 @@ export async function javaRun(sessions, { session, code, file, args = [], cwd, e
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = buildChildEnv({
+  const mergedEnv = buildSessionChildEnv({
     hostEnv: process.env,
     sessionEnv: s.env,
+    sessionRoot: s.root,
     explicitEnv: { ...env, ...(process.env.JAVA_HOME ? { JAVA_HOME: process.env.JAVA_HOME } : {}) },
   });
 

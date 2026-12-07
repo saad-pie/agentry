@@ -1,5 +1,5 @@
 // agentry/src/kernel/languages/python.mjs
-import { buildChildEnv } from "../child_env.mjs";
+import { buildSessionChildEnv } from "../child_env.mjs";
 //
 // Python runtime primitives. Session-isolated via per-session venv.
 //
@@ -67,7 +67,7 @@ async function ensureVenv(sessions, session) {
 
   const s = sessions.get(session);
   const cwd = sessionRoot(sessions, session);
-  const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { PIP_CACHE_DIR: join(s.root, ".cache", "pip") } });
+  const env = buildSessionChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { PIP_CACHE_DIR: join(s.root, ".cache", "pip") }, sessionRoot: s.root });
 
   mkdirSync(vp, { recursive: true });
   const r = await runSync("python3", ["-m", "venv", vp], {
@@ -122,7 +122,7 @@ export async function pythonRun(sessions, shell, { session, code, file, args = [
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessionRoot(sessions, session);
-  const mergedEnv = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env });
+  const mergedEnv = buildSessionChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
   const python = choosePython(sessions, session);
 
   const r = await runProcessTree(python, [scriptPath, ...args], {
@@ -178,7 +178,7 @@ export async function pythonInstall(sessions, { session, packages = [], upgrade 
   args.push(...packages);
 
   const cwd = sessionRoot(sessions, session);
-  const env = buildChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { PIP_CACHE_DIR: join(s.root, ".cache", "pip") } });
+  const env = buildSessionChildEnv({ hostEnv: process.env, sessionEnv: s.env, explicitEnv: { PIP_CACHE_DIR: join(s.root, ".cache", "pip") }, sessionRoot: s.root });
 
   const r = await runSync(pip, args, { cwd, env, timeout: timeout_ms });
   if (r.exit_code !== 0) {
@@ -204,7 +204,7 @@ export async function pythonVersion(sessions, { session }) {
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
   const python = choosePython(sessions, session);
-  const r = await runSync(python, ["--version"], { env: buildChildEnv({ hostEnv: process.env, sessionEnv: s.env }) });
+  const r = await runSync(python, ["--version"], { env: buildSessionChildEnv({ hostEnv: process.env, sessionEnv: s.env, sessionRoot: s.root }) });
   return {
     version: (r.stdout || r.stderr || "").trim(),
     exit_code: r.exit_code,

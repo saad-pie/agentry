@@ -1,5 +1,5 @@
 // agentry/src/kernel/languages/go.mjs
-import { buildChildEnv } from "../child_env.mjs";
+import { buildSessionChildEnv } from "../child_env.mjs";
 import { runProcessTree } from "../run_process_tree.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,9 +33,10 @@ export async function goRun(sessions, { session, code, file, args = [], cwd, env
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = buildChildEnv({
+  const mergedEnv = buildSessionChildEnv({
     hostEnv: process.env,
     sessionEnv: s.env,
+    sessionRoot: s.root,
     explicitEnv: {
       ...env,
       GOCACHE: join(s.root, ".cache", "go-build"),
