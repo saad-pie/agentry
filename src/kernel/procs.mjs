@@ -22,7 +22,7 @@ export class ProcStore {
     return Array.from(this.procs.values()).filter(p => p.session === session);
   }
 
-  start(sessions, { session, name, cmd, args = [], cwd, env = {}, restart = "no" } = {}) {
+  start(sessions, { session, name, cmd, args = [], cwd, env = {}, restart = "no", max_restarts = 5, restart_delay_ms = 1000 } = {}) {
     const s = sessions.get(session);
     if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
     if (!cmd) { const e = new Error("proc.start requires 'cmd'"); e.code = "INVALID_REQUEST"; throw e; }
@@ -41,6 +41,10 @@ export class ProcStore {
       id, session, name: name || cmd,
       cmd, args, cwd: absCwd, env: mergedEnv,
       restart,
+      max_restarts: Math.max(0, Math.min(50, Number(max_restarts) || 0)),
+      restart_delay_ms: Math.max(100, Math.min(30000, Number(restart_delay_ms) || 1000)),
+      restartTimer: null,
+      killTimeout: null,
       logs: [],
       state: "starting",
       started_at: Date.now(),
@@ -77,10 +81,17 @@ export class ProcStore {
         rec.state = "exited";
         rec.stopped_at = Date.now();
         if (rec.killTimeout) clearTimeout(rec.killTimeout);
-        if (rec.restart === "always" && rec.state === "exited") {
+        if (rec.restart === "always" && rec.state === "exited" && rec.restarts < rec.max_restarts) {
           rec.restarts++;
           rec.state = "restarting";
-          setTimeout(() => { if (rec.state === "restarting") launch(); }, 1000);
+          const delay = Math.min(30000, rec.restart_delay_ms * (2 ** (rec.restarts - 1)));
+          rec.restartTimer = setTimeout(() => {
+            rec.restartTimer = null;
+            if (rec.state === "restarting") launch();
+          }, delay);
+          if (typeof rec.restartTimer.unref === "function") rec.restartTimer.unref();
+        } else if (rec.restart === "always" && rec.restarts >= rec.max_restarts) {
+          rec.state = "restart_limit_reached";
         }
       });
       child.on("error", (e) => {
@@ -130,8 +141,10 @@ export class ProcStore {
       e.code = "NOT_FOUND";
       throw e;
     }
-    if (rec.state === "exited") return { ok: true, already_exited: true };
+    if (["exited", "errored", "restart_limit_reached"].includes(rec.state)) return { ok: true, already_exited: true };
     rec.restart = "no";   // prevent auto-restart from resurrecting it
+    if (rec.restartTimer) clearTimeout(rec.restartTimer);
+    rec.restartTimer = null;
     rec.state = "stopping"; // also cancels a pending restart timer
     signalProcessTree(rec.child, signal);
     rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), timeout_ms);

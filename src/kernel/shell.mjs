@@ -81,6 +81,8 @@ export class ShellStore {
       rec.exit_code = -1;
       rec.done = true;
       rec.finished_at = Date.now();
+      if (rec.timeout) clearTimeout(rec.timeout);
+      if (rec.killTimeout) clearTimeout(rec.killTimeout);
     });
 
     if (timeout_ms > 0) {
