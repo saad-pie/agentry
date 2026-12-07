@@ -15,10 +15,11 @@
 | BUG-005 | BUG | P1 | Session lifecycle | `SessionStore.reap()` removes records from the index but intentionally leaves session work directories; repeated expiry can accumulate disk usage. | Add artifact retention/cleanup policy and tests. | Open |
 | BUG-006 | BUG | P1 | Process environment | `ProcStore.start()` and `ShellStore.spawn()` merged all of `process.env` into child env and blocked only a short denylist. | Host allowlist and explicit session/task env layering in `c1af5a12`; 3 tests pass (`test/phase2-child-env.test.mjs`). | Verified locally |
 | BUG-007 | BUG | P1 | Event retention | Event rotation defaults to keeping only two archives, despite comments describing full history preservation. | Clarify retention guarantees; make policy configurable and observable. | Open |
-| BUG-008 | BUG | P1 | MCP perimeter | `src/mcp/server.mjs` enables wildcard CORS and can bind to a configurable host; no request authentication is visible in the inspected server. Default host is loopback, so exposure depends on deployment configuration. | Enforce loopback-only or authenticated remote mode; CORS allowlist. | Open |
-| BUG-009 | BUG | P1 | Auth bridge secrets | `src/runtime/auth_bridge.mjs` has a hard-coded default for `DSH_ADMIN_TOKEN`. | Remove fallback; require injected secret and fail closed. | Open |
-| BUG-010 | BUG | P1 | Auth bridge CORS | Auth bridge returns wildcard CORS headers. | Restrict allowed origins; do not treat CORS as authentication. | Open |
+| BUG-008 | BUG | P0 | MCP perimeter | MCP server previously accepted unauthenticated requests, allowed wildcard CORS, and permitted configurable remote binds. | Remote binds now require `AGENTRY_MCP_AUTH_TOKEN`; configured bearer auth protects every HTTP route; wildcard CORS removed in favor of exact origin allowlist. Commits `3039f341`, `ff591427`. | Implemented; local verification pending |
+| BUG-009 | BUG | P0 | Auth bridge secrets | `src/runtime/auth_bridge.mjs` had a hard-coded default for `DSH_ADMIN_TOKEN`. | Removed fallback; startup now fails closed without injected `DSH_ADMIN_TOKEN`; covered by config tests. Commit `00cd8ac8`. | Implemented; local verification pending |
+| BUG-010 | BUG | P1 | Auth bridge CORS | Auth bridge returned wildcard CORS headers. | Added exact `AUTH_BRIDGE_ALLOWED_ORIGINS` allowlist; unlisted browser origins are rejected and no wildcard is emitted. Commit `00cd8ac8`. | Implemented; local verification pending |
 | BUG-011 | BUG | P2 | Documentation | The header comment in `src/mcp/tools.mjs` says “Seven primitives” while the registry includes eight tools (reason, check, search, build, build_from_plan, invoke, status, trace). | Correct the stale source comment and add a registry-count test. | Open |
+| BUG-012 | BUG | P1 | Auth bridge credential exposure | Provisioning response embeds the DSH user API key in a URL query parameter (`/?token=...`), which can leak through browser history, logs, analytics, and referrers. | Trace the external DSH client contract and replace query-token transport with a safer handoff without breaking login. | Confirmed; compatibility investigation required |
 | RISK-012 | RISK | P1 | Documentation/compatibility | `AGENTS.md` adapter/build matrix and language claims need to be reconciled with current renderer, installer, and tests. | Generate a verified capability matrix. | Open |
 
 ## Risks requiring reproduction or deeper audit
@@ -29,7 +30,7 @@
 | RISK-002 | RISK | P0 | Kernel | Child processes previously inherited host environment by default. | Host allowlist implemented; 3 regression tests pass in `test/phase2-child-env.test.mjs` (commit `c1af5a12`). Add process-level integration coverage. | Mitigated; integration test pending |
 | RISK-003 | RISK | P0 | Kernel | Process stop/timeout may kill only direct child; descendant behavior needs verification. | Spawn process tree, stop parent, verify descendants gone. | Open |
 | RISK-004 | RISK | P0 | Filesystem | Session path guard includes realpath checks, but symlink race/TOCTOU and write-time path replacement need testing. | Concurrent symlink swap during writes and directory creation. | Open |
-| RISK-005 | RISK | P1 | MCP | Wildcard CORS is not an auth bypass by itself, but browser exposure and remote bind configuration need an explicit deployment policy. | Test remote bind and unauthenticated requests. | Open |
+| RISK-005 | RISK | P1 | MCP | Wildcard CORS is not an auth bypass by itself, but browser exposure and remote bind configuration need an explicit deployment policy. | Remote bind policy, bearer enforcement, and exact origin allowlist implemented; local integration tests added. | Mitigated pending local verification |
 | RISK-006 | RISK | P1 | Auth bridge | Firebase verification must be checked for issuer/audience/expiry and replay semantics; current helper delegates lookup to Identity Toolkit. | Invalid, expired, wrong-project, revoked token cases. | Open |
 | RISK-007 | RISK | P1 | Graph | Graph replay skips malformed JSONL lines; corruption can silently hide state. | Inject malformed middle and trailing records; verify alert/recovery. | Open |
 | RISK-008 | RISK | P1 | Graph | Append, compaction, and cache invalidation across processes need concurrency testing. | Multi-process append/compact/read stress test. | Open |
@@ -84,3 +85,14 @@
 ## Ledger maintenance
 
 When an item changes, update its status and add the commit SHA, test name, and verification evidence. Do not close an item solely because code was edited.
+
+
+## Additional Phase 2 implementation evidence
+
+| Commit | Change | Verification |
+|---|---|---|
+| `00cd8ac8` | Require injected DSH admin credential; auth-bridge origin allowlist; remove wildcard CORS. | `test/phase2-auth-bridge-config.test.mjs` added; local run pending. |
+| `3039f341` | Require bearer authentication for MCP requests when configured; remote binds fail closed without token; exact CORS origins. | `test/phase2-mcp-security.test.mjs` added; local run pending. |
+| `ff591427` | Allow valid CORS preflight before bearer authentication; correct SSE heartbeat line endings. | Included in MCP security test batch. |
+| `e582d81c` | Cover allowed and rejected MCP preflight requests. | Local run pending. |
+

@@ -46,9 +46,9 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 ## Phase 2.2 — MCP and auth-bridge perimeter (P0)
 
 - [ ] Decide whether MCP is strictly loopback-only or remotely exposed; enforce that deployment contract.
-- [ ] If remotely exposed, require authentication and authorization on every method, including health/stream/session routes as appropriate.
-- [ ] Replace wildcard CORS with explicit origins where browser access is required; CORS is not authentication.
-- [ ] Remove the hard-coded DSH admin-token fallback; require injected secret configuration and fail closed.
+- [x] If remotely exposed, require bearer authentication on every MCP HTTP route, including health/stream/session routes; remote bind without token fails closed (local verification pending).
+- [x] Replace wildcard CORS with exact origin allowlists in MCP and auth bridge (local verification pending).
+- [x] Remove the hard-coded DSH admin-token fallback; require injected secret configuration and fail closed (local verification pending).
 - [ ] Review Firebase API-key handling and document that API keys are identifiers, not user authentication.
 - [ ] Validate Firebase token issuer, audience, expiry, subject, and any required email/verification policy.
 - [ ] Prevent auth-bridge provisioning from leaking DSH API keys in URLs, logs, referrers, or analytics.
