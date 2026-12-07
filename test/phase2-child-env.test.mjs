@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildChildEnv } from "../src/kernel/child_env.mjs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SessionStore } from "../src/kernel/sessions.mjs";
+import { nodeRun } from "../src/kernel/languages/node.mjs";
 
 test("child environment does not inherit arbitrary host secrets", () => {
   const env = buildChildEnv({
@@ -43,4 +48,43 @@ test("dangerous runtime injection variables remain blocked in every layer", () =
   for (const key of ["LD_PRELOAD", "NODE_OPTIONS", "PYTHONPATH", "BASH_ENV", "RUBYOPT"]) {
     assert.equal(env[key], undefined, key);
   }
+});
+
+
+test("blocked environment variable names are matched case-insensitively", () => {
+  const env = buildChildEnv({
+    hostEnv: { PATH: "/safe/bin", node_options: "--require /tmp/inject.js" },
+    sessionEnv: { pythonpath: "/tmp/evil" },
+    explicitEnv: { bash_env: "/tmp/evil.sh" },
+  });
+  assert.equal(env.node_options, undefined);
+  assert.equal(env.pythonpath, undefined);
+  assert.equal(env.bash_env, undefined);
+});
+
+test("Node language runner cannot see host secrets or NODE_OPTIONS", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-node-env-"));
+  const oldSecret = process.env.AGENTRY_TEST_SECRET;
+  const oldNodeOptions = process.env.NODE_OPTIONS;
+  process.env.AGENTRY_TEST_SECRET = "host-secret-value";
+  process.env.NODE_OPTIONS = "--require /tmp/agentry-must-not-load.js";
+  t.after(() => {
+    if (oldSecret === undefined) delete process.env.AGENTRY_TEST_SECRET;
+    else process.env.AGENTRY_TEST_SECRET = oldSecret;
+    if (oldNodeOptions === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = oldNodeOptions;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const store = new SessionStore({ root });
+  const scoped = store.forTenant("test-tenant");
+  scoped.create({ id: "runner-session", env: { SESSION_FLAG: "session-value" } });
+  const result = nodeRun(scoped, {
+    session: "runner-session",
+    code: 'console.log(JSON.stringify({ host: process.env.AGENTRY_TEST_SECRET || null, session: process.env.SESSION_FLAG || null, task: process.env.TASK_FLAG || null, nodeOptions: process.env.NODE_OPTIONS || null }));',
+    env: { TASK_FLAG: "task-value" },
+    timeout_ms: 5000,
+  });
+  assert.equal(result.exit_code, 0, result.stderr);
+  const output = JSON.parse(result.stdout.trim());
+  assert.deepEqual(output, { host: null, session: "session-value", task: "task-value", nodeOptions: null });
 });
