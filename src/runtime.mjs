@@ -25,6 +25,7 @@ export class Runtime {
     this.tickTimer = null;
     this.tickCount = 0;
     this.lastPromotionTickAt = 0;
+    this.rollupTimer = null;
   }
 
   async boot() {
@@ -110,7 +111,8 @@ export class Runtime {
     this.events.emit("runtime.boot.watches_loaded", { count: watcher.getWatches().size });
 
     // v0.16.1 — periodic reliability rollup over runs.jsonl.
-    startRollupTimer(
+    if (this.rollupTimer) clearInterval(this.rollupTimer);
+    this.rollupTimer = startRollupTimer(
       this.graph,
       this.events,
       Number(process.env.AGENTRY_ROLLUP_MS) || 300000
@@ -139,6 +141,8 @@ export class Runtime {
     this.running = false;
     if (this.tickTimer) clearTimeout(this.tickTimer);
     this.tickTimer = null;
+    if (this.rollupTimer) clearInterval(this.rollupTimer);
+    this.rollupTimer = null;
     this.events.emit("runtime.stopped", { tick_count: this.tickCount });
   }
 

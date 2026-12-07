@@ -57,3 +57,17 @@ test("MCP CORS preflight is allowed only for configured origins and does not req
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test("MCP enforces its per-client request rate limit", async () => {
+  const server = createMcpServer();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    let last;
+    for (let index = 0; index < 601; index++) last = await fetch(base + "/health");
+    assert.equal(last.status, 429);
+    assert.equal(last.headers.get("retry-after"), "60");
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

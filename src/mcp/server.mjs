@@ -141,6 +141,10 @@ export function createMcpServer({ context = {}, authToken, authenticateRequest, 
       });
       return res.end();
     }
+    
+    if (!allowClient(req.socket.remoteAddress || "unknown")) {
+      return json(res, 429, { error: "rate_limit_exceeded" }, { ...cors, "retry-after": "60" });
+    }
 
     let principal = context.principal ? normalizePrincipal(context.principal) : null;
     if (typeof authenticateRequest === "function") {

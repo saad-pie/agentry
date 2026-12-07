@@ -17,7 +17,7 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 - MCP and kernel default to loopback binding.
 - Remote MCP requires a static bearer token or a trusted per-request principal resolver.
 - Remote kernel binding requires a bearer token or per-tenant token map.
-- MCP, auth bridge and kernel use bounded request readers, request timeouts, active-request caps and process-local rate limits.
+- MCP, auth bridge and kernel use bounded request readers, request timeouts, active-request caps and process-local rate limits (MCP now enforces its configured per-IP window).
 - MCP CORS uses configured origins. CORS is not authentication.
 - Tenant runtime data directories are keyed by a one-way tenant digest and created with restrictive permissions.
 - Graphs, events, runs, synthesis artifacts, sessions and process ownership are scoped by tenant.

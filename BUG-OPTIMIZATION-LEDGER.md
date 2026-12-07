@@ -135,3 +135,8 @@ When an item changes, update its status and add the commit SHA, test name, and v
 | Commit | Change | Verification |
 |---|---|---|
 | Pending | Repair graph compaction result counts, event rotation file read, and run-log truncation imports; add direct rotation/compaction regression coverage. | `test/phase2-graph-compaction.test.mjs`, `test/phase2-event-rotation.test.mjs`, `test/phase2-run-rotation.test.mjs`; local run pending. |
+
+
+| Commit | Change | Verification |
+|---|---|---|
+| Pending | Enforce the already-configured MCP per-IP limiter and clear each runtime's reliability rollup timer on stop/reboot. | `test/phase2-mcp-security.test.mjs` extended; runtime lifecycle test still needed. |
