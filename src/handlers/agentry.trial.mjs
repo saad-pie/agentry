@@ -26,9 +26,11 @@ import { assertHandlerPath, assertSeedPath } from "./synthesize/config.mjs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
 
 export default async function agentryTrial(input, ctx) {
-  const { capability_id, handler_path, seed_path, session, proposal_id, candidate_id } = input || {};
+  const { capability_id, handler_path: requestedHandlerPath, seed_path: requestedSeedPath, session, proposal_id, candidate_id } = input || {};
   if (!capability_id) throw new Error("agentry.trial requires capability_id");
-  if (!handler_path) throw new Error("agentry.trial requires handler_path");
+  if (!requestedHandlerPath) throw new Error("agentry.trial requires handler_path");
+  const handler_path = assertHandlerPath(ctx, requestedHandlerPath);
+  const seed_path = requestedSeedPath ? assertSeedPath(ctx, requestedSeedPath) : null;
   if (typeof ctx.invoke !== "function") throw new Error("agentry.trial requires ctx.invoke");
 
   const started = Date.now();
