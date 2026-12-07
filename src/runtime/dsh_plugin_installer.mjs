@@ -153,7 +153,7 @@ export async function installDshPlugin({ profile = "headless", spec, timeout_ms 
   if (c.class === "minimum_release_age" && c.pkg) {
     try {
       const wsPath = appendYamlKey(profile, "minimumReleaseAgeExclude", "- '" + c.pkg + "'");
-      r = runAdd(dshBin, profile, spec, timeout_ms);
+      r = await runAdd(dshBin, profile, spec, timeout_ms);
       c = classify(r);
       if (c.class === "already_installed" || c.class === "installed") {
         return { ok: true, reason: "minimum_release_age_retry", excluded: c.pkg, ws_path: wsPath, ms: Date.now() - t0, retried: true };
