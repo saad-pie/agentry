@@ -229,7 +229,7 @@ export async function pollWatch(deps, watch) {
         candidate_ids: fresh
           .map(f => f.candidate?.id || f.candidate?.url || null)
           .filter(Boolean),
-      }, { task_id: null, tenant: "local", by: "runtime" });
+      }, { task_id: null, tenant: deps.config.tenantId || "local", by: "runtime" });
       if (notifyResult.ok) {
         notified = 1;
         events.emit("watch.notified", {

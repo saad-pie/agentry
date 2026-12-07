@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, copyFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, copyFileSync, lstatSync, chmodSync, realpathSync } from "node:fs";
+import { join, relative, isAbsolute } from "node:path";
 import { loadAuthBridgeConfig, isAllowedAuthOrigin } from "./auth_bridge_config.mjs";
 import { readBoundedBody } from "../http_body.mjs";
 import { createRequestLimiter } from "../request_limiter.mjs";
@@ -8,11 +8,17 @@ import { createRateLimiter } from "../rate_limiter.mjs";
 
 const PORT = 7866, HOST = "127.0.0.1";
 const AUTH_CONFIG = loadAuthBridgeConfig();
-const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || "AIzaSyCySKWHczC2XFxsZi2y0xfHvaFIxTeeUt0";
+const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || "AIzaSySyCySKWHczC2XFxsZi2y0xfHvaFIxTeeUt0";
 const DSH_BASE = process.env.DSH_BASE_URL || "http://127.0.0.1:7861";
 const DSH_ADMIN = AUTH_CONFIG.dshAdminToken;
 const SPACE_HOST = process.env.SPACE_HOST || "saadpie1-deepseek-harness.hf.space";
 const WORKSPACES_DIR = "/tmp/home/.dsh/agentry-workspaces";
+mkdirSync(WORKSPACES_DIR, { recursive: true, mode: 0o700 });
+if (lstatSync(WORKSPACES_DIR).isSymbolicLink()) {
+  throw new Error("configured DSH workspaces root cannot be a symbolic link");
+}
+chmodSync(WORKSPACES_DIR, 0o700);
+const WORKSPACES_REAL = realpathSync(WORKSPACES_DIR);
 const DEFAULT_AGENTS_MD = join(WORKSPACES_DIR, "default", "AGENTS.md");
 const acquireRequest = createRequestLimiter(16);
 const allowProvision = createRateLimiter({ limit: 30, windowMs: 60_000 });

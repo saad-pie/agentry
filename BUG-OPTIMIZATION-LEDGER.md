@@ -125,3 +125,8 @@ When an item changes, update its status and add the commit SHA, test name, and v
 | Commit | Change | Verification |
 |---|---|---|
 | `c8dc99fb` | Shared bounded HTTP body reader used by auth bridge, MCP and kernel; oversized bodies are drained and rejected with stable 413 handling. | `test/phase2-http-body.test.mjs` (3 tests) added; local run pending. |
+
+
+| Commit | Change | Verification |
+|---|---|---|
+| Pending | Fix auth-bridge workspace-root initialization/imports, principal request-ID crypto import, and watcher notification tenant propagation. | `test/phase2-principal.test.mjs` added; local full suite pending. |
