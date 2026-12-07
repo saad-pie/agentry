@@ -82,7 +82,7 @@ export class SessionStore {
   }
 
   forTenant(tenantId) {
-    if (typeof tenantId !== "string" || !tenantId.trim()) {
+    if (typeof tenantId !== "string" || !tenantId.trim() || tenantId.length > 256 || /[\u0000-\u001f\u007f]/.test(tenantId)) {
       throw new Error("SessionStore.forTenant requires a tenant id");
     }
     return {
@@ -104,7 +104,7 @@ export class SessionStore {
       e.code = "INVALID_REQUEST";
       throw e;
     }
-    if (typeof tenant_id !== "string" || !tenant_id.trim() || tenant_id.length > 256) {
+    if (typeof tenant_id !== "string" || !tenant_id.trim() || tenant_id.length > 256 || /[\u0000-\u001f\u007f]/.test(tenant_id)) {
       const e = new Error("session.create: invalid tenant_id");
       e.code = "INVALID_REQUEST";
       throw e;
@@ -162,11 +162,9 @@ export class SessionStore {
   }
 
   /**
-   * v0.56.20 — reap idle sessions. Removes from in-memory map but leaves
-   * work/ directory intact (files may still be referenced by artifacts).
-   * Called periodically by server.mjs. Conservative: only reaps sessions
-   * older than maxAgeMs AND idle longer than idleMs. The "default" session
-   * is never reaped.
+   * Reap idle sessions only when no process is using them. The workspace is
+   * moved to a seven-day recovery area before eventual deletion. The default
+   * session is never reaped.
    */
   reap({
     maxAgeMs = 24 * 60 * 60 * 1000,
@@ -177,17 +175,27 @@ export class SessionStore {
   } = {}) {
     const reaped = [];
     const expired = [];
-    for (const [key, s] of this._cache.entries()) {
+    const previousCache = this._cache;
+    const nextCache = new Map(previousCache);
+    for (const [key, s] of previousCache.entries()) {
       if (s.id === "default" || protectedSessionIds.has(s.id)) continue;
       const _created = s.created_at || 0;
       const _lastUsed = s.last_used_at || _created;
       if (now - _created < maxAgeMs) continue;
       if (now - _lastUsed < idleMs) continue;
-      this._cache.delete(key);
+      nextCache.delete(key);
       expired.push(s);
       reaped.push({ id: s.id, tenant_id: s.tenant_id || "local", age_ms: now - _created, idle_ms: now - _lastUsed });
     }
-    if (reaped.length > 0) this._persist();
+    if (reaped.length > 0) {
+      this._cache = nextCache;
+      try {
+        this._persist();
+      } catch (error) {
+        this._cache = previousCache;
+        throw error;
+      }
+    }
     for (const session of expired) {
       if (!existsSync(session.root)) continue;
       const archiveName = `${tenantDigest(session.tenant_id || "local")}-${session.id}-${now}`;
