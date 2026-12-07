@@ -170,3 +170,50 @@ test("SessionStore rejects a symlinked index instead of reading external state",
   symlinkSync(outside, join(indexDir, "index.json"));
   assert.throws(() => new SessionStore({ root }), error => error.code === "SESSION_STORE_CORRUPT");
 });
+
+
+// The session index test above proves that successful writes can disappear.
+// Isolate the lock primitive by checking whether two processes can be inside
+// the same critical section at once.
+test("file lock excludes concurrent critical sections across processes", async t => {
+  const root = tempRoot(t);
+  const target = join(root, "lock-target");
+  const markers = join(root, "active");
+  mkdirSync(markers, { recursive: true });
+  const lockUrl = pathToFileURL(join(process.cwd(), "src/storage/file_lock.mjs")).href;
+  const childCode = `
+    const { withFileLockSync } = await import(${JSON.stringify(lockUrl)});
+    const { openSync, closeSync, unlinkSync, readdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const target = process.env.TEST_LOCK_TARGET;
+    const markers = process.env.TEST_LOCK_MARKERS;
+    const marker = join(markers, "active-" + process.pid);
+    for (let i = 0; i < 50; i++) {
+      withFileLockSync(target, () => {
+        const fd = openSync(marker, "wx", 0o600);
+        closeSync(fd);
+        try {
+          const active = readdirSync(markers).filter(name => name.startsWith("active-"));
+          if (active.length > 1) {
+            throw new Error("overlapping lock holders: " + active.join(", "));
+          }
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+        } finally {
+          unlinkSync(marker);
+        }
+      });
+    }
+  `;
+  const runChild = () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", childCode], {
+      env: { ...process.env, TEST_LOCK_TARGET: target, TEST_LOCK_MARKERS: markers },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", code => code === 0 ? resolve() : reject(new Error(stderr || "lock probe failed: " + code)));
+  });
+  await Promise.all([runChild(), runChild()]);
+});
