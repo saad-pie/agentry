@@ -106,7 +106,7 @@ export class ShellStore {
           rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), 2000);
           if (typeof rec.killTimeout.unref === "function") rec.killTimeout.unref();
         }
-      }, timeout_ms);
+      }, boundedTimeout);
     }
 
     this.processes.set(id, rec);

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { signalProcessTree } from "./process_tree.mjs";
+import { buildChildEnv } from "./child_env.mjs";
 
 export function runProcessTree(command, args = [], options = {}) {
   const requestedTimeout = Number(options.timeout);
@@ -42,7 +43,7 @@ export function runProcessTree(command, args = [], options = {}) {
     try {
       child = spawn(command, args, {
         cwd: options.cwd,
-        env: options.env,
+        env: options.env || buildChildEnv({ hostEnv: process.env }),
         windowsHide: true,
         detached: process.platform !== "win32",
         stdio: ["ignore", "pipe", "pipe"],

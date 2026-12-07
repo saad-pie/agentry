@@ -1,9 +1,7 @@
 // agentry/src/kernel/sessions.mjs
 //
-// Session store. A session is an isolated workspace for one agent.
-// Each session has its own cwd, env, and process table. Filesystems
-// are shared under /work by default; a session can be scoped to a
-// subdirectory if the caller wants stronger isolation.
+// Session store. Each tenant/session has a distinct workspace root,
+// cwd, environment and process ownership boundary.
 
 import { mkdirSync, existsSync, readFileSync, writeFileSync, realpathSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join, resolve, normalize, relative, isAbsolute, dirname } from "node:path";
@@ -117,7 +115,8 @@ export class SessionStore {
     const sessionRoot = tenant_id === "local"
       ? join(this.workRoot, sid)
       : join(this.workRoot, tenantDigest(tenant_id), sid);
-    mkdirSync(sessionRoot, { recursive: true });
+    mkdirSync(sessionRoot, { recursive: true, mode: 0o700 });
+    mkdirSync(join(sessionRoot, ".tmp"), { recursive: true, mode: 0o700 });
     const session = {
       id: sid,
       tenant_id,
