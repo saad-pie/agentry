@@ -4,9 +4,8 @@
 import { writeFileSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { synthesisPaths } from "./synthesize/config.mjs";
 
-const HANDLERS_DIR = process.env.AGENTRY_HANDLERS_DIR || "/tmp/home/.dsh/agentry-synthesized/handlers";
-const SEEDS_DIR = process.env.AGENTRY_SEEDS_DIR || "/tmp/home/.dsh/agentry-synthesized/seeds";
 
 function sanitizeId(id) {
   return String(id || "task_" + Date.now()).toLowerCase().replace(/^gap:/, "").replace(/[^a-z0-9_.-]+/g, "_").slice(0, 80);
@@ -119,6 +118,7 @@ function renderHandlerFromPlan(spec) {
 }
 
 export default async function agentryBuildFromPlan(input, ctx) {
+  const { handlersDir: HANDLERS_DIR, seedsDir: SEEDS_DIR } = synthesisPaths(ctx);
   const { gap_id, capability_id, plan_spec, candidate, model_tier } = input || {};
   const { resolveTier: _resolveBFP } = await import("../model_tiers.mjs");
   const _tierOrAuto = model_tier || (plan_spec && plan_spec.model_tier) || "auto";

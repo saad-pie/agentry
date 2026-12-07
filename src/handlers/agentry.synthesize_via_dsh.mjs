@@ -25,9 +25,8 @@ import { spawnSync } from "node:child_process";
 import { extractJson } from "./synthesize/validate/json.mjs";
 import { pickReferenceHandlers, formatReferences } from "./synthesize/references.mjs";
 import { recordOutcome, writeReference } from "./synthesize/outcomes.mjs";
+import { synthesisPaths } from "./synthesize/config.mjs";
 
-const HANDLERS_DIR = process.env.AGENTRY_HANDLERS_DIR || "/tmp/home/.dsh/agentry-synthesized/handlers";
-const SEEDS_DIR = process.env.AGENTRY_SEEDS_DIR || "/tmp/home/.dsh/agentry-synthesized/seeds";
 const INSTALLER_PATH = "/tmp/home/.dsh/node_modules/agentry/src/runtime/installer.mjs";
 
 function sanitizeId(id) {
@@ -390,7 +389,7 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
         packages: (specMaybe && specMaybe.packages) || [],
         trial_ok: false, elapsed_ms: Date.now() - started,
         error_class: stage, used_composition: false,
-      });
+      }, ctx);
     } catch {}
   };
 
@@ -755,8 +754,8 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
     error_class: verified ? null : String(reason || "unknown").split(":")[0],
     used_composition: Object.keys((spec.glue && spec.glue.pre_invoke) || {}).length > 0,
   };
-  recordOutcome(_outRec);
-  writeReference({ ..._outRec, spec_notes: spec.notes ?? null, error: verified ? null : reason });
+  recordOutcome(_outRec, ctx);
+  writeReference({ ..._outRec, spec_notes: spec.notes ?? null, error: verified ? null : reason }, ctx);
 
   // v0.56.8 — trace capture. Runs in parallel via setImmediate so the
   // response returns before the trace lands. Set AGENTRY_TRACE_EMAIL=0

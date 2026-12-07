@@ -4,12 +4,9 @@
 // (free-form, LLM-authored). Neither is read yet — data accumulates for v0.55.1.
 
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { synthesisPaths } from "./config.mjs";
 
-const OUTCOMES_FILE = process.env.AGENTRY_OUTCOMES_FILE
-  || "/tmp/home/.dsh/agentry-synthesized/outcomes.jsonl";
-const REFERENCES_DIR = process.env.AGENTRY_REFERENCES_DIR
-  || "/tmp/home/.dsh/agentry-synthesized/references";
 
 export function emitTrace(events, payload) {
   setImmediate(() => {
@@ -62,8 +59,10 @@ export function formatTraceEmail(t) {
   return L.join("\n");
 }
 
-export function recordOutcome(rec) {
+export function recordOutcome(rec, ctx) {
   try {
+    const { outcomesFile } = synthesisPaths(ctx);
+    mkdirSync(dirname(outcomesFile), { recursive: true });
     const line = JSON.stringify({
       at: Date.now(),
       capability_id: rec.capability_id || null,
@@ -76,16 +75,17 @@ export function recordOutcome(rec) {
       error_class: rec.error_class || null,
       used_composition: rec.used_composition === true,
     });
-    appendFileSync(OUTCOMES_FILE, line + "\n");
+    appendFileSync(outcomesFile, line + "\n");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message };
   }
 }
 
-export function writeReference(rec) {
+export function writeReference(rec, ctx) {
   try {
-    mkdirSync(REFERENCES_DIR, { recursive: true });
+    const { referencesDir } = synthesisPaths(ctx);
+    mkdirSync(referencesDir, { recursive: true });
     const doc = {
       capability_id: rec.capability_id,
       authored_by: "dsh_synth",
@@ -102,7 +102,7 @@ export function writeReference(rec) {
         used_composition: rec.used_composition === true,
       },
     };
-    const path = join(REFERENCES_DIR, rec.capability_id + ".json");
+    const path = join(referencesDir, rec.capability_id + ".json");
     writeFileSync(path, JSON.stringify(doc, null, 2));
     return { ok: true, path };
   } catch (e) {

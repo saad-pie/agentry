@@ -9,6 +9,24 @@ export const HANDLERS_DIR = process.env.AGENTRY_HANDLERS_DIR
   || "/tmp/home/.dsh/agentry-synthesized/handlers";
 export const SEEDS_DIR = process.env.AGENTRY_SEEDS_DIR
   || "/tmp/home/.dsh/agentry-synthesized/seeds";
+
+export function synthesisPaths(ctx) {
+  if (ctx?.config?.tenantId && ctx?.config?.dir) {
+    const base = join(ctx.config.dir, "agentry-synthesized");
+    return {
+      handlersDir: join(base, "handlers"),
+      seedsDir: join(base, "seeds"),
+      outcomesFile: join(base, "outcomes.jsonl"),
+      referencesDir: join(base, "references"),
+    };
+  }
+  return {
+    handlersDir: HANDLERS_DIR,
+    seedsDir: SEEDS_DIR,
+    outcomesFile: process.env.AGENTRY_OUTCOMES_FILE || "/tmp/home/.dsh/agentry-synthesized/outcomes.jsonl",
+    referencesDir: process.env.AGENTRY_REFERENCES_DIR || "/tmp/home/.dsh/agentry-synthesized/references",
+  };
+}
 export const MAX_README_CHARS = 12000;
 export const MAX_MANIFEST_CHARS = 4000;
 

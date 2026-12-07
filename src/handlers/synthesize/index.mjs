@@ -16,7 +16,7 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { getShape } from "../_shapes.mjs";
 import {
-  HANDLERS_DIR, SEEDS_DIR, MODEL_CHAIN,
+  MODEL_CHAIN, synthesisPaths,
 } from "./config.mjs";
 import { readRepoTerritory } from "./readers/repo.mjs";
 import { readNpmPackage } from "./readers/npm.mjs";
@@ -37,6 +37,7 @@ import { recordOutcome } from "./outcomes.mjs";
 import { resolveTier, DEFAULT_TIER as _DEFAULT_MODEL_TIER } from "../../model_tiers.mjs";
 
 export default async function agentrySynthesize(input, ctx) {
+  const { handlersDir: HANDLERS_DIR, seedsDir: SEEDS_DIR } = synthesisPaths(ctx);
   const { proposal_id, candidate_id, id_override, model_tier } = input || {};
   const _tierOrAuto = model_tier || _DEFAULT_MODEL_TIER;
   const _tierCfg = resolveTier(_tierOrAuto, { prompt: input && input.intent });
@@ -626,7 +627,7 @@ export default async function agentrySynthesize(input, ctx) {
     elapsed_ms: Date.now() - started,
     error_class: null,
     used_composition: Object.keys((spec.glue && spec.glue.pre_invoke) || {}).length > 0,
-  });
+  }, ctx);
 
   return {
     output: {

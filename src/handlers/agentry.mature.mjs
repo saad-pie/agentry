@@ -16,10 +16,9 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scoreOutput } from "../runtime/quality.mjs";
 import { resolveTier } from "../model_tiers.mjs";
+import { synthesisPaths } from "./synthesize/config.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const HANDLERS_DIR = process.env.AGENTRY_HANDLERS_DIR || "/tmp/home/.dsh/agentry-synthesized/handlers";
-const SEEDS_DIR = process.env.AGENTRY_SEEDS_DIR || "/tmp/home/.dsh/agentry-synthesized/seeds";
 const INSTALLER_PATH = join(HERE, "..", "runtime", "installer.mjs").replace(/\\/g, "/");
 
 // v0.56.45 — AnyRouter primary
