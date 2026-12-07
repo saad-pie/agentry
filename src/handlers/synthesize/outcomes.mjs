@@ -3,7 +3,8 @@
 // Two logs: outcomes.jsonl (structured, quantitative) and references/<id>.json
 // (free-form, LLM-authored). Neither is read yet — data accumulates for v0.55.1.
 
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { constants, mkdirSync, writeFileSync, openSync, writeSync, closeSync, renameSync, unlinkSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join, dirname } from "node:path";
 import { synthesisPaths, capabilityFileName } from "./config.mjs";
 
@@ -75,7 +76,9 @@ export function recordOutcome(rec, ctx) {
       error_class: rec.error_class || null,
       used_composition: rec.used_composition === true,
     });
-    appendFileSync(outcomesFile, line + "\n");
+    const fd = openSync(outcomesFile, constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | (constants.O_NOFOLLOW || 0), 0o600);
+    try { writeSync(fd, line + "\n", null, "utf8"); }
+    finally { closeSync(fd); }
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message };
@@ -103,7 +106,14 @@ export function writeReference(rec, ctx) {
       },
     };
     const path = join(referencesDir, capabilityFileName(rec.capability_id, ".json"));
-    writeFileSync(path, JSON.stringify(doc, null, 2));
+    const tempPath = join(referencesDir, ".reference-" + randomBytes(8).toString("hex") + ".tmp");
+    try {
+      writeFileSync(tempPath, JSON.stringify(doc, null, 2), { encoding: "utf8", flag: "wx", mode: 0o600 });
+      renameSync(tempPath, path);
+    } catch (error) {
+      try { unlinkSync(tempPath); } catch {}
+      throw error;
+    }
     return { ok: true, path };
   } catch (e) {
     return { ok: false, error: e.message };

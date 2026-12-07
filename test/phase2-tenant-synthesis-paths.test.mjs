@@ -31,3 +31,20 @@ test("local synthesis retains its configured legacy directories", () => {
   assert.equal(paths.handlersDir, process.env.AGENTRY_HANDLERS_DIR || "/tmp/home/.dsh/agentry-synthesized/handlers");
   assert.equal(paths.seedsDir, process.env.AGENTRY_SEEDS_DIR || "/tmp/home/.dsh/agentry-synthesized/seeds");
 });
+
+
+test("capability filenames are hashed and cannot escape tenant artifact directories", async () => {
+  const { capabilityFileName, capabilityHandlerPath, capabilitySeedPath } = await import("../src/handlers/synthesize/config.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "agentry-synthesis-path-"));
+  try {
+    const ctx = { config: { tenantId: "tenant-a", dir } };
+    const hostile = "../../outside/secret";
+    const handlerPath = capabilityHandlerPath(ctx, hostile);
+    const seedPath = capabilitySeedPath(ctx, hostile);
+    assert.equal(handlerPath.startsWith(join(dir, "agentry-synthesized", "handlers") + "/"), true);
+    assert.equal(seedPath.startsWith(join(dir, "agentry-synthesized", "seeds") + "/"), true);
+    assert.equal(capabilityFileName(hostile).includes("/"), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
