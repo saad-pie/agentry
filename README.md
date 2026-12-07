@@ -95,3 +95,6 @@ The MCP server, auth bridge and kernel apply bounded request-body readers, 30-se
 - Kernel: 1,200 requests/minute per tenant/IP; maximum 64 active requests.
 
 These are deployment guardrails, not a replacement for upstream gateway protections or distributed rate limiting. Rate-limit state is process-local and resets on restart.
+
+
+See [SECURITY.md](SECURITY.md) for the current threat model, known blockers and deployment restrictions.
