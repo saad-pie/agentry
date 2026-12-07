@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
 import { appendLineNoFollow } from "../storage/append_line.mjs";
+import { readTextNoFollow, assertRegularFileNoFollow } from "../storage/read_text.mjs";
 
 const RUNS_FILE = "runs.jsonl";
 const MAX_RUNS_BYTES = 8 * 1024 * 1024;
@@ -104,7 +105,7 @@ export function readRuns(graph) {
   const p = runsPath(graph);
   return withFileLockSync(p, () => {
     if (!existsSync(p)) return [];
-    const raw = readFileSync(p, "utf8");
+    const raw = readTextNoFollow(p, "utf8");
     const out = [];
     const lines = raw.split("\n");
     for (let index = 0; index < lines.length; index++) {

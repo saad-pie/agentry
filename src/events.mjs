@@ -8,6 +8,7 @@ import { join, dirname } from "node:path";
 import { errors } from "./errors.mjs";
 import { withFileLockSync } from "./storage/file_lock.mjs";
 import { appendLineNoFollow } from "./storage/append_line.mjs";
+import { readTextNoFollow, assertRegularFileNoFollow } from "./storage/read_text.mjs";
 import { randomBytes } from "node:crypto";
 
 function atomicWriteFile(path, data) {
@@ -71,7 +72,8 @@ export class EventLog {
    */
   rotate({ thresholdMb = 20, keepLines = 50000, keepArchives = 2 } = {}) {
     return withFileLockSync(this.file, () => {
-    if (!existsSync(this.file)) return { rotated: false, reason: "no_file" };
+    try { assertRegularFileNoFollow(this.file, "EVENT_LOG_CORRUPT"); }
+    catch (error) { if (error?.code === "ENOENT") return { rotated: false, reason: "no_file" }; throw error; }
     const st = statSync(this.file);
     const size_mb = st.size / 1024 / 1024;
     if (size_mb < thresholdMb) return { rotated: false, reason: "under_threshold", size_mb: Number(size_mb.toFixed(2)) };
@@ -111,13 +113,14 @@ export class EventLog {
    */
   recent(n = 500) {
     return withFileLockSync(this.file, () => {
-    if (!existsSync(this.file)) return [];
+    try { assertRegularFileNoFollow(this.file, "EVENT_LOG_CORRUPT"); }
+    catch (error) { if (error?.code === "ENOENT") return []; throw error; }
     // v0.60.0-phase2 — real backwards chunked reader.
     const st = statSync(this.file);
     const CHUNK = 256 * 1024;
     const readSize = Math.min(st.size, CHUNK * 4);
     const buf = Buffer.alloc(readSize);
-    const fd = openSync(this.file, "r");
+    const fd = openSync(this.file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
     try { readSync(fd, buf, 0, readSize, Math.max(0, st.size - readSize)); }
     finally { closeSync(fd); }
     const text = buf.toString("utf8");
@@ -147,9 +150,10 @@ export class EventLog {
   /** Read all events. Cheap at our scale. */
   all() {
     return withFileLockSync(this.file, () => {
-      if (!existsSync(this.file)) return [];
+      try { assertRegularFileNoFollow(this.file, "EVENT_LOG_CORRUPT"); }
+      catch (error) { if (error?.code === "ENOENT") return []; throw error; }
       const out = [];
-      const lines = readFileSync(this.file, "utf8").split("\n");
+      const lines = readTextNoFollow(this.file, "utf8").split("\n");
       for (let index = 0; index < lines.length; index++) {
         const line = lines[index];
         if (!line) continue;

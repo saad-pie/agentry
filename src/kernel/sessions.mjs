@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync, realpathSync, lstatSync, openSy
 import { join, resolve, normalize, relative, isAbsolute, dirname } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
+import { readTextNoFollow } from "../storage/read_text.mjs";
 
 function tenantDigest(tenantId) {
   return createHash("sha256").update(String(tenantId)).digest("hex");

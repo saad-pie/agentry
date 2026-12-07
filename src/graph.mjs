@@ -13,11 +13,12 @@
 //     open-ended — a gap node can carry `hits`, a watch node can carry
 //     `seen_ids`, and the graph doesn't need to know about either.
 
-import { constants, readFileSync, writeFileSync, existsSync, mkdirSync, statSync, copyFileSync, readdirSync, unlinkSync, openSync, closeSync, fsyncSync, renameSync } from "node:fs";
+import { constants, writeFileSync, existsSync, mkdirSync, statSync, copyFileSync, readdirSync, unlinkSync, openSync, closeSync, fsyncSync, renameSync, lstatSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "./storage/file_lock.mjs";
 import { appendLineNoFollow } from "./storage/append_line.mjs";
+import { readTextNoFollow, assertRegularFileNoFollow } from "./storage/read_text.mjs";
 import { errors } from "./errors.mjs";
 
 function atomicWriteFile(path, data) {
@@ -90,8 +91,9 @@ export class CapabilityGraph {
   }
 
   _readAll(file) {
-    if (!existsSync(file)) return [];
-    const raw = readFileSync(file, "utf8");
+    try { assertRegularFileNoFollow(file, "GRAPH_CORRUPT"); }
+    catch (error) { if (error?.code === "ENOENT") return []; throw error; }
+    const raw = readTextNoFollow(file, "utf8");
     const out = [];
     const lines = raw.split("\n");
     for (let index = 0; index < lines.length; index++) {
@@ -224,11 +226,9 @@ export class CapabilityGraph {
     const archive = join(this.dir, "capabilities.pre-compact-" + Date.now() + "-" + randomBytes(3).toString("hex") + ".jsonl");
     copyFileSync(this.capsFile, archive);
     const records = this._readAll(this.capsFile);
-    const lines = readFileSync(this.capsFile, "utf8").split("\n").filter(Boolean);
     const byId = new Map();
-    let parse_errors = 0;
-    for (let index = 0; index < records.length; index++) {
-      const record = records[index];
+    const parse_errors = 0;
+    for (const record of records) {
       if (record.id) byId.set(record.id, JSON.stringify(record));
     }
     if (parse_errors > 0) {
