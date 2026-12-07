@@ -185,7 +185,8 @@ export class ProcStore {
     rec.restartTimer = null;
     rec.state = "stopping"; // also cancels a pending restart timer
     signalProcessTree(rec.child, signal);
-    rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), timeout_ms);
+    const killAfterMs = Math.max(100, Math.min(30_000, Number(timeout_ms) || 5000));
+    rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), killAfterMs);
     if (typeof rec.killTimeout.unref === "function") rec.killTimeout.unref();
     return { ok: true };
   }
