@@ -16,7 +16,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scoreOutput } from "../runtime/quality.mjs";
 import { resolveTier } from "../model_tiers.mjs";
-import { synthesisPaths, capabilityHandlerPath } from "./synthesize/config.mjs";
+import { synthesisPaths, capabilityHandlerPath, capabilitySeedPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -402,8 +402,9 @@ export default async function agentryMature(input, ctx) {
   }
 
   const v2Id = capability_id + "__v" + (cap.version + 1);
-  const v2HandlerPath = join(HANDLERS_DIR, v2Id + ".mjs");
-  const v2SeedPath = join(SEEDS_DIR, v2Id + ".json");
+  const versionPrefix = "v" + (cap.version + 1) + "_";
+  const v2HandlerPath = capabilityHandlerPath(ctx, capability_id, versionPrefix);
+  const v2SeedPath = capabilitySeedPath(ctx, capability_id, versionPrefix);
   mkdirSync(HANDLERS_DIR, { recursive: true });
   mkdirSync(SEEDS_DIR, { recursive: true });
   writeFileSync(v2HandlerPath, renderV2Handler({ v2Id, v1Cap: cap, spec: v2Spec }));

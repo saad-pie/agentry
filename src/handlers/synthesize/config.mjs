@@ -60,7 +60,7 @@ export function capabilityHandlerPath(ctx, capabilityId, prefix = "") {
   return join(handlersDir, capabilityFileName(capabilityId, ".mjs", prefix));
 }
 
-export function capabilitySeedPath(ctx, capabilityId) {
+export function capabilitySeedPath(ctx, capabilityId, prefix = "") {
   const { seedsDir } = synthesisPaths(ctx);
-  return join(seedsDir, capabilityFileName(capabilityId, ".json"));
+  return join(seedsDir, capabilityFileName(capabilityId, ".json", prefix));
 }

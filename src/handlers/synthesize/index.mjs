@@ -482,8 +482,8 @@ export default async function agentrySynthesize(input, ctx) {
   mkdirSync(HANDLERS_DIR, { recursive: true });
   mkdirSync(SEEDS_DIR, { recursive: true });
 
-  const handlerPath = join(HANDLERS_DIR, spec.capability.id + ".mjs");
-  const seedPath = join(SEEDS_DIR, spec.capability.id + ".json");
+  const handlerPath = capabilityHandlerPath(ctx, spec.capability.id);
+  const seedPath = capabilitySeedPath(ctx, spec.capability.id);
 
   // v0.56.54 — fast-fail if accept_spec.input is missing required accepts keys.
   // Without this, trial runs with empty env vars → "Missing INPUT_PATH" after

@@ -185,8 +185,8 @@ export default async function agentryBuildFromPlan(input, ctx) {
 
   mkdirSync(HANDLERS_DIR, { recursive: true });
   mkdirSync(SEEDS_DIR, { recursive: true });
-  const handlerPath = join(HANDLERS_DIR, safeId + ".mjs");
-  const seedPath = join(SEEDS_DIR, safeId + ".json");
+  const handlerPath = capabilityHandlerPath(ctx, capability_id);
+  const seedPath = capabilitySeedPath(ctx, capability_id);
 
   try {
     writeFileSync(handlerPath, renderHandlerFromPlan(spec));
