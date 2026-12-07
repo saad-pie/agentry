@@ -30,8 +30,8 @@ test("ModelRegistry preserves the last valid snapshot after malformed refresh", 
   t.after(() => { globalThis.fetch = originalFetch; });
   globalThis.fetch = async () => ({
     ok: true,
-    async json() {
-      return malformed ? { data: "not-an-array" } : { data: [{ id: "valid-model", provider: "p", limit_type: "per_week" }] };
+    async text() {
+      return JSON.stringify(malformed ? { data: "not-an-array" } : { data: [{ id: "valid-model", provider: "p", limit_type: "per_week" }] });
     },
   });
   const registry = new ModelRegistry({ baseUrl: "https://example.invalid/v1", apiKey: "test" });
@@ -41,4 +41,21 @@ test("ModelRegistry preserves the last valid snapshot after malformed refresh", 
   assert.equal(result.ok, false);
   assert.equal(registry.accepts("valid-model"), true);
   assert.ok(registry.snapshot().error);
+});
+
+
+test("ModelRegistry rejects oversized provider payloads without clearing prior models", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let oversized = false;
+  globalThis.fetch = async () => ({
+    ok: true,
+    headers: { get: name => name === "content-length" && oversized ? String(6 * 1024 * 1024) : null },
+    async text() { return oversized ? "{}" : JSON.stringify({ data: [{ id: "safe-model", provider: "p", limit_type: "per_week" }] }); },
+  });
+  const registry = new ModelRegistry({ baseUrl: "https://example.invalid/v1", apiKey: "test" });
+  assert.equal((await registry.refresh()).ok, true);
+  oversized = true;
+  assert.equal((await registry.refresh()).ok, false);
+  assert.equal(registry.accepts("safe-model"), true);
 });

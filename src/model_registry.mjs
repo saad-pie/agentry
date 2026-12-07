@@ -16,6 +16,8 @@
 // is in the accepted set.
 
 const ACCEPTED_LIMIT_TYPES = new Set(["per_week", "fixed_token_quota", "per_minute"]);
+const MAX_REGISTRY_BYTES = 5 * 1024 * 1024;
+const MAX_MODELS = 10_000;
 
 function positiveInteger(value) {
   const number = Number(value);
@@ -70,8 +72,16 @@ export class ModelRegistry {
         this.fetchError = `HTTP ${res.status}`;
         return { ok: false, error: this.fetchError };
       }
-      const data = await res.json();
-      if (!data || !Array.isArray(data.data)) {
+      const declaredLength = Number(res.headers?.get?.("content-length"));
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_REGISTRY_BYTES) {
+        throw new Error("provider model registry response exceeds 5 MiB");
+      }
+      const raw = await res.text();
+      if (Buffer.byteLength(raw, "utf8") > MAX_REGISTRY_BYTES) {
+        throw new Error("provider model registry response exceeds 5 MiB");
+      }
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.data) || data.data.length > MAX_MODELS) {
         throw new Error("provider returned an invalid model registry payload");
       }
       const fetchedAt = Date.now();

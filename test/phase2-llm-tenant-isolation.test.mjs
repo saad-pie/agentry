@@ -13,7 +13,7 @@ test("LLM registry snapshots and provider key rotation are isolated per tenant",
       const id = auth === "Bearer A_registry" ? "model-a" : "model-b";
       return {
         ok: true,
-        async json() { return { data: [{ id, provider: "p", limit_type: "per_week", supports_tools: true }] }; },
+        async text() { return JSON.stringify({ data: [{ id, provider: "p", limit_type: "per_week", supports_tools: true }] }); },
       };
     }
     if (auth === "Bearer A1") {
