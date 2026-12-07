@@ -7,6 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { buildChildEnv } from "./child_env.mjs";
 
 const MAX_LOG_LINES = 5000;
 const MAX_PROCS_PER_SESSION = 4;
@@ -33,10 +34,7 @@ export class ProcStore {
 
     const id = `proc_${randomBytes(6).toString("hex")}`;
     const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-    const _BLOCKED_ENV = new Set(["LD_PRELOAD","LD_LIBRARY_PATH","NODE_OPTIONS","PYTHONSTARTUP","BASH_ENV","ENV","PERL5OPT","RUBYOPT"]);
-    const _rawEnv = { ...process.env, ...s.env, ...env };
-    const mergedEnv = {};
-    for (const [k, v] of Object.entries(_rawEnv)) { if (_BLOCKED_ENV.has(k)) continue; mergedEnv[k] = v; }
+    const mergedEnv = buildChildEnv({ sessionEnv: s.env, explicitEnv: env });
 
     const rec = {
       id, session, name: name || cmd,
