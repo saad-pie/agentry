@@ -31,6 +31,7 @@
 import { link, RELATIONS } from "../graph/edges.mjs";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { assertHandlerPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
 import { emitTrace, formatTraceEmail } from "./synthesize/outcomes.mjs";
 import { acquireOperationLock } from "../operation_lock.mjs";
@@ -236,10 +237,12 @@ function checkRepairedHandler(path, originalSource) {
 // back, sanity-checks it and re-trials. On trial pass, adopts with a
 // fresh handler id (cache safety, see file header).
 async function tryRepairAndRetrial(ctx, { proposal_id, proposal, candidate, synthesis, errMsg, phase, events, graph }) {
-  // 1. Read original handler source.
+  // 1. Validate and read original handler source.
   let handler_code = "";
+  let sourcePath;
   try {
-    handler_code = readFileSync(synthesis.handler_path, "utf8");
+    sourcePath = assertHandlerPath(ctx, synthesis.handler_path);
+    handler_code = readFileSync(sourcePath, "utf8");
   } catch (e) {
     events.emit("adoption.repair_handler_read_failed", {
       proposal_id, candidate_id: candidate.id,
@@ -314,9 +317,9 @@ async function tryRepairAndRetrial(ctx, { proposal_id, proposal, candidate, synt
   // 3. Write repaired file. Timestamp suffix prevents collision if the
   // same capability is repaired twice across ticks.
   const ts = Date.now().toString(36);
-  const repaired_path = synthesis.handler_path.replace(/\.mjs$/, "") + ".r" + ts + ".mjs";
+  const repaired_path = assertHandlerPath(ctx, sourcePath.replace(/\.mjs$/, "") + ".r" + ts + ".mjs");
   try {
-    writeFileSync(repaired_path, repair.patched_handler_code, "utf8");
+    writeFileSync(repaired_path, repair.patched_handler_code, { encoding: "utf8", flag: "wx", mode: 0o600 });
   } catch (e) {
     events.emit("adoption.repair_write_failed", {
       proposal_id, candidate_id: candidate.id, repaired_path, error: e.message,

@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { invalidateHandler } from "../invokers/in_process_js.mjs";
 import { spawnSync } from "node:child_process";
+import { assertHandlerPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120000;

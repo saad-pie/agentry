@@ -8,6 +8,7 @@
 // or delegates here. This is the floor.
 
 import { pathToFileURL } from "node:url";
+import { assertExecutableHandlerPath } from "./handler_path.mjs";
 import { resolve } from "node:path";
 import { errors } from "../errors.mjs";
 import { registerInvoker } from "../invoke.mjs";
@@ -38,8 +39,8 @@ export function invalidateHandler(id) {
  * Used by discovery: when a new capability arrives that is a JS module,
  * we load it and register its handler under the capability's id.
  */
-export async function loadHandlerFromFile(id, filePath) {
-  const abs = resolve(filePath);
+export async function loadHandlerFromFile(id, filePath, config) {
+  const abs = config ? assertExecutableHandlerPath(config, filePath) : resolve(filePath);
   const mod = await import(pathToFileURL(abs).href + `?v=${Date.now()}`);
   const fn = mod.default || mod.handler;
   if (typeof fn !== "function") {
@@ -63,7 +64,7 @@ async function inProcessJsInvoker(cap, input, context) {
   // After the first invoke, this is a plain map lookup.
   if (!fn && typeof cap.handler_file === "string" && cap.handler_file.length > 0) {
     try {
-      await loadHandlerFromFile(handlerId, cap.handler_file);
+      await loadHandlerFromFile(handlerId, cap.handler_file, context.config);
       fn = HANDLERS.get(handlerId);
       context.events?.emit("invoker.lazy_loaded_handler", {
         capability_id: cap.id,
