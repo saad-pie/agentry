@@ -87,10 +87,25 @@ export class EventLog {
     const fd = openSync(this.file, "r");
     try { readSync(fd, buf, 0, readSize, Math.max(0, st.size - readSize)); }
     finally { closeSync(fd); }
-    const lines = buf.toString("utf8").split("\n").filter(Boolean);
-    const tail = lines.slice(-n);
+    const text = buf.toString("utf8");
+    const lines = text.split("\n");
+    // When reading a tail chunk, the first line may begin before the chunk
+    // boundary. Drop only that incomplete prefix; never skip malformed
+    // complete records in the inspected tail.
+    if (st.size > readSize) lines.shift();
+    const tail = lines.filter(Boolean).slice(-n);
     const out = [];
-    for (const line of tail) { try { out.push(JSON.parse(line)); } catch {} }
+    for (let index = 0; index < tail.length; index++) {
+      try {
+        out.push(JSON.parse(tail[index]));
+      } catch (cause) {
+        const error = new Error(`event log tail is corrupt near byte offset ${Math.max(0, st.size - readSize)}: ${cause.message}`);
+        error.code = "EVENT_LOG_CORRUPT";
+        error.file = this.file;
+        error.cause = cause;
+        throw error;
+      }
+    }
     return out;
   }
 
@@ -98,9 +113,20 @@ export class EventLog {
   all() {
     if (!existsSync(this.file)) return [];
     const out = [];
-    for (const line of readFileSync(this.file, "utf8").split("\n")) {
+    const lines = readFileSync(this.file, "utf8").split("\n");
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
       if (!line) continue;
-      try { out.push(JSON.parse(line)); } catch { /* skip corrupt */ }
+      try {
+        out.push(JSON.parse(line));
+      } catch (cause) {
+        const error = new Error(`event log is corrupt at ${this.file}:${index + 1}; refusing to skip persisted evidence: ${cause.message}`);
+        error.code = "EVENT_LOG_CORRUPT";
+        error.file = this.file;
+        error.line = index + 1;
+        error.cause = cause;
+        throw error;
+      }
     }
     return out;
   }
