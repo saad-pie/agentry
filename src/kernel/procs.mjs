@@ -8,6 +8,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { buildChildEnv } from "./child_env.mjs";
+import { signalProcessTree } from "./process_tree.mjs";
 
 const MAX_LOG_LINES = 5000;
 const MAX_PROCS_PER_SESSION = 4;
@@ -52,6 +53,7 @@ export class ProcStore {
     const launch = () => {
       const child = spawn(rec.cmd, rec.args, {
         cwd: rec.cwd, env: rec.env, stdio: ["pipe", "pipe", "pipe"],
+        detached: process.platform !== "win32",
       });
       rec.child = child;
       rec.state = "running";
@@ -74,6 +76,7 @@ export class ProcStore {
         rec.signal = signal;
         rec.state = "exited";
         rec.stopped_at = Date.now();
+        if (rec.killTimeout) clearTimeout(rec.killTimeout);
         if (rec.restart === "always" && rec.state === "exited") {
           rec.restarts++;
           rec.state = "restarting";
@@ -129,8 +132,10 @@ export class ProcStore {
     }
     if (rec.state === "exited") return { ok: true, already_exited: true };
     rec.restart = "no";   // prevent auto-restart from resurrecting it
-    try { rec.child.kill(signal); } catch {}
-    setTimeout(() => { try { rec.child.kill("SIGKILL"); } catch {} }, timeout_ms);
+    rec.state = "stopping"; // also cancels a pending restart timer
+    signalProcessTree(rec.child, signal);
+    rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), timeout_ms);
+    if (typeof rec.killTimeout.unref === "function") rec.killTimeout.unref();
     return { ok: true };
   }
 

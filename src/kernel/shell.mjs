@@ -8,6 +8,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { buildChildEnv } from "./child_env.mjs";
+import { signalProcessTree } from "./process_tree.mjs";
 
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;  // 1 MB per stream per process
 const MAX_CONCURRENT_PROCS = 8;
@@ -38,6 +39,7 @@ export class ShellStore {
       cwd: absCwd,
       env: mergedEnv,
       stdio: ["pipe", "pipe", "pipe"],
+      detached: process.platform !== "win32",
     });
 
     const id = `proc_${randomBytes(6).toString("hex")}`;
@@ -71,6 +73,8 @@ export class ShellStore {
       rec.signal = signal;
       rec.done = true;
       rec.finished_at = Date.now();
+      if (rec.timeout) clearTimeout(rec.timeout);
+      if (rec.killTimeout) clearTimeout(rec.killTimeout);
     });
     child.on("error", (e) => {
       append("stderr", Buffer.from(`\n[spawn error] ${e.message}\n`));
@@ -82,8 +86,9 @@ export class ShellStore {
     if (timeout_ms > 0) {
       rec.timeout = setTimeout(() => {
         if (!rec.done) {
-          try { rec.child.kill("SIGTERM"); } catch {}
-          setTimeout(() => { try { rec.child.kill("SIGKILL"); } catch {} }, 2000);
+          signalProcessTree(rec.child, "SIGTERM");
+          rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), 2000);
+          if (typeof rec.killTimeout.unref === "function") rec.killTimeout.unref();
         }
       }, timeout_ms);
     }
@@ -165,7 +170,7 @@ export class ShellStore {
     }
     if (rec.done) return { ok: true, already_done: true };
     try {
-      rec.child.kill(signal);
+      signalProcessTree(rec.child, signal);
       return { ok: true };
     } catch (err) {
       const e = new Error(`kill failed: ${err.message}`);
@@ -195,7 +200,7 @@ export class ShellStore {
     const LIMIT_MS = 10 * 60 * 1000;
     for (const rec of this.processes.values()) {
       if (!rec.done && (now - rec.started_at) > LIMIT_MS) {
-        try { rec.child.kill("SIGTERM"); } catch {}
+        signalProcessTree(rec.child, "SIGTERM");
       }
     }
   }
