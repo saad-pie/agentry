@@ -47,12 +47,18 @@ export class SessionStore {
   }
 
   _load() {
-    if (!existsSync(this.sessionsFile)) return new Map();
     try {
-      const raw = readFileSync(this.sessionsFile, "utf8");
+      const stat = lstatSync(this.sessionsFile);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        const cause = new Error("session index must be a regular non-symlink file");
+        cause.code = "STORAGE_PATH_INVALID";
+        throw cause;
+      }
+      const raw = readTextNoFollow(this.sessionsFile, "utf8");
       const obj = JSON.parse(raw);
       return new Map(Object.entries(obj));
     } catch (cause) {
+      if (cause?.code === "ENOENT") return new Map();
       const error = new Error(`session store is unreadable; refusing to reset ${this.sessionsFile}: ${cause.message}`);
       error.code = "SESSION_STORE_CORRUPT";
       error.cause = cause;
@@ -223,6 +229,9 @@ export class SessionStore {
         throw error;
       }
     }
+    // Prune previously archived workspaces before creating this pass's
+    // archives, so a future timestamp cannot delete fresh archives.
+    this.cleanupTrash({ retentionMs: trashRetentionMs, now });
     for (const session of expired) {
       if (!existsSync(session.root)) continue;
       const archiveName = `${tenantDigest(session.tenant_id || "local")}-${session.id}-${now}`;
@@ -238,7 +247,6 @@ export class SessionStore {
         if (record) record.cleanup_error = error.message;
       }
     }
-    this.cleanupTrash({ retentionMs: trashRetentionMs, now });
     return reaped;
     });
   }
