@@ -1,0 +1,83 @@
+import { spawn } from "node:child_process";
+import { signalProcessTree } from "./process_tree.mjs";
+
+export function runProcessTree(command, args = [], options = {}) {
+  const timeoutMs = Math.max(0, Number(options.timeout) || 0);
+  const maxOutputBytes = Math.max(1024, Number(options.maxOutputBytes) || 1024 * 1024);
+  const graceMs = Math.max(100, Number(options.graceMs) || 2000);
+
+  return new Promise(resolve => {
+    let child;
+    let spawnError = null;
+    let timedOut = false;
+    let outputLimit = false;
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    const stdout = [];
+    const stderr = [];
+    let timeoutTimer = null;
+    let killTimer = null;
+    let settled = false;
+
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (killTimer) clearTimeout(killTimer);
+      resolve({
+        stdout: Buffer.concat(stdout).toString(options.encoding || "utf8"),
+        stderr: Buffer.concat(stderr).toString(options.encoding || "utf8"),
+        exit_code: timedOut || outputLimit ? null : result.code,
+        signal: result.signal,
+        error: spawnError ? spawnError.message : (timedOut ? "process timed out" : outputLimit ? "process output exceeded limit" : null),
+        timed_out: timedOut,
+        output_limited: outputLimit,
+      });
+    };
+
+    try {
+      child = spawn(command, args, {
+        cwd: options.cwd,
+        env: options.env,
+        windowsHide: true,
+        detached: process.platform !== "win32",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (error) {
+      spawnError = error;
+      finish({ code: null, signal: null });
+      return;
+    }
+
+    const terminate = reason => {
+      if (reason === "timeout") timedOut = true;
+      else outputLimit = true;
+      signalProcessTree(child, "SIGTERM");
+      if (!killTimer) {
+        killTimer = setTimeout(() => signalProcessTree(child, "SIGKILL"), graceMs);
+        if (typeof killTimer.unref === "function") killTimer.unref();
+      }
+    };
+
+    const collect = (stream, chunks, which) => {
+      stream.on("data", chunk => {
+        const bytes = which === "stdout" ? stdoutBytes : stderrBytes;
+        const remaining = Math.max(0, maxOutputBytes - bytes);
+        if (remaining > 0) chunks.push(Buffer.from(chunk.subarray(0, remaining)));
+        if (which === "stdout") stdoutBytes += chunk.length;
+        else stderrBytes += chunk.length;
+        if (stdoutBytes + stderrBytes > maxOutputBytes && !outputLimit) terminate("output");
+      });
+    };
+
+    collect(child.stdout, stdout, "stdout");
+    collect(child.stderr, stderr, "stderr");
+    child.once("error", error => { spawnError = error; });
+    child.once("close", (code, signal) => finish({ code, signal }));
+
+    if (timeoutMs > 0) {
+      timeoutTimer = setTimeout(() => terminate("timeout"), timeoutMs);
+      if (typeof timeoutTimer.unref === "function") timeoutTimer.unref();
+    }
+  });
+}
