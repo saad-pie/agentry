@@ -9,3 +9,5 @@ phase1-regression:
     - npm ci
     - npm test
     - npm run lint
+    - npm audit --audit-level=high
+    - npm pack --dry-run
