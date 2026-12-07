@@ -23,7 +23,7 @@
 // Idempotent: if nothing has changed since the last save, this returns
 // { committed: false, pushed: false }.
 
-import { spawnSync } from "node:child_process";
+import { runProcessTree } from "../kernel/run_process_tree.mjs";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { buildChildEnv } from "../kernel/child_env.mjs";
@@ -39,19 +39,24 @@ const DEFAULT_PATHS = [
   "agentry-synthesized",
 ];
 
-function git(args, opts = {}, stateDir = STATE_DIR) {
-  const r = spawnSync("git", args, {
+async function git(args, opts = {}, stateDir = STATE_DIR) {
+  const r = await runProcessTree("git", args, {
     cwd: stateDir,
-    env: buildChildEnv({ hostEnv: process.env, explicitEnv: { GIT_TERMINAL_PROMPT: "0" } }),
+    env: buildChildEnv({
+      hostEnv: process.env,
+      explicitEnv: {
+        GIT_TERMINAL_PROMPT: "0",
+        ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}),
+      },
+    }),
     timeout: opts.timeout || 30000,
-    encoding: "utf8",
-    maxBuffer: 4 * 1024 * 1024,
+    maxOutputBytes: 4 * 1024 * 1024,
   });
   return {
     stdout: r.stdout || "",
     stderr: r.stderr || "",
-    exit_code: r.status,
-    error: r.error ? r.error.message : null,
+    exit_code: r.exit_code ?? -1,
+    error: r.error,
   };
 }
 
@@ -94,16 +99,16 @@ export default async function agentryCheckpoint(input, ctx) {
 
   // Stage — allow-list only.
   const stagePaths = safePaths(paths);
-  const add = runGit(["add", "--", ...stagePaths]);
+  const add = await runGit(["add", "--", ...stagePaths]);
   if (add.exit_code !== 0) {
     throw new Error(`checkpoint: git add failed — ${add.stderr.slice(0, 200)}`);
   }
 
-  const diff = runGit(["diff-index", "--quiet", "HEAD", "--"]);
+  const diff = await runGit(["diff-index", "--quiet", "HEAD", "--"]);
   if (diff.exit_code === 0) {
-    const pending = runGit(["log", "origin/HEAD..HEAD", "--oneline"]);
+    const pending = await runGit(["log", "origin/HEAD..HEAD", "--oneline"]);
     if (pending.exit_code === 0 && pending.stdout.trim().length > 0) {
-      const push = runGit(["push", "-u", "origin", "HEAD"], { timeout: 60000 });
+      const push = await runGit(["push", "-u", "origin", "HEAD"], { timeout: 60000 });
       if (push.exit_code === 0) {
         ctx.events.emit("checkpoint.pushed_retry", { reason, commits: pending.stdout.trim().split("\n").length });
         return {
@@ -128,7 +133,7 @@ export default async function agentryCheckpoint(input, ctx) {
 
   // Commit
   const message = `checkpoint: ${reason} @ ${new Date().toISOString()}`;
-  const commit = runGit(["commit", "-m", message]);
+  const commit = await runGit(["commit", "-m", message]);
   if (commit.exit_code !== 0) {
     throw new Error(`checkpoint: git commit failed — ${commit.stderr.slice(0, 200)}`);
   }
