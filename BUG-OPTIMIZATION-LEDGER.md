@@ -18,8 +18,8 @@
 | BUG-008 | BUG | P1 | MCP perimeter | `src/mcp/server.mjs` enables wildcard CORS and can bind to a configurable host; no request authentication is visible in the inspected server. Default host is loopback, so exposure depends on deployment configuration. | Enforce loopback-only or authenticated remote mode; CORS allowlist. | Open |
 | BUG-009 | BUG | P1 | Auth bridge secrets | `src/runtime/auth_bridge.mjs` has a hard-coded default for `DSH_ADMIN_TOKEN`. | Remove fallback; require injected secret and fail closed. | Open |
 | BUG-010 | BUG | P1 | Auth bridge CORS | Auth bridge returns wildcard CORS headers. | Restrict allowed origins; do not treat CORS as authentication. | Open |
-| BUG-011 | BUG | P2 | Documentation | `AGENTS.md` claims eight primitives, while `src/mcp/tools.mjs` currently registers seven tools and its header says seven. | Reconcile the actual tool contract and docs. | Open |
-| BUG-012 | BUG | P2 | Documentation | `AGENTS.md` adapter/build matrix and language claims need to be reconciled with current renderer, installer, and tests. | Generate a verified capability matrix. | Open |
+| BUG-011 | BUG | P2 | Documentation | The header comment in `src/mcp/tools.mjs` says “Seven primitives” while the registry includes eight tools (reason, check, search, build, build_from_plan, invoke, status, trace). | Correct the stale source comment and add a registry-count test. | Open |
+| RISK-012 | RISK | P1 | Documentation/compatibility | `AGENTS.md` adapter/build matrix and language claims need to be reconciled with current renderer, installer, and tests. | Generate a verified capability matrix. | Open |
 
 ## Risks requiring reproduction or deeper audit
 
@@ -36,7 +36,7 @@
 | RISK-009 | RISK | P1 | Events | Event rotation rewrites live log and prunes archives; concurrent writers may race. | Concurrent append during rotation and crash injection. | Open |
 | RISK-010 | RISK | P1 | Session store | Session index writes are direct, not atomic; process interruption can truncate JSON. | Kill during write and verify recovery. | Open |
 | RISK-011 | RISK | P1 | Process supervisor | Restart policy, process limits, log bounds, and stop timeout need edge-case tests. | Crash-loop, SIGTERM-ignoring child, spawn error, log flood. | Open |
-| RISK-012 | RISK | P1 | MCP protocol | Batch requests are handled serially; SSE session lifecycle and notifications need conformance tests. | MCP conformance and concurrent client tests. | Open |
+| RISK-017 | RISK | P1 | MCP protocol | Batch requests are handled serially; SSE session lifecycle and notifications need conformance tests. | MCP conformance and concurrent client tests. | Open |
 | RISK-013 | RISK | P1 | Model registry | Failed refresh currently leaves prior model map intact in some paths, but stale-snapshot policy and age limits need explicit behavior. | Provider outage and stale registry tests. | Open |
 | RISK-014 | RISK | P1 | Synthesis | Build support differs across adapters and languages; renderer presence is not evidence of working compilation/install. | Per-adapter, per-language end-to-end matrix. | Open |
 | RISK-015 | RISK | P1 | Trial gate | Magic-byte validation covers known extensions only; schema/semantic correctness is not generally established. | False-positive/negative trial corpus. | Open |
