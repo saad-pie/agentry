@@ -45,6 +45,8 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 
 ## Phase 2.2 — MCP and auth-bridge perimeter (P0)
 
+**Implementation added; local and adversarial verification still pending:** bounded request-body readers, 30-second request/header timeouts, active-request caps, and process-local per-client rate limits for MCP, auth provisioning, and the kernel.
+
 - [x] Deployment contract: loopback remains the default; remote MCP binding requires an explicit bearer token.
 - [x] If remotely exposed, require bearer authentication on every MCP HTTP route, including health/stream/session routes; remote bind without token fails closed (local verification pending).
 - [x] Replace wildcard CORS with exact origin allowlists in MCP and auth bridge (local verification pending).

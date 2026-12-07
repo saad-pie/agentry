@@ -85,3 +85,13 @@ See:
 ## License
 
 MIT
+
+
+## HTTP service limits
+
+The MCP server, auth bridge and kernel apply bounded request-body readers, 30-second request/header timeouts, active-request caps, and in-memory per-client rate limits:
+- MCP: 600 requests/minute per remote IP; maximum 64 active requests.
+- Auth provisioning: 30 requests/minute per remote IP; maximum 16 active requests.
+- Kernel: 1,200 requests/minute per tenant/IP; maximum 64 active requests.
+
+These are deployment guardrails, not a replacement for upstream gateway protections or distributed rate limiting. Rate-limit state is process-local and resets on restart.
