@@ -6,6 +6,8 @@
 import { appendFileSync, readFileSync, existsSync, mkdirSync, statSync, writeFileSync, readdirSync, unlinkSync, openSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { errors } from "./errors.mjs";
+import { withFileLockSync } from "./storage/file_lock.mjs";
+import { randomBytes } from "node:crypto";
 
 export class EventLog {
   constructor({ dir }) {
@@ -27,7 +29,13 @@ export class EventLog {
       at: Date.now(),
       ...fields,
     };
-    appendFileSync(this.file, JSON.stringify(evt) + "\n");
+    const line = JSON.stringify(evt) + "\n";
+    if (Buffer.byteLength(line) > 1024 * 1024) {
+      const error = new Error("event exceeds the 1 MiB event-size limit");
+      error.code = "EVENT_TOO_LARGE";
+      throw error;
+    }
+    withFileLockSync(this.file, () => appendFileSync(this.file, line));
     return evt;
   }
 
@@ -40,6 +48,7 @@ export class EventLog {
    * Runs at boot. No-op under thresholdMb (default 20). Safe to call anytime.
    */
   rotate({ thresholdMb = 20, keepLines = 50000, keepArchives = 2 } = {}) {
+    return withFileLockSync(this.file, () => {
     if (!existsSync(this.file)) return { rotated: false, reason: "no_file" };
     const st = statSync(this.file);
     const size_mb = st.size / 1024 / 1024;
@@ -48,7 +57,7 @@ export class EventLog {
     const lines = raw.split("\n").filter(Boolean);
     if (lines.length <= keepLines) return { rotated: false, reason: "few_lines", lines: lines.length };
     const ts = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-    const archive = join(this.dir, "events-" + ts + ".archive.jsonl");
+    const archive = join(this.dir, "events-" + ts + "-" + randomBytes(3).toString("hex") + ".archive.jsonl");
     const archived = lines.slice(0, lines.length - keepLines);
     const kept = lines.slice(-keepLines);
     writeFileSync(archive, archived.join("\n") + "\n");
@@ -70,6 +79,7 @@ export class EventLog {
       archived_lines: archived.length,
       archive: archive.split("/").pop(),
     };
+    });
   }
 
   /**
