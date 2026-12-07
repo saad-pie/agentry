@@ -95,7 +95,15 @@ function maybeTruncateUnlocked(graph) {
         throw error;
       }
     });
-    atomicWriteFile(p, parsed.slice(-KEEP_LINES).map(row => JSON.stringify(row)).join("\n") + "\n");
+    // Bound both line count and bytes. A fixed 5,000-line tail can still
+    // exceed the byte budget when records are large.
+    let kept = parsed.slice(-KEEP_LINES);
+    let payload = kept.map(row => JSON.stringify(row)).join("\n") + "\n";
+    while (kept.length > 1 && Buffer.byteLength(payload) >= MAX_RUNS_BYTES) {
+      kept.shift();
+      payload = kept.map(row => JSON.stringify(row)).join("\n") + "\n";
+    }
+    atomicWriteFile(p, payload);
   } catch (error) {
     throw error;
   }

@@ -37,8 +37,13 @@ export class TenantRuntimeRegistry {
 
   async get(tenantId) {
     if (this.closed) throw new Error("tenant runtime registry is closed");
-    const key = String(tenantId || "");
-    if (!key || key.length > 256) throw new Error("tenant ID must be a non-empty string of at most 256 characters");
+    if (typeof tenantId !== "string") {
+      const error = new Error("authenticated tenant_id must be a non-empty string of at most 256 characters");
+      error.code = "INVALID_TENANT";
+      throw error;
+    }
+    const key = tenantId;
+    this._tenantDir(key);
     if (this.runtimes.has(key)) return this.runtimes.get(key);
     if (this.pending.has(key)) return this.pending.get(key);
 

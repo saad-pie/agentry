@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { synthesisPaths } from "../src/handlers/synthesize/config.mjs";
+import { synthesisPaths, capabilityFileName } from "../src/handlers/synthesize/config.mjs";
 import { recordOutcome, writeReference } from "../src/handlers/synthesize/outcomes.mjs";
 
 test("synthesis artifacts and outcome records are written inside the tenant runtime directory", () => {
@@ -19,8 +19,8 @@ test("synthesis artifacts and outcome records are written inside the tenant runt
     const reference = writeReference({ capability_id: "cap-a", trial_ok: true }, ctx);
     assert.equal(reference.ok, true);
     assert.equal(existsSync(paths.outcomesFile), true);
-    assert.equal(existsSync(join(paths.referencesDir, "cap-a.json")), true);
-    assert.equal(JSON.parse(readFileSync(paths.referencesDir + "/cap-a.json", "utf8")).capability_id, "cap-a");
+    assert.equal(existsSync(join(paths.referencesDir, capabilityFileName("cap-a", ".json"))), true);
+    assert.equal(JSON.parse(readFileSync(join(paths.referencesDir, capabilityFileName("cap-a", ".json")), "utf8")).capability_id, "cap-a");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

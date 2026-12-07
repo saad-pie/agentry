@@ -145,3 +145,6 @@ When an item changes, update its status and add the commit SHA, test name, and v
 | Commit | Change | Verification |
 |---|---|---|
 | `dbfda7e4` | Preserve the tenant ID through `loadConfig` so tenant runtime background watchers, model registry state and synthesis artifact paths do not silently fall back to `local` or shared global paths. | `test/phase2-tenant-registry.test.mjs` extended; `test/phase2-tenant-synthesis.test.mjs` added; local run pending. |
+
+
+| Pending | Fixed missing `existsSync` / `symlinkSync` imports exposed by Termux execution; tenant registry now consistently emits `INVALID_TENANT`; run-log retention now enforces both 5,000-record and 8 MiB bounds; synthesis-path test now checks hashed reference filenames. | Termux run exposed the original defects; rerun pending. |
