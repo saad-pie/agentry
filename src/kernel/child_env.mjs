@@ -5,7 +5,8 @@ import { join } from "node:path";
 // injection variables are filtered even when supplied explicitly.
 const HOST_ENV_ALLOWLIST = new Set([
   "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "TZ",
-  "SYSTEMROOT", "WINDIR", "PATHEXT",
+  "SYSTEMROOT", "WINDIR", "PATHEXT", "JAVA_HOME", "DOTNET_ROOT", "RUSTUP_HOME",
+  "GOROOT", "MAVEN_HOME", "GRADLE_HOME",
 ]);
 
 const BLOCKED_ENV = new Set([
@@ -51,7 +52,7 @@ export function buildSessionChildEnv({ hostEnv = process.env, sessionEnv = {}, e
     env.NPM_CONFIG_CACHE = join(sessionRoot, ".cache", "npm");
     env.PIP_CACHE_DIR = join(sessionRoot, ".cache", "pip");
     env.CARGO_HOME = join(sessionRoot, ".cargo");
-    env.RUSTUP_HOME = join(sessionRoot, ".rustup");
+    if (!env.RUSTUP_HOME) env.RUSTUP_HOME = join(sessionRoot, ".rustup");
     env.GOPATH = join(sessionRoot, ".go");
     env.GOCACHE = join(sessionRoot, ".cache", "go-build");
     env.GOMODCACHE = join(sessionRoot, ".cache", "go-mod");
