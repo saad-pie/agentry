@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createMcpServer } from "../src/mcp/server.mjs";
+import { assertMcpBindPolicy, isAllowedMcpOrigin, isAuthorizedMcpRequest } from "../src/mcp/mcp_security.mjs";
+
+test("remote MCP binding requires an explicit authentication token", () => {
+  assert.doesNotThrow(() => assertMcpBindPolicy("127.0.0.1", ""));
+  assert.doesNotThrow(() => assertMcpBindPolicy("localhost", ""));
+  assert.throws(() => assertMcpBindPolicy("0.0.0.0", ""), /requires AGENTRY_MCP_AUTH_TOKEN/);
+  assert.doesNotThrow(() => assertMcpBindPolicy("0.0.0.0", "configured-secret"));
+});
+
+test("MCP bearer authentication and origin matching are exact", () => {
+  assert.equal(isAuthorizedMcpRequest("Bearer secret", "secret"), true);
+  assert.equal(isAuthorizedMcpRequest("Bearer wrong", "secret"), false);
+  assert.equal(isAuthorizedMcpRequest("secret", "secret"), false);
+  assert.equal(isAllowedMcpOrigin("https://app.example", ["https://app.example"]), true);
+  assert.equal(isAllowedMcpOrigin("https://evil.example", ["https://app.example"]), false);
+});
+
+test("MCP HTTP server rejects unauthenticated requests and permits the configured bearer", async () => {
+  const server = createMcpServer({ authToken: "test-secret" });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const base = `http://127.0.0.1:${address.port}`;
+  try {
+    const denied = await fetch(base + "/health");
+    assert.equal(denied.status, 401);
+    const allowed = await fetch(base + "/health", { headers: { authorization: "Bearer test-secret" } });
+    assert.equal(allowed.status, 200);
+    const badOrigin = await fetch(base + "/health", {
+      headers: { authorization: "Bearer test-secret", origin: "https://evil.example" },
+    });
+    assert.equal(badOrigin.status, 403);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

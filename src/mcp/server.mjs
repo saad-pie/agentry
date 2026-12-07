@@ -2,22 +2,18 @@
 // Streamable-HTTP MCP server. Exposes agentry's capabilities as tools
 // the DeepSeek Harness can call.
 //
-// Protocol: MCP over HTTP. Speaks JSON-RPC 2.0.
+// Protocol: MCP over HTTP.
 //   POST /mcp  — JSON-RPC requests (initialize, tools/list, tools/call)
 //   GET  /mcp  — SSE stream for notifications (list_changed)
 //   DELETE /mcp — session termination
-//
-// We implement only the subset the DSH mcp-client uses:
-//   - initialize
-//   - tools/list
-//   - tools/call
-//   - notifications/tools/list_changed (announced, not enforced)
-//
-// Tools are registered by name. The handler is called with the tool's
-// arguments + a context object. It returns { content: [...] } or throws.
 
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
+import {
+  assertMcpBindPolicy,
+  isAllowedMcpOrigin,
+  isAuthorizedMcpRequest,
+} from "./mcp_security.mjs";
 
 const DEFAULT_PORT = 7863;
 const DEFAULT_HOST = "127.0.0.1";
@@ -25,14 +21,8 @@ const PROTOCOL_VERSION = "2024-11-05";
 const SERVER_NAME = "agentry";
 const SERVER_VERSION = "0.10.0";
 
-// ---------- tool registry ----------
-const TOOLS = new Map(); // name -> { definition, handler }
+const TOOLS = new Map();
 
-/**
- * Register an MCP tool.
- * definition: { name, description, inputSchema }
- * handler: async (args, ctx) => { content: [...] } | value
- */
 export function registerTool(definition, handler) {
   if (!definition?.name) throw new Error("tool.name required");
   if (typeof handler !== "function") throw new Error("handler must be a function");
@@ -43,7 +33,6 @@ export function listRegisteredTools() {
   return Array.from(TOOLS.keys());
 }
 
-// ---------- JSON-RPC helpers ----------
 function rpcResult(id, result) {
   return { jsonrpc: "2.0", id, result };
 }
@@ -53,13 +42,16 @@ function rpcError(id, code, message, data) {
 
 async function readBody(req) {
   return new Promise((resolve, reject) => {
-    // v0.60.0-phase2 — size cap to prevent OOM.
     let b = "";
-    let _size = 0;
-    const _MAX = 10 * 1024 * 1024;
+    let size = 0;
+    const MAX = 10 * 1024 * 1024;
     req.on("data", c => {
-      _size += c.length;
-      if (_size > _MAX) { req.destroy(); return reject(new Error("request body exceeds 10MB")); }
+      size += c.length;
+      if (size > MAX) {
+        reject(new Error("request body exceeds 10MB"));
+        req.destroy();
+        return;
+      }
       b += c;
     });
     req.on("end", () => resolve(b));
@@ -72,34 +64,22 @@ function json(res, status, body, extraHeaders = {}) {
   res.writeHead(status, {
     "content-type": "application/json",
     "content-length": Buffer.byteLength(s),
-    "access-control-allow-origin": "*",
+    "vary": "Origin",
     ...extraHeaders,
   });
   res.end(s);
 }
 
-// ---------- request handlers ----------
 async function handleRpc(method, params, ctx) {
   switch (method) {
-    case "initialize": {
+    case "initialize":
       return {
         protocolVersion: PROTOCOL_VERSION,
-        capabilities: {
-          tools: { listChanged: true },
-        },
-        serverInfo: {
-          name: SERVER_NAME,
-          version: SERVER_VERSION,
-        },
+        capabilities: { tools: { listChanged: true } },
+        serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
       };
-    }
-
-    case "notifications/initialized": {
-      // Client notification; no response needed. Return null and
-      // the caller treats it as a no-content ack.
+    case "notifications/initialized":
       return null;
-    }
-
     case "tools/list": {
       const tools = [];
       for (const { definition } of TOOLS.values()) {
@@ -111,7 +91,6 @@ async function handleRpc(method, params, ctx) {
       }
       return { tools };
     }
-
     case "tools/call": {
       const { name, arguments: args = {} } = params || {};
       const entry = TOOLS.get(name);
@@ -122,29 +101,17 @@ async function handleRpc(method, params, ctx) {
       }
       try {
         const raw = await entry.handler(args, ctx);
-        // Accept a few result shapes. Canonicalize to { content: [...] }.
-        if (raw && typeof raw === "object" && Array.isArray(raw.content)) {
-          return raw;
-        }
-        // If a handler returns { output, cost }, stringify the output.
+        if (raw && typeof raw === "object" && Array.isArray(raw.content)) return raw;
         if (raw && typeof raw === "object" && "output" in raw) {
           return { content: [{ type: "text", text: JSON.stringify(raw.output, null, 2) }] };
         }
-        // Fallback: stringify whatever came back.
         return { content: [{ type: "text", text: typeof raw === "string" ? raw : JSON.stringify(raw ?? null) }] };
       } catch (e) {
-        // MCP convention: tool errors are returned as isError results,
-        // not transport-level errors, so the model sees them.
-        return {
-          content: [{ type: "text", text: `Error: ${e.message}` }],
-          isError: true,
-        };
+        return { content: [{ type: "text", text: `Error: ${e.message}` }], isError: true };
       }
     }
-
     case "ping":
       return {};
-
     default: {
       const err = new Error(`Method not supported: ${method}`);
       err.code = -32601;
@@ -153,14 +120,37 @@ async function handleRpc(method, params, ctx) {
   }
 }
 
-// ---------- HTTP server ----------
-export function createMcpServer({ context = {} } = {}) {
+export function createMcpServer({ context = {}, authToken, allowedOrigins = [] } = {}) {
   const sessions = new Set();
 
   const server = createServer(async (req, res) => {
+    const origin = req.headers.origin;
+    const cors = origin && isAllowedMcpOrigin(origin, allowedOrigins)
+      ? { "access-control-allow-origin": origin, "vary": "Origin" }
+      : { "vary": "Origin" };
+
+    if (origin && !isAllowedMcpOrigin(origin, allowedOrigins)) {
+      return json(res, 403, { error: "origin_not_allowed" });
+    }
+    if (authToken && !isAuthorizedMcpRequest(req.headers.authorization, authToken)) {
+      return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+    }
+
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
-    // Health check (outside MCP, for the entrypoint)
+    if (req.method === "OPTIONS") {
+      if (!origin || !isAllowedMcpOrigin(origin, allowedOrigins)) {
+        return json(res, 403, { error: "origin_not_allowed" });
+      }
+      res.writeHead(204, {
+        ...cors,
+        "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+        "access-control-allow-headers": "content-type, accept, mcp-session-id, authorization",
+        "access-control-max-age": "86400",
+      });
+      return res.end();
+    }
+
     if (req.method === "GET" && url.pathname === "/health") {
       return json(res, 200, {
         ok: true,
@@ -168,60 +158,50 @@ export function createMcpServer({ context = {} } = {}) {
         version: SERVER_VERSION,
         tools: Array.from(TOOLS.keys()),
         sessions: sessions.size,
-      });
-    }
-
-    // CORS preflight
-    if (req.method === "OPTIONS") {
-      res.writeHead(204, {
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-        "access-control-allow-headers": "content-type, accept, mcp-session-id, authorization",
-      });
-      return res.end();
+      }, cors);
     }
 
     if (url.pathname !== "/mcp" && url.pathname !== "/") {
-      return json(res, 404, { error: "not found", path: url.pathname });
+      return json(res, 404, { error: "not found", path: url.pathname }, cors);
     }
 
-    // SSE stream for server->client notifications (accepted, minimal impl)
     if (req.method === "GET") {
       const sessionId = req.headers["mcp-session-id"];
       if (sessionId) sessions.add(sessionId);
       res.writeHead(200, {
+        ...cors,
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
         "connection": "keep-alive",
-        "access-control-allow-origin": "*",
       });
-      // Keep alive; send a comment heartbeat
       const hb = setInterval(() => {
-        try { res.write(": heartbeat\n\n"); } catch { clearInterval(hb); }
+        try { res.write(": heartbeat\\n\\n"); } catch { clearInterval(hb); }
       }, 30000);
       req.on("close", () => { clearInterval(hb); if (sessionId) sessions.delete(sessionId); });
       return;
     }
 
-    // Session termination
     if (req.method === "DELETE") {
       const sessionId = req.headers["mcp-session-id"];
       if (sessionId) sessions.delete(sessionId);
-      res.writeHead(204, { "access-control-allow-origin": "*" });
+      res.writeHead(204, cors);
       return res.end();
     }
 
-    // JSON-RPC POST
     if (req.method === "POST") {
-      const body = await readBody(req);
+      let body;
+      try {
+        body = await readBody(req);
+      } catch {
+        return json(res, 413, rpcError(null, -32600, "Request body too large"), cors);
+      }
       let parsed;
       try {
         parsed = JSON.parse(body);
       } catch {
-        return json(res, 400, rpcError(null, -32700, "Parse error"));
+        return json(res, 400, rpcError(null, -32700, "Parse error"), cors);
       }
 
-      // Batch? The MCP SDK uses single requests. Handle both.
       const isBatch = Array.isArray(parsed);
       const requests = isBatch ? parsed : [parsed];
       const responses = [];
@@ -229,13 +209,10 @@ export function createMcpServer({ context = {} } = {}) {
       for (const req0 of requests) {
         if (!req0 || typeof req0 !== "object") continue;
         const { id, method, params } = req0;
-
-        // Notifications (no id) — handle, don't respond
         if (id === undefined || id === null) {
-          try { await handleRpc(method, params, context); } catch { /* ignore */ }
+          try { await handleRpc(method, params, context); } catch { /* notifications have no response */ }
           continue;
         }
-
         try {
           const result = await handleRpc(method, params, context);
           if (result !== null) responses.push(rpcResult(id, result));
@@ -244,32 +221,29 @@ export function createMcpServer({ context = {} } = {}) {
         }
       }
 
-      // Assign a session id if the client didn't provide one
-      const extraHeaders = {};
+      const extraHeaders = { ...cors };
       if (!req.headers["mcp-session-id"]) {
         extraHeaders["mcp-session-id"] = randomBytes(16).toString("hex");
       }
-
-      if (responses.length === 0) {
-        return json(res, 202, {}, extraHeaders);
-      }
+      if (responses.length === 0) return json(res, 202, {}, extraHeaders);
       return json(res, 200, isBatch ? responses : responses[0], extraHeaders);
     }
 
-    return json(res, 405, rpcError(null, -32600, "Method not allowed"));
+    return json(res, 405, rpcError(null, -32600, "Method not allowed"), cors);
   });
 
   return server;
 }
 
-/**
- * Start the MCP server. Returns a promise resolved once listening.
- * Registers tools via registerTool() BEFORE calling this.
- */
-export function startMcpServer({ port, host, context } = {}) {
+export function startMcpServer({ port, host, context, authToken, allowedOrigins } = {}) {
   const p = Number(port || process.env.AGENTRY_MCP_PORT || DEFAULT_PORT);
   const h = host || process.env.AGENTRY_MCP_HOST || DEFAULT_HOST;
-  const server = createMcpServer({ context });
+  const token = authToken || process.env.AGENTRY_MCP_AUTH_TOKEN || "";
+  const origins = allowedOrigins || String(process.env.AGENTRY_MCP_ALLOWED_ORIGINS || "")
+    .split(",").map(value => value.trim()).filter(Boolean);
+
+  assertMcpBindPolicy(h, token);
+  const server = createMcpServer({ context, authToken: token || undefined, allowedOrigins: origins });
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
