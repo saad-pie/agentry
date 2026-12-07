@@ -615,7 +615,7 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
   const seedPath = capabilitySeedPath(ctx, capability_id);
 
   try {
-    writeFileSync(handlerPath, renderHandler(spec, capability_id));
+    writeFileSync(handlerPath, renderHandler(spec, capability_id), { flag: "wx", mode: 0o600 });
   } catch (e) {
     events.emit("dsh_synth.render_failed", { capability_id, error: e.message });
     _recordFailure("render_failed", spec);
@@ -741,7 +741,7 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
       trial_session: testSession,
     },
   };
-  try { writeFileSync(seedPath, JSON.stringify(seedContent, null, 2)); } catch {}
+  try { writeFileSync(seedPath, JSON.stringify(seedContent, null, 2), { flag: "wx", mode: 0o600 }); } catch {}
   graph.putCapability(seedContent);
 
   try {

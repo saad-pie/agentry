@@ -193,7 +193,7 @@ export default async function agentryBuildFromPlan(input, ctx) {
   const seedPath = capabilitySeedPath(ctx, capability_id);
 
   try {
-    writeFileSync(handlerPath, renderHandlerFromPlan(spec));
+    writeFileSync(handlerPath, renderHandlerFromPlan(spec), { flag: "wx", mode: 0o600 });
   } catch (e) {
     return { output: { ok: false, reason: "render_failed: " + e.message, phase: "render" }, cost: { time_ms: Date.now() - started } };
   }
@@ -222,7 +222,7 @@ export default async function agentryBuildFromPlan(input, ctx) {
       produces: spec.capability.produces,
       requires: spec.capability.requires,
       source: "dsh_plan:pending_trial",
-    }, null, 2));
+    }, null, 2), { flag: "wx", mode: 0o600 });
   } catch (e) {
     return { output: { ok: false, reason: "seed_write_failed: " + e.message, phase: "seed" }, cost: { time_ms: Date.now() - started } };
   }
