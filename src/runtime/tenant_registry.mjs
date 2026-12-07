@@ -11,6 +11,7 @@ export class TenantRuntimeRegistry {
     this.startRuntime = startRuntime;
     this.runtimes = new Map();
     this.pending = new Map();
+    this.closed = false;
     mkdirSync(this.baseDir, { recursive: true, mode: 0o700 });
     this.baseReal = realpathSync(this.baseDir);
     this.tenantsRoot = join(this.baseDir, "tenants");
@@ -35,7 +36,9 @@ export class TenantRuntimeRegistry {
   }
 
   async get(tenantId) {
+    if (this.closed) throw new Error("tenant runtime registry is closed");
     const key = String(tenantId || "");
+    if (!key || key.length > 256) throw new Error("tenant ID must be a non-empty string of at most 256 characters");
     if (this.runtimes.has(key)) return this.runtimes.get(key);
     if (this.pending.has(key)) return this.pending.get(key);
 
@@ -51,10 +54,16 @@ export class TenantRuntimeRegistry {
       }
       const config = loadConfig({ dir: tenantReal, tenantId: key });
       const runtime = await this.runtimeFactory(config, key);
-      await runtime.boot();
-      if (this.startRuntime) runtime.start();
-      this.runtimes.set(key, runtime);
-      return runtime;
+      try {
+        await runtime.boot();
+        if (this.closed) throw new Error("tenant runtime registry closed during startup");
+        if (this.startRuntime) runtime.start();
+        this.runtimes.set(key, runtime);
+        return runtime;
+      } catch (error) {
+        try { runtime.stop(); } catch {}
+        throw error;
+      }
     })();
 
     this.pending.set(key, pending);
@@ -76,6 +85,7 @@ export class TenantRuntimeRegistry {
   }
 
   close() {
+    this.closed = true;
     for (const runtime of this.runtimes.values()) runtime.stop();
     this.runtimes.clear();
     this.pending.clear();
