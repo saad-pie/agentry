@@ -84,6 +84,7 @@ export class SessionStore {
       throw new Error("SessionStore.forTenant requires a tenant id");
     }
     return {
+      tenant_id: tenantId,
       get: id => this.get(id, tenantId),
       list: () => this.list(tenantId),
       create: options => this.create({ ...options, tenant_id: tenantId }),
