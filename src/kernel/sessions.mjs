@@ -5,7 +5,7 @@
 // are shared under /work by default; a session can be scoped to a
 // subdirectory if the caller wants stronger isolation.
 
-import { mkdirSync, existsSync, readFileSync, writeFileSync, realpathSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, writeFileSync, realpathSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join, resolve, normalize, relative, isAbsolute, dirname } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 
@@ -26,8 +26,10 @@ export class SessionStore {
     this.root = root;
     this.sessionsFile = join(root, SESSION_DIR_NAME, "index.json");
     this.workRoot = join(root, WORK_DIR_NAME);
+    this.trashRoot = join(this.workRoot, ".trash");
     mkdirSync(join(root, SESSION_DIR_NAME), { recursive: true });
     mkdirSync(this.workRoot, { recursive: true });
+    mkdirSync(this.trashRoot, { recursive: true, mode: 0o700 });
     this._cache = this._load();
   }
 
@@ -166,19 +168,52 @@ export class SessionStore {
    * older than maxAgeMs AND idle longer than idleMs. The "default" session
    * is never reaped.
    */
-  reap({ maxAgeMs = 24 * 60 * 60 * 1000, idleMs = 60 * 60 * 1000, now = Date.now() } = {}) {
+  reap({
+    maxAgeMs = 24 * 60 * 60 * 1000,
+    idleMs = 60 * 60 * 1000,
+    trashRetentionMs = 7 * 24 * 60 * 60 * 1000,
+    protectedSessionIds = new Set(),
+    now = Date.now(),
+  } = {}) {
     const reaped = [];
+    const expired = [];
     for (const [key, s] of this._cache.entries()) {
-      if (s.id === "default") continue;
+      if (s.id === "default" || protectedSessionIds.has(s.id)) continue;
       const _created = s.created_at || 0;
       const _lastUsed = s.last_used_at || _created;
       if (now - _created < maxAgeMs) continue;
       if (now - _lastUsed < idleMs) continue;
       this._cache.delete(key);
+      expired.push(s);
       reaped.push({ id: s.id, tenant_id: s.tenant_id || "local", age_ms: now - _created, idle_ms: now - _lastUsed });
     }
     if (reaped.length > 0) this._persist();
+    for (const session of expired) {
+      if (!existsSync(session.root)) continue;
+      const archiveName = `${tenantDigest(session.tenant_id || "local")}-${session.id}-${now}`;
+      try {
+        renameSync(session.root, join(this.trashRoot, archiveName));
+      } catch (error) {
+        const record = reaped.find(item => item.id === session.id && item.tenant_id === (session.tenant_id || "local"));
+        if (record) record.cleanup_error = error.message;
+      }
+    }
+    this.cleanupTrash({ retentionMs: trashRetentionMs, now });
     return reaped;
+  }
+
+  cleanupTrash({ retentionMs = 7 * 24 * 60 * 60 * 1000, now = Date.now() } = {}) {
+    let removed = 0;
+    for (const name of readdirSync(this.trashRoot)) {
+      const path = join(this.trashRoot, name);
+      try {
+        if (now - statSync(path).mtimeMs >= retentionMs) {
+          rmSync(path, { recursive: true, force: true });
+          removed++;
+        }
+      } catch { /* preserve entries that cannot be inspected or removed */ }
+    }
+    return { removed };
   }
 
   /**

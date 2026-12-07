@@ -22,6 +22,10 @@ export class ShellStore {
     return Array.from(this.processes.values()).filter(p => p.session === session && p.tenant_id === tenantId);
   }
 
+  activeSessionIds() {
+    return new Set(Array.from(this.processes.values()).filter(p => !p.done).map(p => p.session));
+  }
+
   spawn(sessions, { session, cmd, args = [], cwd, env = {}, timeout_ms = 30000 }) {
     const s = sessions.get(session);
     if (!s) throw new Error(`unknown session: ${session}`);
@@ -213,6 +217,8 @@ export class ShellStore {
     for (const rec of this.processes.values()) {
       if (!rec.done && (now - rec.started_at) > LIMIT_MS) {
         signalProcessTree(rec.child, "SIGTERM");
+        rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), 2000);
+        if (typeof rec.killTimeout.unref === "function") rec.killTimeout.unref();
       }
     }
   }

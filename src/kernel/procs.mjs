@@ -22,6 +22,27 @@ export class ProcStore {
     return Array.from(this.procs.values()).filter(p => p.session === session && p.tenant_id === tenantId);
   }
 
+  activeSessionIds() {
+    return new Set(Array.from(this.procs.values())
+      .filter(p => ["starting", "running", "restarting", "stopping"].includes(p.state))
+      .map(p => p.session));
+  }
+
+  reap(now = Date.now()) {
+    const limitMs = 10 * 60 * 1000;
+    for (const rec of this.procs.values()) {
+      if (!["starting", "running", "restarting"].includes(rec.state)) continue;
+      if (now - rec.started_at <= limitMs) continue;
+      rec.restart = "no";
+      if (rec.restartTimer) clearTimeout(rec.restartTimer);
+      rec.restartTimer = null;
+      rec.state = "stopping";
+      signalProcessTree(rec.child, "SIGTERM");
+      rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), 2000);
+      if (typeof rec.killTimeout.unref === "function") rec.killTimeout.unref();
+    }
+  }
+
   start(sessions, { session, name, cmd, args = [], cwd, env = {}, restart = "no", max_restarts = 5, restart_delay_ms = 1000 } = {}) {
     const s = sessions.get(session);
     if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }

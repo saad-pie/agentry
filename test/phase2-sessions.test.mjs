@@ -63,3 +63,21 @@ test("sessions with the same id are partitioned by tenant", (t) => {
   assert.equal(tenantA.list().length, 1);
   assert.equal(tenantB.list().length, 1);
 });
+
+
+test("session reaper protects live process sessions and archives expired workspaces", (t) => {
+  const root = tempRoot(t);
+  const store = new SessionStore({ root });
+  const live = store.create({ id: "live-session", tenant_id: "tenant-a" }).session;
+  const expired = store.create({ id: "expired-session", tenant_id: "tenant-b" }).session;
+  const now = Date.now() + 10 * 24 * 60 * 60 * 1000;
+  const protectedIds = new Set(["live-session"]);
+  const reaped = store.reap({ now, maxAgeMs: 1, idleMs: 1, protectedSessionIds: protectedIds });
+  assert.equal(store.get("live-session", "tenant-a") !== null, true);
+  assert.equal(store.get("expired-session", "tenant-b"), null);
+  assert.equal(reaped.some(item => item.id === "expired-session"), true);
+  assert.equal(reaped.some(item => item.id === "live-session"), false);
+  assert.equal(existsSync(live.root), true);
+  assert.equal(existsSync(expired.root), false);
+  assert.equal(store.cleanupTrash({ now: now + 8 * 24 * 60 * 60 * 1000, retentionMs: 7 * 24 * 60 * 60 * 1000 }).removed, 1);
+});

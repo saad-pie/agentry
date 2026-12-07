@@ -152,7 +152,12 @@ server.listen(PORT, HOST, () => {
 setInterval(() => {
   shell.reap();
   try {
-    const _reaped = sessions.reap();
+    procs.reap();
+    const protectedSessionIds = new Set([
+      ...shell.activeSessionIds(),
+      ...procs.activeSessionIds(),
+    ]);
+    const _reaped = sessions.reap({ protectedSessionIds });
     if (_reaped.length > 0) console.log("[kernel] reaped", _reaped.length, "idle sessions");
   } catch (e) {
     console.error("[kernel] session reap failed:", e.message);
