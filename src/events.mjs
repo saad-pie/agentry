@@ -64,7 +64,7 @@ export class EventLog {
    * v0.56.36 — rotate events.jsonl when oversized. Events are append-only
    * facts, so unlike capabilities we do NOT fold — we archive the oldest
    * chunk verbatim and keep the most recent N lines live. Full history
-   * preserved in events-YYYYMMDDHHMMSS.archive.jsonl (bounded retention).
+   * preserved in uniquely named events-<timestamp>-<suffix>.archive.jsonl files (bounded retention; two archives by default).
    *
    * Runs at boot. No-op under thresholdMb (default 20). Safe to call anytime.
    */
