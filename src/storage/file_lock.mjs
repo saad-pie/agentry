@@ -1,4 +1,4 @@
-import { mkdirSync, rmdirSync, readFileSync, writeFileSync, openSync, closeSync, fsyncSync, unlinkSync, statSync, rmSync } from "node:fs";
+import { mkdirSync, rmdirSync, readFileSync, writeFileSync, openSync, closeSync, fsyncSync, unlinkSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
 function processAlive(pid) {
@@ -48,6 +48,9 @@ export function withFileLockSync(targetPath, callback, {
         writeOwner(ownerPath, { pid: process.pid, at: Date.now(), token });
         acquired = true;
       } catch (error) {
+        // A failed owner write may have left a partial file. Remove it before
+        // removing the directory so the next caller is not stranded.
+        try { unlinkSync(ownerPath); } catch {}
         try { rmdirSync(lockPath); } catch {}
         throw error;
       }
