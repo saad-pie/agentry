@@ -38,9 +38,9 @@ const DEFAULT_PATHS = [
   "agentry-synthesized",
 ];
 
-function git(args, opts = {}) {
+function git(args, opts = {}, stateDir = STATE_DIR) {
   const r = spawnSync("git", args, {
-    cwd: STATE_DIR,
+    cwd: stateDir,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     timeout: opts.timeout || 30000,
     encoding: "utf8",
@@ -72,8 +72,13 @@ function safePaths(paths) {
 export default async function agentryCheckpoint(input, ctx) {
   const { reason = "manual", paths = null } = input || {};
   const started = Date.now();
+  // A tenant runtime must never checkpoint the shared legacy state repo.
+  // Until a dedicated per-tenant checkpoint repository is configured, it
+  // safely reports "no .git" and leaves shared state untouched.
+  const stateDir = ctx?.config?.tenantId ? ctx.config.dir : STATE_DIR;
+  const runGit = (args, opts = {}) => git(args, opts, stateDir);
 
-  if (!existsSync(join(STATE_DIR, ".git"))) {
+  if (!existsSync(join(stateDir, ".git"))) {
     return {
       output: {
         committed: false,
@@ -88,16 +93,16 @@ export default async function agentryCheckpoint(input, ctx) {
 
   // Stage — allow-list only.
   const stagePaths = safePaths(paths);
-  const add = git(["add", "--", ...stagePaths]);
+  const add = runGit(["add", "--", ...stagePaths]);
   if (add.exit_code !== 0) {
     throw new Error(`checkpoint: git add failed — ${add.stderr.slice(0, 200)}`);
   }
 
-  const diff = git(["diff-index", "--quiet", "HEAD", "--"]);
+  const diff = runGit(["diff-index", "--quiet", "HEAD", "--"]);
   if (diff.exit_code === 0) {
-    const pending = git(["log", "origin/HEAD..HEAD", "--oneline"]);
+    const pending = runGit(["log", "origin/HEAD..HEAD", "--oneline"]);
     if (pending.exit_code === 0 && pending.stdout.trim().length > 0) {
-      const push = git(["push", "-u", "origin", "HEAD"], { timeout: 60000 });
+      const push = runGit(["push", "-u", "origin", "HEAD"], { timeout: 60000 });
       if (push.exit_code === 0) {
         ctx.events.emit("checkpoint.pushed_retry", { reason, commits: pending.stdout.trim().split("\n").length });
         return {
@@ -122,7 +127,7 @@ export default async function agentryCheckpoint(input, ctx) {
 
   // Commit
   const message = `checkpoint: ${reason} @ ${new Date().toISOString()}`;
-  const commit = git(["commit", "-m", message]);
+  const commit = runGit(["commit", "-m", message]);
   if (commit.exit_code !== 0) {
     throw new Error(`checkpoint: git commit failed — ${commit.stderr.slice(0, 200)}`);
   }
@@ -133,7 +138,7 @@ export default async function agentryCheckpoint(input, ctx) {
 
   // Push — no --force. If origin moved, fail loudly; the next checkpoint
   // or the entrypoint autosave loop will reconcile.
-  const push = git(["push", "-u", "origin", "HEAD"], { timeout: 60000 });
+  const push = runGit(["push", "-u", "origin", "HEAD"], { timeout: 60000 });
   if (push.exit_code !== 0) {
     ctx.events.emit("checkpoint.push_failed", {
       reason,
