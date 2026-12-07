@@ -29,8 +29,10 @@ export class SessionStore {
     this.trashRoot = join(this.workRoot, ".trash");
     const sessionsDir = join(root, SESSION_DIR_NAME);
     mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
+    if (lstatSync(sessionsDir).isSymbolicLink()) throw new Error("session index directory cannot be a symbolic link");
     chmodSync(sessionsDir, 0o700);
     mkdirSync(this.workRoot, { recursive: true, mode: 0o700 });
+    if (lstatSync(this.workRoot).isSymbolicLink()) throw new Error("session work root cannot be a symbolic link");
     chmodSync(this.workRoot, 0o700);
     this.workRootReal = realpathSync(this.workRoot);
     mkdirSync(this.trashRoot, { recursive: true, mode: 0o700 });
