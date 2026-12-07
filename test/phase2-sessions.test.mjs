@@ -1,4 +1,6 @@
 import test from "node:test";
+import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,4 +120,29 @@ test("process ownership is isolated even when two tenants use the same session i
     processes.stop(tenantB, { session: "same-session", proc_id: b.proc_id });
     await new Promise(resolve => setTimeout(resolve, 100));
   }
+});
+
+
+test("session index preserves concurrent creates from separate processes", async t => {
+  const root = tempRoot(t);
+  const moduleUrl = pathToFileURL(join(process.cwd(), "src/kernel/sessions.mjs")).href;
+  const childCode = `
+    const { SessionStore } = await import(${JSON.stringify(moduleUrl)});
+    const sessions = new SessionStore({ root: process.env.TEST_SESSION_ROOT }).forTenant("tenant-a");
+    for (let i = 0; i < 50; i++) sessions.create({ id: process.env.TEST_PREFIX + "-" + i });
+  `;
+  const runChild = prefix => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", childCode], {
+      env: { ...process.env, TEST_SESSION_ROOT: root, TEST_PREFIX: prefix },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", code => code === 0 ? resolve() : reject(new Error(stderr || "session writer failed: " + code)));
+  });
+  await Promise.all([runChild("worker-a"), runChild("worker-b")]);
+  const store = new SessionStore({ root });
+  assert.equal(store.list("tenant-a").length, 100);
 });
