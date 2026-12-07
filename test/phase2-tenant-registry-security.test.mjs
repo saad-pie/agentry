@@ -19,3 +19,23 @@ test("tenant runtime registry rejects a tenant directory symlink", async t => {
   await assert.rejects(() => registry.forTenant(tenantId), /symbolic link/);
   registry.close();
 });
+
+
+test("tenant registry stops a runtime whose boot fails", async t => {
+  const baseDir = mkdtempSync(join(tmpdir(), "agentry-tenant-boot-fail-"));
+  t.after(() => rmSync(baseDir, { recursive: true, force: true }));
+  let stopped = 0;
+  const registry = new TenantRuntimeRegistry({
+    baseDir,
+    startRuntime: false,
+    runtimeFactory: () => ({
+      async boot() { throw new Error("boot failed"); },
+      start() {},
+      stop() { stopped++; },
+      deps: {},
+    }),
+  });
+  await assert.rejects(() => registry.forTenant("tenant-fail"), /boot failed/);
+  assert.equal(stopped, 1);
+  registry.close();
+});
