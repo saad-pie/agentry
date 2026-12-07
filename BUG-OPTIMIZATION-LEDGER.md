@@ -144,4 +144,4 @@ When an item changes, update its status and add the commit SHA, test name, and v
 
 | Commit | Change | Verification |
 |---|---|---|
-| Pending | Preserve the tenant ID through `loadConfig` so tenant runtime background watchers and runtime metadata do not silently fall back to `local`. | `test/phase2-tenant-registry.test.mjs` extended; local run pending. |
+| `dbfda7e4` | Preserve the tenant ID through `loadConfig` so tenant runtime background watchers, model registry state and synthesis artifact paths do not silently fall back to `local` or shared global paths. | `test/phase2-tenant-registry.test.mjs` extended; `test/phase2-tenant-synthesis.test.mjs` added; local run pending. |
