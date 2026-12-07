@@ -295,7 +295,7 @@ export default async function agentryMature(input, ctx) {
     throw new Error("agentry.mature: capability has no handler_file on disk: " + capability_id);
   }
 
-  const v1SeedPath = assertSeedPath(ctx, v1HandlerPath.replace("/handlers/", "/seeds/").replace(/\.mjs$/, ".json"));
+  const v1SeedPath = assertSeedPath(ctx, capabilitySeedPath(ctx, capability_id));
   let v1Seed = null;
   if (existsSync(v1SeedPath)) { try { v1Seed = JSON.parse(readFileSync(v1SeedPath, "utf8")); } catch {} }
 
