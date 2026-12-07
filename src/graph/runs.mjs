@@ -101,23 +101,25 @@ function maybeTruncateUnlocked(graph) {
 
 export function readRuns(graph) {
   const p = runsPath(graph);
-  if (!existsSync(p)) return [];
-  const raw = readFileSync(p, "utf8");
-  const out = [];
-  const lines = raw.split("\n");
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    if (!line) continue;
-    try { out.push(JSON.parse(line)); }
-    catch (cause) {
-      const error = new Error(`runs log is corrupt at ${p}:${index + 1}: ${cause.message}`);
-      error.code = "RUNS_CORRUPT";
-      error.file = p;
-      error.line = index + 1;
-      throw error;
+  return withFileLockSync(p, () => {
+    if (!existsSync(p)) return [];
+    const raw = readFileSync(p, "utf8");
+    const out = [];
+    const lines = raw.split("\n");
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
+      if (!line) continue;
+      try { out.push(JSON.parse(line)); }
+      catch (cause) {
+        const error = new Error(`runs log is corrupt at ${p}:${index + 1}: ${cause.message}`);
+        error.code = "RUNS_CORRUPT";
+        error.file = p;
+        error.line = index + 1;
+        throw error;
+      }
     }
-  }
-  return out;
+    return out;
+  });
 }
 
 export function findRuns(graph, filter = {}) {
