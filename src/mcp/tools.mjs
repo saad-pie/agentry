@@ -19,7 +19,23 @@ async function requestDeps(deps, ctx) {
     if (!principal?.tenant_id) {
       throw new Error("authenticated tenant principal required for tenant-scoped MCP tools");
     }
-    return { scoped: await deps.forTenant(principal.tenant_id), tenantId: principal.tenant_id };
+    const tenantRuntime = await deps.forTenant(principal.tenant_id);
+    if (typeof tenantRuntime.invoke !== "function") {
+      throw new Error("tenant runtime does not expose an invocation boundary");
+    }
+    return {
+      scoped: {
+        ...tenantRuntime,
+        invoke: (capabilityId, input, invokeContext = {}) => tenantRuntime.invoke(capabilityId, input, {
+          ...invokeContext,
+          tenant: principal.tenant_id,
+          user_id: principal.user_id,
+          request_id: principal.request_id,
+          roles: principal.roles,
+        }),
+      },
+      tenantId: principal.tenant_id,
+    };
   }
   if (principal?.tenant_id) {
     throw new Error("refusing to use a shared runtime for an authenticated tenant principal; configure TenantRuntimeRegistry");
