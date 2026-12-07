@@ -132,10 +132,6 @@ export function createMcpServer({ context = {}, authToken, allowedOrigins = [] }
     if (origin && !isAllowedMcpOrigin(origin, allowedOrigins)) {
       return json(res, 403, { error: "origin_not_allowed" });
     }
-    if (authToken && !isAuthorizedMcpRequest(req.headers.authorization, authToken)) {
-      return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
-    }
-
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
     if (req.method === "OPTIONS") {
@@ -149,6 +145,10 @@ export function createMcpServer({ context = {}, authToken, allowedOrigins = [] }
         "access-control-max-age": "86400",
       });
       return res.end();
+    }
+
+    if (authToken && !isAuthorizedMcpRequest(req.headers.authorization, authToken)) {
+      return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
     }
 
     if (req.method === "GET" && url.pathname === "/health") {
@@ -175,7 +175,7 @@ export function createMcpServer({ context = {}, authToken, allowedOrigins = [] }
         "connection": "keep-alive",
       });
       const hb = setInterval(() => {
-        try { res.write(": heartbeat\\n\\n"); } catch { clearInterval(hb); }
+        try { res.write(": heartbeat\n\n"); } catch { clearInterval(hb); }
       }, 30000);
       req.on("close", () => { clearInterval(hb); if (sessionId) sessions.delete(sessionId); });
       return;
