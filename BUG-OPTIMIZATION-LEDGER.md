@@ -11,7 +11,7 @@
 | BUG-001 | BUG | P1 | Packaging | `package.json` includes `README.md` in `files`, but root README is absent from the branch tree. | Add README; verify `npm pack --dry-run`. | Open |
 | BUG-002 | BUG | P1 | MCP identity | `src/mcp/tools.mjs` hardcodes `tenant: "mcp"` in tool invocations and ignores `_ctx`; request identity is not propagated by this adapter. | Define principal context and tenant-aware storage before enabling multi-user use. | Open |
 | BUG-003 | BUG | P1 | Model registry | `src/model_registry.mjs` stores provider/quota/RPM/TPM/RPD but not context-window or tool-calling metadata called for by the Phase 1 benchmark. | Extend metadata contract and boot validation. | Open |
-| BUG-004 | BUG | P1 | Session persistence | `SessionStore._load()` catches any read/parse failure and silently returns an empty map; a later mutation can overwrite the prior index. | Preserve corrupt file, surface health error, atomic writes. | Open |
+| BUG-004 | BUG | P1 | Session persistence | `SessionStore._load()` silently returned an empty map after read/parse failure; direct index writes could truncate state on interruption. | Implemented fail-closed corrupt-index handling and fsync + atomic rename persistence in `7525616c`; tests added, execution verification pending. | Implemented; verify |
 | BUG-005 | BUG | P1 | Session lifecycle | `SessionStore.reap()` removes records from the index but intentionally leaves session work directories; repeated expiry can accumulate disk usage. | Add artifact retention/cleanup policy and tests. | Open |
 | BUG-006 | BUG | P1 | Process environment | `ProcStore.start()` and `ShellStore.spawn()` merged all of `process.env` into child env and blocked only a short denylist. | Implemented host allowlist and explicit session/task env layering in `c1af5a12`; regression tests added, execution verification pending. | Implemented; verify |
 | BUG-007 | BUG | P1 | Event retention | Event rotation defaults to keeping only two archives, despite comments describing full history preservation. | Clarify retention guarantees; make policy configurable and observable. | Open |
@@ -55,6 +55,15 @@
 | OPT-007 | OPTIMIZATION | P2 | Logs | Structured, correlated, redacted logs. | Trace reconstruction and redaction tests. | Open |
 | OPT-008 | OPTIMIZATION | P2 | Package | Exclude backups, local data, and development-only files from published package. | `npm pack --dry-run` contents. | Open |
 | OPT-009 | OPTIMIZATION | P2 | CI | Add package smoke test and dependency audit to CI. | Node 22 pipeline evidence. | Open |
+
+## Resolved / inherited from Phase 1
+
+### Phase 2 fixes awaiting local execution verification
+
+| ID | Finding | Resolution |
+|---|---|---|
+| P2-FIX-001 | Child processes inherited arbitrary host environment variables. | Added host environment allowlist and explicit session/task environment layering; `test/phase2-child-env.test.mjs`. Commit `c1af5a12`. |
+| P2-FIX-002 | Corrupt session index could be silently treated as empty and overwritten; writes were non-atomic. | Fail closed on corrupt index; write temp file, fsync, atomic rename; `test/phase2-sessions.test.mjs`. Commit `7525616c`. |
 
 ## Resolved / inherited from Phase 1
 
