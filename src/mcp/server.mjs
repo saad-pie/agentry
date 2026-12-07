@@ -15,6 +15,7 @@ import {
   isAllowedMcpOrigin,
   isAuthorizedMcpRequest,
 } from "./mcp_security.mjs";
+import { normalizePrincipal } from "./principal.mjs";
 
 const DEFAULT_PORT = 7863;
 const DEFAULT_HOST = "127.0.0.1";
@@ -106,7 +107,7 @@ async function handleRpc(method, params, ctx) {
   }
 }
 
-export function createMcpServer({ context = {}, authToken, allowedOrigins = [] } = {}) {
+export function createMcpServer({ context = {}, authToken, authenticateRequest, allowedOrigins = [] } = {}) {
   const sessions = new Set();
 
   const server = createServer(async (req, res) => {
@@ -133,9 +134,17 @@ export function createMcpServer({ context = {}, authToken, allowedOrigins = [] }
       return res.end();
     }
 
-    if (authToken && !isAuthorizedMcpRequest(req.headers.authorization, authToken)) {
+    let principal = context.principal ? normalizePrincipal(context.principal) : null;
+    if (typeof authenticateRequest === "function") {
+      try {
+        principal = normalizePrincipal(await authenticateRequest(req));
+      } catch {
+        return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+      }
+    } else if (authToken && !isAuthorizedMcpRequest(req.headers.authorization, authToken)) {
       return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
     }
+    const requestContext = principal ? { ...context, principal } : context;
 
     if (req.method === "GET" && url.pathname === "/health") {
       return json(res, 200, {
@@ -199,11 +208,11 @@ export function createMcpServer({ context = {}, authToken, allowedOrigins = [] }
         if (!req0 || typeof req0 !== "object") continue;
         const { id, method, params } = req0;
         if (id === undefined || id === null) {
-          try { await handleRpc(method, params, context); } catch { /* notifications have no response */ }
+          try { await handleRpc(method, params, requestContext); } catch { /* notifications have no response */ }
           continue;
         }
         try {
-          const result = await handleRpc(method, params, context);
+          const result = await handleRpc(method, params, requestContext);
           if (result !== null) responses.push(rpcResult(id, result));
         } catch (e) {
           responses.push(rpcError(id, e.code ?? -32603, e.message ?? "internal error"));
@@ -224,15 +233,15 @@ export function createMcpServer({ context = {}, authToken, allowedOrigins = [] }
   return server;
 }
 
-export function startMcpServer({ port, host, context, authToken, allowedOrigins } = {}) {
+export function startMcpServer({ port, host, context, authToken, authenticateRequest, allowedOrigins } = {}) {
   const p = Number(port || process.env.AGENTRY_MCP_PORT || DEFAULT_PORT);
   const h = host || process.env.AGENTRY_MCP_HOST || DEFAULT_HOST;
   const token = authToken || process.env.AGENTRY_MCP_AUTH_TOKEN || "";
   const origins = allowedOrigins || String(process.env.AGENTRY_MCP_ALLOWED_ORIGINS || "")
     .split(",").map(value => value.trim()).filter(Boolean);
 
-  assertMcpBindPolicy(h, token);
-  const server = createMcpServer({ context, authToken: token || undefined, allowedOrigins: origins });
+  assertMcpBindPolicy(h, token || (typeof authenticateRequest === "function" ? "request-resolver" : ""));
+  const server = createMcpServer({ context, authToken: token || undefined, authenticateRequest, allowedOrigins: origins });
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
