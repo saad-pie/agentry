@@ -45,7 +45,7 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 
 ## Phase 2.2 — MCP and auth-bridge perimeter (P0)
 
-- [ ] Decide whether MCP is strictly loopback-only or remotely exposed; enforce that deployment contract.
+- [x] Deployment contract: loopback remains the default; remote MCP binding requires an explicit bearer token.
 - [x] If remotely exposed, require bearer authentication on every MCP HTTP route, including health/stream/session routes; remote bind without token fails closed (local verification pending).
 - [x] Replace wildcard CORS with exact origin allowlists in MCP and auth bridge (local verification pending).
 - [x] Remove the hard-coded DSH admin-token fallback; require injected secret configuration and fail closed (local verification pending).
@@ -59,12 +59,13 @@ The current MCP tool adapters pass a fixed `tenant: "mcp"` and ignore the MCP co
 ## Phase 2.3 — Kernel execution containment (P0)
 
 - [ ] Define a threat model for untrusted generated handlers and package install scripts.
+- [x] Require bearer authentication on every kernel API route when configured; remote kernel binding fails closed without `AGENTRY_KERNEL_AUTH_TOKEN` (tests pending).
 - [ ] Remove ambient host secrets from child-process environments; use explicit allowlisted environment variables.
 - [ ] Define command and executable allowlists or a deliberate policy for arbitrary execution.
 - [ ] Enforce CPU, memory, process-count, disk, output, and wall-clock quotas.
 - [x] Shell and persistent-process timeout/stop/reap now signal the complete POSIX process group; Windows uses direct-child fallback (integration verification pending).
 - [ ] Bound process logs and protect them from secret disclosure.
-- [ ] Review restart policies for runaway restart loops and backoff.
+- [x] Bound persistent-process restart loops (default 5, maximum 50) with capped exponential backoff; stopping cancels a pending restart (tests pending).
 - [ ] Harden path resolution against traversal, symlink races, and time-of-check/time-of-use gaps.
 - [ ] Ensure session roots cannot be replaced or redirected by symlinks.
 - [ ] Separate network policy from filesystem policy; define allowed egress.

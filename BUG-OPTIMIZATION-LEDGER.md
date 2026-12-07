@@ -37,7 +37,7 @@
 | RISK-008 | RISK | P1 | Graph | Append, compaction, and cache invalidation across processes need concurrency testing. | Multi-process append/compact/read stress test. | Open |
 | RISK-009 | RISK | P1 | Events | Event rotation rewrites live log and prunes archives; concurrent writers may race. | Concurrent append during rotation and crash injection. | Open |
 | RISK-010 | RISK | P1 | Session store | Session index writes were direct, not atomic. | Atomic temp-write/fsync/rename implemented; corrupt index fails closed; 3 tests pass in `test/phase2-sessions.test.mjs` (commit `7525616c`). Add crash-injection test. | Mitigated; crash test pending |
-| RISK-011 | RISK | P1 | Process supervisor | Restart policy, process limits, log bounds, and stop timeout need edge-case tests. | Crash-loop, SIGTERM-ignoring child, spawn error, log flood. | Open |
+| RISK-011 | RISK | P1 | Process supervisor | Restart policy, process limits, log bounds, and stop timeout need edge-case tests. | Added bounded restart count (default 5, max 50), capped exponential delay, pending-restart cancellation on stop, and a restart-limit test. Process-tree handling also added. Commit `31674629`; full local verification pending. | Partially mitigated; limits/log flood still need tests |
 | RISK-017 | RISK | P1 | MCP protocol | Batch requests are handled serially; SSE session lifecycle and notifications need conformance tests. | MCP conformance and concurrent client tests. | Open |
 | RISK-013 | RISK | P1 | Model registry | Failed refresh currently leaves prior model map intact in some paths, but stale-snapshot policy and age limits need explicit behavior. | Provider outage and stale registry tests. | Open |
 | RISK-014 | RISK | P1 | Synthesis | Build support differs across adapters and languages; renderer presence is not evidence of working compilation/install. | Per-adapter, per-language end-to-end matrix. | Open |
@@ -103,3 +103,8 @@ When an item changes, update its status and add the commit SHA, test name, and v
 |---|---|---|
 | `ee22066e` | Kernel API remote binds require `AGENTRY_KERNEL_AUTH_TOKEN`; bearer authentication protects every route. | `test/phase2-kernel-security.test.mjs` added; local run pending. |
 | `43597302` | Shell and persistent child-process stop/timeout/reap target process groups on POSIX; stop cancels pending restart. | `test/phase2-process-tree.test.mjs` added; local run pending. |
+
+
+| Commit | Change | Verification |
+|---|---|---|
+| `31674629` | Bounded persistent-process restart attempts with capped exponential backoff; stop cancels pending restart; process-tree test now waits for descendant readiness. | `test/phase2-process-tree.test.mjs` includes restart-limit coverage; local run pending. |
