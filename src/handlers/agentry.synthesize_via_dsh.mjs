@@ -20,7 +20,7 @@
 //     cap.handler_file with a Date.now() cache-buster on first invoke.
 
 import { writeFileSync, mkdirSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { join, normalize, isAbsolute, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { extractJson } from "./synthesize/validate/json.mjs";
 import { pickReferenceHandlers, formatReferences } from "./synthesize/references.mjs";
@@ -29,6 +29,16 @@ import { synthesisPaths, capabilityHandlerPath, capabilitySeedPath } from "./syn
 import { buildChildEnv } from "../kernel/child_env.mjs";
 
 const INSTALLER_PATH = "/tmp/home/.dsh/node_modules/agentry/src/runtime/installer.mjs";
+
+function safeSessionPath(value, fallback) {
+  const raw = typeof value === "string" && value ? value : fallback;
+  if (isAbsolute(raw)) throw new Error("test fixture paths must be relative to the session workspace");
+  const normalized = normalize(raw);
+  if (!normalized || normalized === "." || normalized === ".." || normalized.startsWith(".." + sep) || normalized.includes(String.fromCharCode(0))) {
+    throw new Error("test fixture path escapes the session workspace");
+  }
+  return normalized;
+}
 
 function sanitizeId(id) {
   let s = String(id || "").toLowerCase();
@@ -368,6 +378,8 @@ function formatTraceEmail(t) {
 export default async function agentrySynthesizeViaDsh(input, ctx) {
   const { handlersDir: HANDLERS_DIR, seedsDir: SEEDS_DIR } = synthesisPaths(ctx);
   const { capability_id, intent, wanted_kind, wanted_description, accepts_hint, produces_hint, timeout_ms, model_tier } = input || {};
+  const testInputPath = safeSessionPath(input?.test_input_path, "dsh_test_input");
+  const testOutputPath = safeSessionPath(input?.test_output_path, "dsh_test_output");
   const _tier = model_tier || "balanced";
   if (!capability_id) throw new Error("agentry.synthesize_via_dsh requires capability_id");
   if (typeof ctx.invoke !== "function") throw new Error("agentry.synthesize_via_dsh requires ctx.invoke");
@@ -551,8 +563,8 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
     }
 
     const testEnv = {
-      INPUT_PATH: spec.test_input_path || "dsh_test_input",
-      OUTPUT_PATH: spec.test_output_path || "dsh_test_output",
+      INPUT_PATH: testInputPath,
+      OUTPUT_PATH: testOutputPath,
     };
     const testRes = await ctx.invoke("agentry.os", {
       action: "node.run", session: preTestSession, code: String(spec.test_script),
@@ -657,9 +669,9 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
     const testInput = {};
     for (const k of Object.keys(spec.accepts || {})) {
       if (k === "input_path" || k.endsWith("_path") || k.endsWith("_file")) {
-        testInput[k] = spec.test_input_path || "/tmp/dsh_test_input";
+        testInput[k] = testInputPath;
       } else if (k === "output_path") {
-        testInput[k] = spec.test_output_path || "/tmp/dsh_test_output";
+        testInput[k] = testOutputPath;
       } else {
         testInput[k] = "test";
       }
