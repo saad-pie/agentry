@@ -3,7 +3,7 @@
 // Session store. Each tenant/session has a distinct workspace root,
 // cwd, environment and process ownership boundary.
 
-import { mkdirSync, existsSync, readFileSync, writeFileSync, realpathSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, statSync, rmSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, writeFileSync, realpathSync, lstatSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve, normalize, relative, isAbsolute, dirname } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
