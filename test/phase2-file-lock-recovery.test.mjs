@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, utimesSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withFileLockSync } from "../src/storage/file_lock.mjs";
@@ -51,4 +51,37 @@ test("an old lock owned by a live process is not reclaimed", t => {
     error => error.code === "LOCK_TIMEOUT",
   );
   assert.equal(existsSync(lockPath), true);
+});
+
+
+test("ownerless lock directories left by a crash are reclaimed after the stale interval", t => {
+  const root = withTempRoot(t);
+  const target = join(root, "resource");
+  const lockPath = target + ".lock";
+  mkdirSync(lockPath);
+  const old = new Date(Date.now() - 10_000);
+  utimesSync(lockPath, old, old);
+  let entered = false;
+  withFileLockSync(target, () => { entered = true; }, { timeoutMs: 500, staleMs: 1 });
+  assert.equal(entered, true);
+  assert.equal(existsSync(lockPath), false);
+});
+
+test("a reused PID does not keep an abandoned lock alive", t => {
+  const root = withTempRoot(t);
+  const target = join(root, "resource");
+  const lockPath = target + ".lock";
+  mkdirSync(lockPath);
+  try { readFileSync(`/proc/${process.pid}/stat`, "utf8"); }
+  catch { t.skip("Linux process start-time metadata is unavailable"); return; }
+  writeFileSync(join(lockPath, "owner.json"), JSON.stringify({
+    pid: process.pid,
+    process_start: "not-the-current-process-start",
+    at: Date.now() - 10_000,
+    token: "reused-pid-owner",
+  }));
+  let entered = false;
+  withFileLockSync(target, () => { entered = true; }, { timeoutMs: 500, staleMs: 1 });
+  assert.equal(entered, true);
+  assert.equal(existsSync(lockPath), false);
 });

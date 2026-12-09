@@ -1,10 +1,29 @@
-import { mkdirSync, rmdirSync, readFileSync, writeFileSync, openSync, closeSync, fsyncSync, unlinkSync, rmSync } from "node:fs";
+import { mkdirSync, rmdirSync, readFileSync, writeFileSync, openSync, closeSync, fsyncSync, unlinkSync, rmSync, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
-function processAlive(pid) {
+function processStartToken(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const close = stat.lastIndexOf(")");
+    if (close < 0) return null;
+    return stat.slice(close + 2).trim().split(/\\s+/)[19] || null;
+  } catch {
+    return null;
+  }
+}
+
+function processAlive(owner) {
+  const pid = Number(owner?.pid);
   if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; }
+  try { process.kill(pid, 0); }
   catch (error) { return error?.code === "EPERM"; }
+  const expectedStart = typeof owner.process_start === "string" ? owner.process_start : "";
+  const currentStart = expectedStart ? processStartToken(pid) : null;
+  // A live PID with a different kernel start-time is a reused PID, not
+  // the process that created this lock. On platforms without /proc, keep
+  // the conservative process.kill result.
+  if (expectedStart && currentStart && expectedStart !== currentStart) return false;
+  return true;
 }
 
 function waitBriefly() {
@@ -45,7 +64,7 @@ export function withFileLockSync(targetPath, callback, {
       // its ownership record is never mistaken for a partially-created lock.
       mkdirSync(lockPath, { mode: 0o700 });
       try {
-        writeOwner(ownerPath, { pid: process.pid, at: Date.now(), token });
+        writeOwner(ownerPath, { pid: process.pid, process_start: processStartToken(process.pid), at: Date.now(), token });
         acquired = true;
       } catch (error) {
         // A failed owner write may have left a partial file. Remove it before
@@ -59,9 +78,15 @@ export function withFileLockSync(targetPath, callback, {
 
       const owner = readOwner(ownerPath);
       let stale = false;
-      if (owner && Date.now() - Number(owner.at || 0) > staleMs && !processAlive(owner.pid)) {
-        // Serialize stale-lock reclamation separately. Only the reaper that
-        // owns this claim may remove the abandoned lock directory.
+      let lockStat = null;
+      try { lockStat = statSync(lockPath); } catch {}
+      const lockAge = lockStat
+        ? Date.now() - Number(owner?.at || lockStat.mtimeMs)
+        : 0;
+      if (lockStat && lockAge > staleMs && (!owner || !processAlive(owner))) {
+        // Serialize stale-lock reclamation separately. This also recovers
+        // a process crash after mkdir(lockPath) but before owner.json is
+        // durably written.
         let reaperClaimed = false;
         try {
           mkdirSync(reaperPath, { mode: 0o700 });
@@ -72,9 +97,16 @@ export function withFileLockSync(targetPath, callback, {
         if (reaperClaimed) {
           try {
             const current = readOwner(ownerPath);
-            if (current?.token === owner.token
-              && Date.now() - Number(current.at || 0) > staleMs
-              && !processAlive(current.pid)) {
+            let currentStat = null;
+            try { currentStat = statSync(lockPath); } catch {}
+            const sameLock = currentStat
+              && currentStat.dev === lockStat.dev
+              && currentStat.ino === lockStat.ino;
+            const sameOwner = owner ? current?.token === owner.token : current === null;
+            const currentAge = currentStat
+              ? Date.now() - Number(current?.at || currentStat.mtimeMs)
+              : 0;
+            if (sameLock && sameOwner && currentAge > staleMs && (!current || !processAlive(current))) {
               rmSync(lockPath, { recursive: true, force: true });
               stale = true;
             }
