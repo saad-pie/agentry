@@ -1,6 +1,7 @@
 // agentry/src/handlers/watcher.polling.mjs
 import { invoke } from "../invoke.mjs";
 import { link, RELATIONS } from "../graph/edges.mjs";
+import { acquireOperationLock } from "../operation_lock.mjs";
 
 const watchStores = new WeakMap();
 const fallbackWatches = new Map();
@@ -82,7 +83,7 @@ export function dueWatches(now = Date.now(), graph = null) {
   return due;
 }
 
-export async function pollWatch(deps, watch) {
+async function pollWatchUnlocked(deps, watch) {
   const { graph, events } = deps;
   const startedAt = Date.now();
   const tenantId = deps.config?.tenantId || "local";
@@ -302,4 +303,25 @@ function renderBatch(watch, fresh) {
     if (desc) lines.push(`  - ${desc}`);
   }
   return lines.join("\n");
+}
+
+
+export async function pollWatch(deps, watch) {
+  const graph = deps?.graph;
+  if (!graph?.dir || typeof watch?.id !== "string" || !watch.id) {
+    throw new Error("watcher.polling requires a graph directory and watch ID");
+  }
+  const release = acquireOperationLock({
+    dir: graph.dir,
+    namespace: "watch-poll",
+    key: watch.id,
+  });
+  if (!release) {
+    return { skipped: true, reason: "in_progress_elsewhere", watch_id: watch.id };
+  }
+  try {
+    return await pollWatchUnlocked(deps, watch);
+  } finally {
+    release();
+  }
 }

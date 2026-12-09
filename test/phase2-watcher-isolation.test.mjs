@@ -52,3 +52,45 @@ test("the internal discovery loop's read-only discovery capability remains watch
   }, ctx);
   assert.equal(result.output.state.source, "agentry.discover");
 });
+
+
+test("a watch cannot be polled concurrently by two scheduler ticks", async t => {
+  const { pollWatch } = await import("../src/handlers/watcher.polling.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "agentry-watch-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let resolveInvoke;
+  let calls = 0;
+  const graph = {
+    dir,
+    putCapability() {},
+    retireCapability() {},
+  };
+  const deps = {
+    graph,
+    config: { tenantId: "tenant-a", userId: "user-a" },
+    events: { emit() {} },
+    invoke: () => {
+      calls++;
+      return new Promise(resolve => { resolveInvoke = resolve; });
+    },
+  };
+  const watch = {
+    id: "watch-shared",
+    source: "discovery.web_search",
+    query: "new releases",
+    interval_ms: 60000,
+    dedupe_key: "id",
+    on_new: "notify.console",
+    seen_ids: [],
+    reason: "gap:test",
+  };
+  const first = pollWatch(deps, watch);
+  const second = await pollWatch(deps, watch);
+  assert.deepEqual(second, { skipped: true, reason: "in_progress_elsewhere", watch_id: "watch-shared" });
+  assert.equal(calls, 1);
+  resolveInvoke({ ok: true, output: { candidates: [] } });
+  await first;
+});
