@@ -30,7 +30,7 @@
 
 ## Phase 2.1 — Tenant identity and data isolation (P0)
 
-Implementation status: RBAC enforcement is now added; cross-tenant shared capability catalogue remains open. `TenantRuntimeRegistry`, normalized per-request principals, MCP context propagation, nested invocation metadata, tenant-specific runtime directories, and tenant-scoped kernel sessions/process ownership now exist. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and pass the registry-backed dependencies to `registerAgentryTools()`. The Firebase-to-DSH auth bridge does not yet issue Agentry principals or kernel tenant tokens; this is not end-to-end identity integration.
+Implementation status: central RBAC enforcement, a read-only shared capability graph overlay, tenant-scoped runtime wiring, and post-promotion shared publication are implemented. Verification remains blocked because GitLab requires account identity verification before starting CI. Shared publication currently accepts only tenant-generated durable handlers that passed trial and syntax checks; obvious embedded-secret patterns and relative imports cause publication to be skipped. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and registry-backed dependencies. `TenantRuntimeRegistry`, normalized per-request principals, MCP context propagation, nested invocation metadata, tenant-specific runtime directories, and tenant-scoped kernel sessions/process ownership now exist. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and pass the registry-backed dependencies to `registerAgentryTools()`. The Firebase-to-DSH auth bridge does not yet issue Agentry principals or kernel tenant tokens; this is not end-to-end identity integration.
 
 - [x] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID (`src/mcp/principal.mjs`).
 - [x] Define an explicit RBAC matrix for owner/admin/member/service roles (`src/mcp/authorization.mjs`).
@@ -41,9 +41,9 @@ Implementation status: RBAC enforcement is now added; cross-tenant shared capabi
 - [x] Partition runtime graph, events, runs and tenant synthesis artifacts by tenant runtime directory; kernel sessions/process ownership are tenant-keyed. User-level separation within one tenant and adversarial coverage remain open.
 - [x] Scope graph-backed capability lookup/status to the authenticated tenant when tools are registered with the tenant runtime registry.
 - [ ] Enforce authorization again at invocation and filesystem boundaries (not only at the UI/API).
-- [ ] Define the shared capability catalogue and its promotion/versioning contract. User-requested default: reusable capability improvements should benefit everyone; tenant-private runs, events, inputs, credentials, and artifacts remain isolated. A global catalogue is not yet implemented.
-- [ ] Prevent cross-tenant promotion, adoption, retirement, watcher delivery, and provenance edges.
-- [ ] Add two-tenant tests using identical capability IDs and concurrent operations.
+- [x] Define the shared capability catalogue and promotion/versioning contract (`src/runtime/shared_catalogue.mjs`). A successfully promoted, trial-passed, tenant-generated handler is copied to a content-addressed shared handler path and published as a shared graph node; all tenant graphs read the shared catalogue as a read-only overlay. Tenant-local nodes shadow shared IDs without mutating the global catalogue. Obvious embedded secrets and relative imports cause publication to be skipped. Tenant-private runs, events, inputs, credentials, and artifacts remain in tenant storage.
+- [ ] Complete cross-tenant promotion, adoption, retirement, watcher delivery, and provenance-edge isolation review; shared publication is now global by design, but the full lifecycle audit remains open.
+- [x] Add two-tenant shared-catalogue overlay tests, including local shadowing and protection against tenant retirement of shared-only nodes. [ ] Add concurrent lifecycle and identical-ID adversarial tests.
 - [ ] Test token expiry, revocation, account switching, and malformed identity claims.
 
 **Exit criteria:** adversarial cross-tenant tests prove no reads, writes, invocation, artifacts, events, or background side effects cross tenant boundaries.
