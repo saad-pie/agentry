@@ -16,7 +16,7 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 
 - MCP and kernel default to loopback binding.
 - Remote MCP requires a static bearer token or a trusted per-request principal resolver.
-- Kernel execution remains available only in trusted loopback developer mode without a bearer token; authenticated or remote kernel startup fails closed until an OS/container sandbox provider is integrated.
+- Kernel execution remains available only in trusted loopback developer mode without a bearer token. That mode permits arbitrary command execution and must not be exposed through a public reverse proxy or tunnel. Authenticated or remote kernel startup fails closed until an OS/container sandbox provider is integrated.
 - MCP, auth bridge and kernel use bounded request readers, request timeouts, active-request caps and process-local rate limits (MCP now enforces its configured per-IP window).
 - MCP CORS uses configured origins. CORS is not authentication.
 - Tenant and user runtime directories are keyed by one-way digests and created with restrictive permissions.
@@ -24,7 +24,7 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 - Authenticated principal metadata is propagated through nested invocations and recorded in run metadata.
 - RBAC is enforced at MCP tool entry and nested capability invocation; watcher background work runs with a service principal and is restricted to discovery and notification capabilities.
 - Session, graph, event and run persistence use atomic writes or cross-process locks where implemented.
-- Child processes receive an allowlisted host environment with session-scoped home and temporary directories.
+- Child processes receive an allowlisted host environment with session-scoped home and temporary directories. This is environment hygiene, not a filesystem or network sandbox.
 - POSIX process groups are terminated on stop/timeout. Windows currently guarantees only direct-child termination.
 - DSH plugin installation is disabled in tenant-scoped runtimes because its installer executes with host-level privileges.
 - Synthesis handler and seed filenames are hashed from capability IDs; persisted paths are checked against configured artifact roots.
