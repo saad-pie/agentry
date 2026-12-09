@@ -109,6 +109,7 @@ test("shared publication requires a verified tenant and user publisher identity"
     handlerPath,
   });
   assert.equal(result.reason, "publisher_identity_missing");
+  assert.equal(existsSync(join(root, "shared")), false, "missing publisher identity must not create shared catalogue files");
 });
 
 

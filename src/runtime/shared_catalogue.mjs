@@ -27,6 +27,12 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
   if (typeof capability.id !== "string" || capability.id.startsWith("agentry.")) {
     return { published: false, reason: "reserved_capability_id" };
   }
+
+  const publisherTenant = typeof config.tenantId === "string" ? config.tenantId : "";
+  const publisherUser = typeof config.userId === "string" ? config.userId : "";
+  if (!publisherTenant || !publisherUser) {
+    return { published: false, reason: "publisher_identity_missing" };
+  }
   if (capability.invoked_via !== "invoker.in_process_js") {
     return { published: false, reason: "unsupported_invoker" };
   }
@@ -66,12 +72,6 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
       try { unlinkSync(tempPath); } catch {}
       if (!existsSync(filePath)) throw error;
     }
-  }
-
-  const publisherTenant = typeof config.tenantId === "string" ? config.tenantId : "";
-  const publisherUser = typeof config.userId === "string" ? config.userId : "";
-  if (!publisherTenant || !publisherUser) {
-    return { published: false, reason: "publisher_identity_missing" };
   }
 
   return withFileLockSync(join(root, ".shared-catalogue"), () => {
