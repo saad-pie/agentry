@@ -3,7 +3,7 @@ name: Agentry CI
 on:
   push:
     branches:
-      - fix/promotion-trial-isolation
+      - 'fix/**'
   pull_request:
     branches:
       - main
