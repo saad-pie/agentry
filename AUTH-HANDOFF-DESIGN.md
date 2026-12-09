@@ -1,6 +1,6 @@
 # DSH Authentication Handoff — Secure Exchange Design
 
-**Status:** Design started; implementation blocked on DSH-side endpoint/client support.
+**Status:** Agentry's unsafe library provisioning route is disabled fail-closed. Full handoff remains blocked on DSH-side endpoint/client support and remediation of the separate Space deployment bridge.
 **Priority:** P0 security blocker.
 **Scope:** Replace the long-lived DSH user API key in the auth-bridge redirect URL.
 
@@ -30,7 +30,7 @@ Confirmed problems in that active deployment path:
 
 The Agentry source at `src/runtime/auth_bridge.mjs` handles **POST** `/api/auth/provision`. It verifies Firebase identity, provisions a DSH API user, and returns JSON containing a DSH URL with that user's reusable API key in a `token` query parameter.
 
-That is a confirmed defect in the Agentry library bridge. However, the inspected Space Nginx configuration routes `/api/auth/bridge` to the root Space bridge, not `/api/auth/provision`; the Space entrypoint starts `/app/auth_bridge.mjs`, not Agentry's `src/runtime/auth_bridge.mjs`. Do not claim the API-key URL path is the active Space login flow without further deployment evidence.
+That was a confirmed defect in the Agentry library bridge. The route in `src/runtime/auth_bridge.mjs` has now been disabled and returns a generic 503 until a secure DSH-side exchange exists. The inspected Space Nginx configuration routes `/api/auth/bridge` to the root Space bridge, not `/api/auth/provision`; the Space entrypoint starts `/app/auth_bridge.mjs`, not Agentry's `src/runtime/auth_bridge.mjs`. Do not claim the Agentry route is the active Space login flow.
 
 ### 1.3 Deployment credential exposure
 

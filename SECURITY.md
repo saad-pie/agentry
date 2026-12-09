@@ -5,7 +5,7 @@
 **Agentry is not currently certified for untrusted multi-tenant deployment.** The following are release blockers, not optional hardening:
 
 1. Generated JavaScript handlers are loaded by the in-process invoker. They are not confined by the child-process environment allowlist and can access the Agentry process's filesystem, network and privileges.
-2. Authentication handoff has two confirmed unsafe code paths: the Agentry library bridge returns a DSH API key in a URL query parameter; the Space deployment bridge accepts a Firebase ID token in a GET query and writes the DSH session cookie through JavaScript, making it non-HttpOnly.
+2. Authentication handoff remains a release blocker. The Agentry library bridge's unsafe provisioning route is now disabled and returns a generic 503 until a DSH one-time handoff contract exists. The separate Space deployment bridge still has an unsafe GET-token / JavaScript-cookie flow and lives outside this repository; it has not been remediated here.
 3. The auth bridge is not yet connected to a production identity-to-MCP-principal resolver and kernel tenant-token issuer.
 4. Node path checks and symlink defenses reduce risk but do not provide race-free OS-level filesystem isolation.
 5. CPU, memory, disk, process and network-egress quotas are not yet enforced by an OS/container boundary.
@@ -19,9 +19,10 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 - Remote kernel binding requires a bearer token or per-tenant token map.
 - MCP, auth bridge and kernel use bounded request readers, request timeouts, active-request caps and process-local rate limits (MCP now enforces its configured per-IP window).
 - MCP CORS uses configured origins. CORS is not authentication.
-- Tenant runtime data directories are keyed by a one-way tenant digest and created with restrictive permissions.
-- Graphs, events, runs, synthesis artifacts, sessions and process ownership are scoped by tenant.
+- Tenant and user runtime directories are keyed by one-way digests and created with restrictive permissions.
+- MCP graphs, events, runs and synthesis artifacts are scoped by authenticated tenant and user; the approved shared capability catalogue is a separate read-only overlay.
 - Authenticated principal metadata is propagated through nested invocations and recorded in run metadata.
+- RBAC is enforced at MCP tool entry and nested capability invocation; watcher background work runs with a service principal and is restricted to discovery and notification capabilities.
 - Session, graph, event and run persistence use atomic writes or cross-process locks where implemented.
 - Child processes receive an allowlisted host environment with session-scoped home and temporary directories.
 - POSIX process groups are terminated on stop/timeout. Windows currently guarantees only direct-child termination.
@@ -30,11 +31,11 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 
 ## Secrets and identity
 
-- Agentry's auth-bridge config refuses to start without an injected DSH_ADMIN_TOKEN. However, the public Space deployment entrypoint contains a known fallback for this variable; the deployed environment must override it, and any potentially used value must be rotated.
-- FIREBASE_API_KEY identifies a Firebase project; it is not a user credential and must not be treated as authentication.
+- The Agentry library auth bridge no longer provisions users; its provisioning route fails closed until the DSH-side one-time exchange is implemented.
+- The separate public Space deployment entrypoint has a known admin-token fallback and token-persistence behavior documented in `AUTH-HANDOFF-DESIGN.md`; the actual deployment override and any previously exposed credentials still require verification and rotation.
 - Never place DSH API keys, bearer tokens, provider keys or session secrets in logs, URLs, referrers or analytics.
 - A trusted principal must be derived from verified credentials, never from a caller-supplied tenant field.
-- User identity and roles are audit metadata today; complete role-based authorization remains an open workstream. Tenant-level data isolation does not imply user-level isolation within a tenant.
+- User identity and roles are enforced by the MCP RBAC policy and user-scoped runtime selection. The new isolation tests still require a fresh CI run and adversarial deployment verification.
 
 ## Data integrity and recovery
 

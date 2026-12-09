@@ -55,11 +55,10 @@ The MCP and kernel APIs default to loopback. Remote binding is rejected unless a
 - `AGENTRY_KERNEL_TENANT_ID`: tenant assigned to the single kernel bearer token (default `default`).
 - `AGENTRY_KERNEL_TENANT_TOKENS`: optional JSON object mapping tenant IDs to distinct bearer tokens; each token gets a separate session/workspace/process namespace.
 - `AGENTRY_KERNEL_ROOT`: kernel session/workspace storage root.
-- `DSH_ADMIN_TOKEN`: required to start the auth bridge; there is no built-in fallback.
-- `FIREBASE_API_KEY`: Firebase project identifier used by Identity Toolkit token lookup; it is not a user credential and must not be treated as authentication.
 - `AUTH_BRIDGE_ALLOWED_ORIGINS`: optional comma-separated exact browser origins; no wildcard is used.
+- The Agentry auth-bridge provisioning endpoint is intentionally disabled until the DSH server supports one-time opaque-code redemption and server-set session cookies. No DSH API key is returned in a browser URL.
 
-For MCP multi-tenant use, embed the server with a trusted `authenticateRequest(req)` callback that verifies the caller's credential and returns `{ tenant_id, user_id, roles }`. Register tools with a `TenantRuntimeRegistry`; authenticated tool calls without a tenant registry are rejected rather than sent to a shared graph. The registry partitions runtime data beneath `<AGENTRY_DIR>/tenants/<tenant-hash>/`. The callback must validate signature, issuer, audience, expiry and revocation using the actual identity provider; do not derive tenant identity from a caller-controlled header or tool argument.
+For MCP multi-tenant use, embed the server with a trusted `authenticateRequest(req)` callback that verifies the caller's credential and returns `{ tenant_id, user_id, roles }`. Register tools with a `TenantRuntimeRegistry`; authenticated tool calls without a tenant registry are rejected rather than sent to a shared graph. The registry partitions private MCP runtime data beneath `<AGENTRY_DIR>/tenants/<tenant-hash>/users/<user-hash>/`. Approved promoted capabilities are published separately to the shared catalogue at `<AGENTRY_DIR>/shared-capabilities/`. The callback must validate signature, issuer, audience, expiry and revocation using the actual identity provider; do not derive tenant identity from a caller-controlled header or tool argument.
 
 Generate long random bearer credentials and inject them through the deployment's secret manager/environment. Never commit them. The kernel tenant-token map is an administrator-managed credential map; rotation/revocation requires updating that map and restarting the service.
 
