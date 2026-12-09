@@ -13,7 +13,11 @@ export function assertExecutableHandlerPath(config, handlerPath) {
   const roots = [BUILTIN_HANDLERS_DIR];
   if (config?.tenantId && config?.dir) {
     roots.push(join(config.dir, "agentry-synthesized", "handlers"));
-  } else {
+  }
+  if (config?.sharedCapabilitiesDir) {
+    roots.push(join(config.sharedCapabilitiesDir, "handlers"));
+  }
+  if (!config?.tenantId || !config?.dir) {
     roots.push(process.env.AGENTRY_HANDLERS_DIR || "/tmp/home/.dsh/agentry-synthesized/handlers");
   }
   const candidate = resolve(handlerPath);
