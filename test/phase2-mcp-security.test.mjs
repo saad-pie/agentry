@@ -19,7 +19,7 @@ test("MCP bearer authentication and origin matching are exact", () => {
 });
 
 test("MCP HTTP server rejects unauthenticated requests and permits the configured bearer", async () => {
-  const server = createMcpServer({ authToken: "test-secret" });
+  const server = createMcpServer({ authToken: "test-secret", context: { principal: { tenant_id: "test-tenant", user_id: "test-user", roles: ["admin"] } } });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   const base = `http://127.0.0.1:${address.port}`;
@@ -38,7 +38,7 @@ test("MCP HTTP server rejects unauthenticated requests and permits the configure
 });
 
 test("MCP CORS preflight is allowed only for configured origins and does not require bearer credentials", async () => {
-  const server = createMcpServer({ authToken: "test-secret", allowedOrigins: ["https://client.example"] });
+  const server = createMcpServer({ authToken: "test-secret", context: { principal: { tenant_id: "test-tenant", user_id: "test-user", roles: ["admin"] } }, allowedOrigins: ["https://client.example"] });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {

@@ -43,13 +43,11 @@ test("shell read output redacts explicit passwords and bearer tokens", async t =
     args: ["-e", "process.stdout.write(process.env.SERVICE_PASSWORD)"],
     env: { SERVICE_PASSWORD: secret },
   });
+  const rec = store.processes.get(started.pid);
   const deadline = Date.now() + 3000;
-  let snapshot;
-  do {
-    snapshot = store.read(sessions, { session: "shell-redact", pid: started.pid });
-    if (snapshot.done) break;
-    await wait(20);
-  } while (Date.now() < deadline);
+  while (!rec?.done && Date.now() < deadline) await wait(20);
+  assert.equal(rec?.done, true, "shell process should finish before its output is inspected");
+  const snapshot = store.read(sessions, { session: "shell-redact", pid: started.pid });
   assert.ok(snapshot.stdout.includes("[REDACTED]"));
   assert.equal(snapshot.stdout.includes(secret), false);
 });
