@@ -43,13 +43,15 @@ function atomicWriteFile(path, data) {
 }
 
 export class CapabilityGraph {
+  #sharedGraph;
   /**
    * @param {object} opts
    * @param {string} opts.dir       — directory for JSONL files
    */
-  constructor({ dir }) {
+  constructor({ dir, sharedDir = null }) {
     if (!dir) throw errors.internal("CapabilityGraph requires opts.dir");
     this.dir = dir;
+    this.#sharedGraph = sharedDir && resolve(sharedDir) !== resolve(dir) ? new CapabilityGraph({ dir: sharedDir }) : null;
     this.capsFile = join(dir, "capabilities.jsonl");
     this.tasksFile = join(dir, "tasks.jsonl");
     mkdirSync(dir, { recursive: true });
@@ -120,7 +122,11 @@ export class CapabilityGraph {
    * a bumped `version`. The last line wins for that id.
    */
   capabilities() {
-    return withFileLockSync(this.capsFile, () => this._capabilitiesUnlocked());
+    const local = withFileLockSync(this.capsFile, () => this._capabilitiesUnlocked());
+    if (!this.#sharedGraph) return local;
+    const merged = new Map(this.#sharedGraph.capabilities());
+    for (const [id, cap] of local) merged.set(id, cap);
+    return merged;
   }
 
   _capabilitiesUnlocked() {

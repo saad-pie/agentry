@@ -18,7 +18,7 @@ export class Runtime {
   constructor(opts = {}) {
     this.config = opts.config || loadConfig();
     this.tenantId = this.config.tenantId || "local";
-    this.graph = new CapabilityGraph({ dir: this.config.dir });
+    this.graph = new CapabilityGraph({ dir: this.config.dir, sharedDir: this.config.sharedCapabilitiesDir || null });
     this.events = new EventLog({ dir: this.config.dir });
     this.deps = { graph: this.graph, events: this.events, config: this.config };
     this.running = false;

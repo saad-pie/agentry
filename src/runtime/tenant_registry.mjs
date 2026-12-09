@@ -14,6 +14,13 @@ export class TenantRuntimeRegistry {
     this.closed = false;
     mkdirSync(this.baseDir, { recursive: true, mode: 0o700 });
     this.baseReal = realpathSync(this.baseDir);
+    this.sharedCapabilitiesDir = join(this.baseDir, "shared-capabilities");
+    mkdirSync(this.sharedCapabilitiesDir, { recursive: true, mode: 0o700 });
+    if (lstatSync(this.sharedCapabilitiesDir).isSymbolicLink()) throw new Error("shared capability directory cannot be a symbolic link");
+    chmodSync(this.sharedCapabilitiesDir, 0o700);
+    const sharedReal = realpathSync(this.sharedCapabilitiesDir);
+    const sharedRel = relative(this.baseReal, sharedReal);
+    if (!sharedRel || sharedRel.startsWith("..") || isAbsolute(sharedRel)) throw new Error("shared capability directory escapes Agentry data directory");
     this.tenantsRoot = join(this.baseDir, "tenants");
     mkdirSync(this.tenantsRoot, { recursive: true, mode: 0o700 });
     if (lstatSync(this.tenantsRoot).isSymbolicLink()) throw new Error("tenant root cannot be a symbolic link");
@@ -57,7 +64,7 @@ export class TenantRuntimeRegistry {
       if (!tenantRel || tenantRel.startsWith("..") || isAbsolute(tenantRel)) {
         throw new Error("tenant runtime directory escapes tenant root");
       }
-      const config = loadConfig({ dir: tenantReal, tenantId: key });
+      const config = loadConfig({ dir: tenantReal, tenantId: key, sharedCapabilitiesDir: this.sharedCapabilitiesDir });
       const runtime = await this.runtimeFactory(config, key);
       try {
         await runtime.boot();

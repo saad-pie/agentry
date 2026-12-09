@@ -9,6 +9,7 @@ const PRIVILEGED_CAPABILITIES = new Set([
   "agentry.checkpoint", "agentry.os", "agentry.approval_http",
 ]);
 function roleSet(principal) { return new Set(Array.isArray(principal?.roles) ? principal.roles : []); }
+const SAFE_AGENTRY_CAPABILITIES = new Set(["agentry.check", "agentry.search", "agentry.reason", "agentry.reason.deep", "agentry.trace", "agentry.capability_gap"]);
 export function canUseTool(principal, toolName) {
   const roles = roleSet(principal);
   if (roles.has("owner") || roles.has("admin")) return true;
@@ -24,10 +25,12 @@ export function assertToolPermission(principal, toolName) {
   }
 }
 export function assertCapabilityPermission(capabilityId, context = {}) {
-  if (!PRIVILEGED_CAPABILITIES.has(capabilityId) || !context.principal) return;
+  if (!context.principal) return;
   const roles = roleSet(context.principal);
   if (roles.has("owner") || roles.has("admin")) return;
-  const error = new Error("forbidden: capability requires owner or admin role");
+  if (SAFE_AGENTRY_CAPABILITIES.has(capabilityId)) return;
+  if (!PRIVILEGED_CAPABILITIES.has(capabilityId) && !capabilityId.startsWith("agentry.")) return;
+  const error = new Error("forbidden: internal Agentry capability requires owner or admin role");
   error.code = "FORBIDDEN";
   throw error;
 }
