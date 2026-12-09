@@ -131,9 +131,10 @@ export function createFirebaseAuthenticator({
 
     if (checkRevoked) await checkTokenRevocation(token, claims.sub, authTime);
 
-    const tenantId = claims.tenant_id === undefined
-      ? `firebase:${projectId}`
-      : claims.tenant_id;
+    const firebaseTenant = claims.firebase && typeof claims.firebase === "object"
+      ? claims.firebase.tenant
+      : undefined;
+    const tenantId = claims.tenant_id ?? firebaseTenant ?? `firebase:${projectId}`;
     if (!safeIdentityString(tenantId, 256)) throw unauthorized();
 
     const customRoles = Array.isArray(claims.roles) ? claims.roles : [];

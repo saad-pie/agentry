@@ -108,6 +108,15 @@ test("disabled and revoked Firebase users are rejected", async () => {
   await assert.rejects(revoked.authenticate(request(tokenFor())));
 });
 
+test("Firebase Authentication tenant claim is used when no app tenant claim exists", async () => {
+  const { authenticate } = makeAuthenticator({ checkRevoked: false });
+  const principal = await authenticate(request(tokenFor({
+    tenant_id: undefined,
+    firebase: { tenant: "firebase-tenant-42" },
+  })));
+  assert.equal(principal.tenant_id, "firebase-tenant-42");
+});
+
 test("a token for a user with no custom roles defaults to member", async () => {
   const { authenticate } = makeAuthenticator({ checkRevoked: false });
   const principal = await authenticate(request(tokenFor({ roles: undefined, tenant_id: undefined })));
