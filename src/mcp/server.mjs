@@ -264,6 +264,9 @@ export function startMcpServer({ port, host, context, authToken, authenticateReq
   const requestAuthenticator = authenticateRequest || (projectId
     ? createFirebaseAuthenticator({ projectId, apiKey, checkRevoked: true })
     : undefined);
+  if (token && typeof requestAuthenticator === "function") {
+    throw new Error("configure either static MCP bearer authentication or a per-request identity resolver, not both");
+  }
 
   assertMcpBindPolicy(h, token || (typeof requestAuthenticator === "function" ? "request-resolver" : ""));
   const server = createMcpServer({
