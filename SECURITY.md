@@ -60,3 +60,8 @@ A secure release requires:
 ## Authentication handoff release blocker
 
 The Space deployment bridge currently accepts Firebase ID tokens in a GET query parameter, provisions/logs in with fixed or UID-derived passwords, and sets the DSH session cookie through JavaScript. Separately, Agentry's library bridge returns a DSH API key in a URL query parameter; the inspected Space Nginx configuration does not route to that Agentry endpoint. The public Space entrypoint also contains a known DSH admin-token fallback and persists a startup token into an autosaved token.txt file. See AUTH-HANDOFF-DESIGN.md. Rotate potentially exposed credentials, inspect the storage repository and history, and do not treat authentication as production-ready until both flows and deployment secrets are corrected and tested.
+
+
+## Kernel output redaction
+
+Shell and persistent-process output is bounded and now redacts values from environment variables whose names indicate tokens, API keys, secrets, passwords, credentials, authorization, or private keys. Common bearer-token and key/password assignment formats are also redacted. This is best-effort output hygiene: encoded, transformed, or otherwise undisclosed secrets may not be detected, and it does not replace an OS/container sandbox.

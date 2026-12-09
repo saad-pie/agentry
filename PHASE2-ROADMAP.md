@@ -83,7 +83,7 @@ Implementation status: MCP RBAC is enforced at tool entry and nested capability 
 - [x] Define the current arbitrary-execution policy: trusted loopback developer mode only, with no public reverse proxy/tunnel. [ ] Replace this with a sandboxed execution policy for remote multi-user use.
 - [ ] Enforce OS-level CPU, memory and disk quotas. Process counts, bounded output/logs and wall-clock limits exist in application code but do not replace OS quotas.
 - [x] Shell and persistent-process timeout/stop/reap now signal the complete POSIX process group; Windows uses direct-child fallback (integration verification pending).
-- [x] Bound process logs and shell output (per-process byte/line caps). [ ] Add structured secret redaction before logs are returned or persisted.
+- [x] Bound process logs and shell output (per-process byte/line caps); redact configured secret environment values and common bearer/key/password formats before logs are returned. [ ] Expand adversarial encoding and output-splitting coverage.
 - [x] Bound persistent-process restart loops (default 5, maximum 50) with capped exponential backoff; stopping cancels a pending restart (tests pending).
 - [ ] Harden path resolution against traversal, symlink races, and time-of-check/time-of-use gaps.
 - [ ] Ensure session roots cannot be replaced or redirected by symlinks.
