@@ -6,6 +6,7 @@ import { join, resolve, relative, isAbsolute } from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { CapabilityGraph } from "../graph.mjs";
+import { withFileLockSync } from "../storage/file_lock.mjs";
 
 function inside(root, file) {
   const rel = relative(root, file);
@@ -65,8 +66,9 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
     }
   }
 
-  const sharedGraph = new CapabilityGraph({ dir: root });
-  const existing = sharedGraph.getCapability(capability.id);
+  return withFileLockSync(join(root, ".shared-catalogue"), () => {
+    const sharedGraph = new CapabilityGraph({ dir: root });
+    const existing = sharedGraph.getCapability(capability.id);
   if (existing?.shared_version === contentDigest) return { published: true, already_published: true, capability_id: capability.id, shared_version: contentDigest };
   if (existing && Number(existing.promoted_at || 0) > Number(capability.promoted_at || 0)) {
     return { published: false, reason: "stale_promotion", capability_id: capability.id };
@@ -82,6 +84,7 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
     trial_passed_at: capability.trial_passed_at, promoted_at: capability.promoted_at,
     published_at: Date.now(),
   };
-  sharedGraph.putCapability(sharedNode);
-  return { published: true, capability_id: capability.id, shared_version: contentDigest, handler_file: filePath };
+    sharedGraph.putCapability(sharedNode);
+    return { published: true, capability_id: capability.id, shared_version: contentDigest, handler_file: filePath };
+  });
 }
