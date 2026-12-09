@@ -47,7 +47,7 @@ function writeOwner(ownerPath, payload) {
   }
 }
 
-export function withFileLockSync(targetPath, callback, {
+export function acquireFileLockSync(targetPath, {
   timeoutMs = 5000,
   staleMs = 60_000,
 } = {}) {
@@ -134,5 +134,24 @@ export function withFileLockSync(targetPath, callback, {
       try { unlinkSync(ownerPath); } catch {}
       try { rmdirSync(lockPath); } catch {}
     }
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const current = readOwner(ownerPath);
+    if (current?.token === token) {
+      try { unlinkSync(ownerPath); } catch {}
+      try { rmdirSync(lockPath); } catch {}
+    }
+  };
+}
+
+export function withFileLockSync(targetPath, callback, options = {}) {
+  const release = acquireFileLockSync(targetPath, options);
+  try {
+    return callback();
+  } finally {
+    release();
   }
 }

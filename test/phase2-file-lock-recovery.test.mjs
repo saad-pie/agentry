@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, utimesSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { withFileLockSync } from "../src/storage/file_lock.mjs";
+import { withFileLockSync, acquireFileLockSync } from "../src/storage/file_lock.mjs";
 
 function withTempRoot(t) {
   const root = mkdtempSync(join(tmpdir(), "agentry-file-lock-"));
@@ -84,4 +84,22 @@ test("a reused PID does not keep an abandoned lock alive", t => {
   withFileLockSync(target, () => { entered = true; }, { timeoutMs: 500, staleMs: 1 });
   assert.equal(entered, true);
   assert.equal(existsSync(lockPath), false);
+});
+
+
+test("an acquired file lock can be held across asynchronous work and released explicitly", t => {
+  const root = withTempRoot(t);
+  const target = join(root, "async-resource");
+  const release = acquireFileLockSync(target, { timeoutMs: 500 });
+  try {
+    assert.throws(
+      () => withFileLockSync(target, () => assert.fail("lock must remain held"), { timeoutMs: 100 }),
+      error => error.code === "LOCK_TIMEOUT",
+    );
+  } finally {
+    release();
+  }
+  let entered = false;
+  withFileLockSync(target, () => { entered = true; });
+  assert.equal(entered, true);
 });

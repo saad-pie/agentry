@@ -11,7 +11,7 @@
 //   input:  { capability_id, model_tier? }
 //   output: { ok, promoted, reason, capability_id, attempts, changes? }
 
-import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync, openSync, closeSync, writeSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { invalidateHandler } from "../invokers/in_process_js.mjs";
@@ -19,50 +19,20 @@ import { spawnSync } from "node:child_process";
 import { assertHandlerPath, assertSeedPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
 import { publishPromotedCapability } from "../runtime/shared_catalogue.mjs";
+import { acquireFileLockSync } from "../storage/file_lock.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120000;
 
 function acquirePromotionLock(graph, capabilityId) {
   const digest = createHash("sha256").update(capabilityId).digest("hex");
-  const lockPath = join(graph.dir, ".promotion-" + digest + ".lock");
-  const tryAcquire = () => {
-    const fd = openSync(lockPath, "wx", 0o600);
-    try {
-      writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), capability_id: capabilityId }));
-    } finally {
-      closeSync(fd);
-    }
-    return () => { try { unlinkSync(lockPath); } catch {} };
-  };
-
   try {
-    return tryAcquire();
-  } catch (e) {
-    if (e.code !== "EEXIST") throw e;
-  }
-
-  // Recover only a lock whose owner process is demonstrably gone. Do not
-  // steal a long-running LLM promotion merely because its timestamp aged.
-  try {
-    const owner = JSON.parse(readFileSync(lockPath, "utf8"));
-    if (Number.isInteger(owner.pid) && owner.pid > 0) {
-      try { process.kill(owner.pid, 0); return null; }
-      catch (e) { if (e.code !== "ESRCH") return null; }
-    } else if (Date.now() - statSync(lockPath).mtimeMs < 600000) {
-      return null;
-    }
-    unlinkSync(lockPath);
-    return tryAcquire();
-  } catch (e) {
-    if (e.code === "EEXIST") return null;
-    // A malformed stale lock may be removed; if that fails, fail closed.
-    try {
-      if (Date.now() - statSync(lockPath).mtimeMs >= 600000) {
-        unlinkSync(lockPath);
-        return tryAcquire();
-      }
-    } catch {}
-    return null;
+    return acquireFileLockSync(join(graph.dir, ".promotion-v2-" + digest), {
+      timeoutMs: 100,
+      staleMs: 600000,
+    });
+  } catch (error) {
+    if (error?.code === "LOCK_TIMEOUT") return null;
+    throw error;
   }
 }
 
