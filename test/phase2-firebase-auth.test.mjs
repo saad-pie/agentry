@@ -134,8 +134,9 @@ test("verified Firebase identity reaches MCP tool context without caller-supplie
     now: () => currentTime,
     keyResolver: async kid => kid === keyId ? publicKey : null,
   });
+  const toolName = "phase2_firebase_identity_" + Date.now();
   registerTool({
-    name: "phase2_firebase_identity_" + Date.now(),
+    name: toolName,
     inputSchema: { type: "object", properties: {} },
   }, async (_args, context) => ({
     output: {
@@ -144,8 +145,6 @@ test("verified Firebase identity reaches MCP tool context without caller-supplie
       roles: context.principal.roles,
     },
   }));
-  const toolName = [...(await import("../src/mcp/server.mjs")).listRegisteredTools()]
-    .find(name => name.startsWith("phase2_firebase_identity_") && !globalThis.__unused);
   const server = createMcpServer({ authenticateRequest: authenticate });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   try {
