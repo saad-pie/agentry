@@ -282,7 +282,8 @@ export class SessionStore {
     this.cleanupTrash({ retentionMs: trashRetentionMs, now });
     for (const session of expired) {
       if (!existsSync(session.root)) continue;
-      const archiveName = `${tenantDigest(session.tenant_id || "local")}-${session.id}-${now}`;
+      const ownerPart = session.user_id ? `-${userDigest(session.user_id)}` : "";
+      const archiveName = `${tenantDigest(session.tenant_id || "local")}${ownerPart}-${session.id}-${now}`;
       try {
         renameSync(session.root, join(this.trashRoot, archiveName));
       } catch (error) {
