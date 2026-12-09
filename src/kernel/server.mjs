@@ -15,13 +15,19 @@ import { ProcStore } from "./procs.mjs";
 import { assertKernelBindPolicy, parseKernelTenantTokens, resolveKernelTenant } from "./security.mjs";
 import { createRequestLimiter } from "../request_limiter.mjs";
 import { createRateLimiter } from "../rate_limiter.mjs";
+import { createFirebaseAuthenticator } from "../mcp/firebase_auth.mjs";
 
 const PORT = Number(process.env.AGENTRY_KERNEL_PORT || 7864);
 const HOST = process.env.AGENTRY_KERNEL_HOST || "127.0.0.1";
 const ROOT = process.env.AGENTRY_KERNEL_ROOT || "/tmp/home/.dsh/agentry-kernel";
 const AUTH_TOKEN = process.env.AGENTRY_KERNEL_AUTH_TOKEN || "";
 const TENANT_TOKENS = parseKernelTenantTokens(process.env.AGENTRY_KERNEL_TENANT_TOKENS || "");
-const AUTH_ENABLED = Boolean(AUTH_TOKEN || Object.keys(TENANT_TOKENS).length);
+const FIREBASE_PROJECT_ID = process.env.AGENTRY_FIREBASE_PROJECT_ID || "";
+const FIREBASE_API_KEY = process.env.AGENTRY_FIREBASE_API_KEY || "";
+const FIREBASE_AUTHENTICATOR = FIREBASE_PROJECT_ID
+  ? createFirebaseAuthenticator({ projectId: FIREBASE_PROJECT_ID, apiKey: FIREBASE_API_KEY, checkRevoked: true })
+  : null;
+const AUTH_ENABLED = Boolean(AUTH_TOKEN || Object.keys(TENANT_TOKENS).length || FIREBASE_AUTHENTICATOR);
 assertKernelBindPolicy(HOST, AUTH_ENABLED ? "configured" : "");
 
 const sessions = new SessionStore({ root: ROOT });
@@ -118,15 +124,33 @@ const server = createServer(async (req, res) => {
   if (!release) return send(res, 503, { error: { code: "SERVER_BUSY", message: "too many active requests" } });
   res.once("finish", release);
   res.once("close", release);
-  const tenantId = resolveKernelTenant(req.headers.authorization, {
-    authToken: AUTH_TOKEN,
-    tenantTokens: TENANT_TOKENS,
-    defaultTenantId: process.env.AGENTRY_KERNEL_TENANT_ID || "default",
-  });
+  let principal = null;
+  let tenantId = null;
+  try {
+    if (FIREBASE_AUTHENTICATOR) {
+      principal = await FIREBASE_AUTHENTICATOR(req);
+      tenantId = principal.tenant_id;
+    } else {
+      tenantId = resolveKernelTenant(req.headers.authorization, {
+        authToken: AUTH_TOKEN,
+        tenantTokens: TENANT_TOKENS,
+        defaultTenantId: process.env.AGENTRY_KERNEL_TENANT_ID || "default",
+      });
+      if (tenantId) {
+        principal = { tenant_id: tenantId, user_id: "kernel-service", roles: ["service"] };
+      }
+    }
+  } catch {
+    return send(res, 401, { error: { code: "UNAUTHORIZED", message: "valid bearer token required" } });
+  }
   if (!tenantId) {
     return send(res, 401, { error: { code: "UNAUTHORIZED", message: "valid bearer token required" } });
   }
-  if (!allowTenantClient(`${tenantId}:${req.socket.remoteAddress || "unknown"}`)) {
+  if (principal && !principal.roles.some(role => ["owner", "admin", "service"].includes(role))) {
+    return send(res, 403, { error: { code: "FORBIDDEN", message: "principal role cannot access the kernel API" } });
+  }
+  const principalKey = principal ? `${principal.tenant_id}:${principal.user_id}` : tenantId;
+  if (!allowTenantClient(`${principalKey}:${req.socket.remoteAddress || "unknown"}`)) {
     return send(res, 429, { error: { code: "RATE_LIMITED", message: "request rate limit exceeded" } });
   }
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
@@ -136,7 +160,9 @@ const server = createServer(async (req, res) => {
 
   if (!handler) return send(res, 404, { error: { code: "NOT_FOUND", message: `no route: ${key}` } });
 
-  const tenantSessions = sessions.forTenant(tenantId);
+  const tenantSessions = principal
+    ? sessions.forPrincipal(principal)
+    : sessions.forTenant(tenantId);
   if (!tenantSessions.get("default")) tenantSessions.create({ id: "default" });
 
   try {
