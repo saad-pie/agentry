@@ -51,7 +51,9 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
   const idDigest = createHash("sha256").update(capability.id).digest("hex").slice(0, 24);
   const contentDigest = createHash("sha256").update(source).digest("hex");
   const filePath = join(handlersReal, idDigest + "-" + contentDigest.slice(0, 24) + ".mjs");
-  const tempPath = filePath + ".tmp-" + process.pid + "-" + Date.now();
+  // Keep the temporary filename's final extension as .mjs so Node --check
+  // parses it as an ES module on all supported Node versions.
+  const tempPath = join(handlersReal, "." + idDigest + "-" + process.pid + "-" + Date.now() + ".tmp.mjs");
   if (!existsSync(filePath)) {
     writeFileSync(tempPath, source, { encoding: "utf8", flag: "wx", mode: 0o600 });
     const check = spawnSync(process.execPath, ["--check", tempPath], { encoding: "utf8", timeout: 15000 });
@@ -74,16 +76,16 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
       return { published: false, reason: "stale_promotion", capability_id: capability.id };
     }
     const sharedNode = {
-    id: capability.id, kind: capability.kind, handler: capability.handler || capability.id,
-    handler_file: filePath, invoked_via: capability.invoked_via,
-    accepts: capability.accepts || null, produces: capability.produces || null,
-    requires: capability.requires || null, kernel_language: capability.kernel_language || null,
-    cost: capability.cost || {}, limits: capability.limits || {},
-    reliability: capability.reliability || null, source: "shared:promoted",
-    tier: "shared", shared: true, shared_version: contentDigest,
-    trial_passed_at: capability.trial_passed_at, promoted_at: capability.promoted_at,
-    published_at: Date.now(),
-  };
+      id: capability.id, kind: capability.kind, handler: capability.handler || capability.id,
+      handler_file: filePath, invoked_via: capability.invoked_via,
+      accepts: capability.accepts || null, produces: capability.produces || null,
+      requires: capability.requires || null, kernel_language: capability.kernel_language || null,
+      cost: capability.cost || {}, limits: capability.limits || {},
+      reliability: capability.reliability || null, source: "shared:promoted",
+      tier: "shared", shared: true, shared_version: contentDigest,
+      trial_passed_at: capability.trial_passed_at, promoted_at: capability.promoted_at,
+      published_at: Date.now(),
+    };
     sharedGraph.putCapability(sharedNode);
     return { published: true, capability_id: capability.id, shared_version: contentDigest, handler_file: filePath };
   });
