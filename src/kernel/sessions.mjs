@@ -43,6 +43,8 @@ export class SessionStore {
     mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
     if (lstatSync(sessionsDir).isSymbolicLink()) throw new Error("session index directory cannot be a symbolic link");
     chmodSync(sessionsDir, 0o700);
+    this.sessionsDirReal = realpathSync(sessionsDir);
+    if (relative(this.rootReal, this.sessionsDirReal).startsWith("..")) throw new Error("session index directory escapes configured root");
     mkdirSync(this.workRoot, { recursive: true, mode: 0o700 });
     if (lstatSync(this.workRoot).isSymbolicLink()) throw new Error("session work root cannot be a symbolic link");
     chmodSync(this.workRoot, 0o700);
@@ -92,8 +94,27 @@ export class SessionStore {
     return real;
   }
 
+  _assertStoreRoots() {
+    const roots = [
+      [this.root, this.rootReal, "session store root"],
+      [join(this.root, SESSION_DIR_NAME), this.sessionsDirReal, "session index directory"],
+      [this.workRoot, this.workRootReal, "session work root"],
+      [this.trashRoot, this.trashRootReal, "session trash root"],
+    ];
+    for (const [path, expectedReal, label] of roots) {
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink() || !stat.isDirectory() || realpathSync(path) !== expectedReal) {
+        const error = new Error(`${label} was replaced or redirected`);
+        error.code = "STORAGE_PATH_INVALID";
+        throw error;
+      }
+    }
+  }
+
   _withStoreLock(callback) {
+    this._assertStoreRoots();
     return withFileLockSync(this.sessionsFile, () => {
+      this._assertStoreRoots();
       this._cache = this._load();
       return callback();
     });
@@ -328,6 +349,9 @@ export class SessionStore {
     now = Date.now(),
   } = {}) {
     return this._withStoreLock(() => {
+    // Validate and prune the archive area before removing any session index
+    // entries, so a replaced trash root cannot orphan live workspaces.
+    this.cleanupTrash({ retentionMs: trashRetentionMs, now });
     const reaped = [];
     const expired = [];
     const previousCache = this._cache;
@@ -352,9 +376,7 @@ export class SessionStore {
         throw error;
       }
     }
-    // Prune previously archived workspaces before creating this pass's
-    // archives, so a future timestamp cannot delete fresh archives.
-    this.cleanupTrash({ retentionMs: trashRetentionMs, now });
+    // Previously archived workspaces were pruned before mutating the index.
     for (const session of expired) {
       if (!existsSync(session.root)) continue;
       const ownerPart = session.user_id ? `-${userDigest(session.user_id)}` : "";
