@@ -57,12 +57,26 @@ test("DSH-verified dynamic handler files cannot bypass the boundary by using an 
   assert.match(result.error.message, /OS\\/container sandbox/);
 });
 
+test("unlabelled dynamic handler files outside the built-in source tree fail closed", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-unlabelled-handler-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const capability = {
+    id: "generated.unlabelled",
+    handler_file: join(dir, "generated", "handler.mjs"),
+    invoked_via: "invoker.in_process_js",
+  };
+  const result = await invoke(makeDeps(capability, dir), capability.id, {});
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "FORBIDDEN");
+});
+
 test("built-in capabilities are not rejected by the generated-handler boundary", async t => {
   const dir = mkdtempSync(join(tmpdir(), "agentry-builtin-boundary-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const capability = {
     id: "agentry.check",
     source: "builtin",
+    handler_file: join(dir, "src", "handlers", "trusted.mjs"),
     invoked_via: "not-registered",
   };
   const result = await invoke(makeDeps(capability, dir), capability.id, {});

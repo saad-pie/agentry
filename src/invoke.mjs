@@ -27,16 +27,18 @@ function isWithinPath(root, candidate) {
 
 function requiresGeneratedHandlerSandbox(capability, config) {
   if (capability.shared === true || capability.source === "shared:promoted") return true;
-  // A handler_file is dynamically loaded code, regardless of its source
-  // label or where it is stored. Provenance labels are not a trust boundary.
-  if (typeof capability.handler_file === "string" && capability.handler_file.length > 0) return true;
-  if (typeof config?.dir === "string" && typeof capability.handler_file === "string") {
-    const generatedRoot = resolve(config.dir, "agentry-synthesized", "handlers");
-    if (isWithinPath(generatedRoot, capability.handler_file)) return true;
-  }
-  return capability.source === "generated" || capability.source === "synthesized"
+  if (capability.source === "generated" || capability.source === "synthesized"
     || capability.source === "dsh_synth:verified"
-    || capability.source === "synthesized:agentry.synthesize";
+    || capability.source === "synthesized:agentry.synthesize") return true;
+
+  if (typeof capability.handler_file === "string" && capability.handler_file.length > 0) {
+    // Only repository-owned built-in handler files are trusted in-process.
+    // Dynamically loaded handlers elsewhere require an OS/container worker.
+    if (typeof config?.dir !== "string") return true;
+    const trustedBuiltinRoot = resolve(config.dir, "src", "handlers");
+    return !isWithinPath(trustedBuiltinRoot, capability.handler_file);
+  }
+  return false;
 }
 
 export function registerInvoker(id, fn) {
