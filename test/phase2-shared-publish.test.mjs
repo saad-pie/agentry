@@ -17,7 +17,7 @@ test("a promoted and trial-passed handler is published to the shared catalogue",
   const handlerPath = join(handlersDir, "tool.mjs");
   writeFileSync(handlerPath, "export default async function handler() { return { output: { ok: true } }; }");
   const result = publishPromotedCapability({
-    config: { dir: tenantDir, sharedCapabilitiesDir: sharedDir },
+    config: { dir: tenantDir, sharedCapabilitiesDir: sharedDir, tenantId: "tenant-a", userId: "alice" },
     capability: {
       id: "tool.example", kind: "tool", tier: "durable",
       promoted_at: 200, trial_passed_at: 100,
@@ -48,7 +48,7 @@ test("unverified and secret-bearing handlers are not published", t => {
   mkdirSync(handlersDir, { recursive: true });
   const handlerPath = join(handlersDir, "unsafe.mjs");
   writeFileSync(handlerPath, 'export const api_key = "sk-abcdefghijklmnopqrstuvwxyz123456";');
-  const config = { dir: tenantDir, sharedCapabilitiesDir: join(root, "shared") };
+  const config = { dir: tenantDir, sharedCapabilitiesDir: join(root, "shared"), tenantId: "tenant-a", userId: "alice" };
   assert.equal(publishPromotedCapability({
     config, capability: { id: "tool.unsafe", tier: "ephemeral" }, handlerPath,
   }).reason, "promotion_not_verified");
@@ -57,4 +57,54 @@ test("unverified and secret-bearing handlers are not published", t => {
     capability: { id: "tool.unsafe", kind: "tool", tier: "durable", promoted_at: 200, trial_passed_at: 100, invoked_via: "invoker.in_process_js" },
     handlerPath,
   }).reason, "possible_embedded_secret");
+});
+
+
+test("a different tenant or user cannot replace an existing shared capability ID", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-shared-conflict-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sharedDir = join(root, "shared");
+  const publish = (tenantId, userId, source, promotedAt) => {
+    const dir = join(root, tenantId, userId);
+    const handlerDir = join(dir, "agentry-synthesized", "handlers");
+    mkdirSync(handlerDir, { recursive: true });
+    const handlerPath = join(handlerDir, "tool.mjs");
+    writeFileSync(handlerPath, source);
+    return publishPromotedCapability({
+      config: { dir, sharedCapabilitiesDir: sharedDir, tenantId, userId },
+      capability: {
+        id: "tool.globally-named", kind: "tool", tier: "durable",
+        promoted_at: promotedAt, trial_passed_at: promotedAt - 1,
+        invoked_via: "invoker.in_process_js",
+      },
+      handlerPath,
+    });
+  };
+  const firstSource = "export default async function handler() { return { output: { owner: 'alice' } }; }";
+  const secondSource = "export default async function handler() { return { output: { owner: 'bob' } }; }";
+  assert.equal(publish("tenant-a", "alice", firstSource, 200).published, true);
+  assert.deepEqual(
+    { published: publish("tenant-b", "bob", secondSource, 300).published, reason: publish("tenant-b", "bob", secondSource, 301).reason },
+    { published: false, reason: "shared_id_conflict" },
+  );
+  const shared = new CapabilityGraph({ dir: sharedDir }).getCapability("tool.globally-named");
+  assert.equal(shared.published_by_tenant, "tenant-a");
+  assert.equal(shared.published_by_user, "alice");
+  assert.equal(readFileSync(shared.handler_file, "utf8"), firstSource);
+});
+
+test("shared publication requires a verified tenant and user publisher identity", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-shared-no-identity-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, "tenant");
+  const handlerDir = join(dir, "agentry-synthesized", "handlers");
+  mkdirSync(handlerDir, { recursive: true });
+  const handlerPath = join(handlerDir, "tool.mjs");
+  writeFileSync(handlerPath, "export default async function handler() { return { output: true }; }");
+  const result = publishPromotedCapability({
+    config: { dir, sharedCapabilitiesDir: join(root, "shared") },
+    capability: { id: "tool.no-identity", kind: "tool", tier: "durable", promoted_at: 2, trial_passed_at: 1, invoked_via: "invoker.in_process_js" },
+    handlerPath,
+  });
+  assert.equal(result.reason, "publisher_identity_missing");
 });

@@ -68,12 +68,27 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
     }
   }
 
+  const publisherTenant = typeof config.tenantId === "string" ? config.tenantId : "";
+  const publisherUser = typeof config.userId === "string" ? config.userId : "";
+  if (!publisherTenant || !publisherUser) {
+    return { published: false, reason: "publisher_identity_missing" };
+  }
+
   return withFileLockSync(join(root, ".shared-catalogue"), () => {
     const sharedGraph = new CapabilityGraph({ dir: root });
     const existing = sharedGraph.getCapability(capability.id);
-    if (existing?.shared_version === contentDigest) return { published: true, already_published: true, capability_id: capability.id, shared_version: contentDigest };
-    if (existing && Number(existing.promoted_at || 0) > Number(capability.promoted_at || 0)) {
-      return { published: false, reason: "stale_promotion", capability_id: capability.id };
+    if (existing?.shared_version === contentDigest) {
+      return { published: true, already_published: true, capability_id: capability.id, shared_version: contentDigest };
+    }
+    if (existing) {
+      const samePublisher = existing.published_by_tenant === publisherTenant
+        && existing.published_by_user === publisherUser;
+      if (!samePublisher) {
+        return { published: false, reason: "shared_id_conflict", capability_id: capability.id };
+      }
+      if (Number(capability.promoted_at || 0) <= Number(existing.promoted_at || 0)) {
+        return { published: false, reason: "stale_promotion", capability_id: capability.id };
+      }
     }
     const sharedNode = {
       id: capability.id, kind: capability.kind, handler: capability.handler || capability.id,
@@ -83,6 +98,7 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
       cost: capability.cost || {}, limits: capability.limits || {},
       reliability: capability.reliability || null, source: "shared:promoted",
       tier: "shared", shared: true, shared_version: contentDigest,
+      published_by_tenant: publisherTenant, published_by_user: publisherUser,
       trial_passed_at: capability.trial_passed_at, promoted_at: capability.promoted_at,
       published_at: Date.now(),
     };
