@@ -7,7 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { buildSessionChildEnv } from "./child_env.mjs";
+import { buildSessionChildEnv, collectSecretValues, redactSensitiveText } from "./child_env.mjs";
 import { signalProcessTree } from "./process_tree.mjs";
 
 const MAX_LOG_LINES = 5000;
@@ -68,10 +68,11 @@ export class ProcStore {
     const id = `proc_${randomBytes(6).toString("hex")}`;
     const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
     const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
+    const secretValues = collectSecretValues(mergedEnv);
 
     const rec = {
       id, session, tenant_id: s.tenant_id || "local", name: name || cmd,
-      cmd, args, cwd: absCwd, env: mergedEnv,
+      cmd, args, cwd: absCwd, env: mergedEnv, secretValues,
       restart,
       max_restarts: Math.max(0, Math.min(50, Number(max_restarts) || 0)),
       restart_delay_ms: Math.max(100, Math.min(30000, Number(restart_delay_ms) || 1000)),
@@ -96,7 +97,7 @@ export class ProcStore {
       rec.state = "running";
 
       const push = (stream, chunk) => {
-        const text = chunk.toString("utf8");
+        const text = redactSensitiveText(chunk.toString("utf8"), rec.secretValues);
         for (const line of text.split("\n")) {
           if (line === "" && !text.endsWith("\n")) continue;
           const entry = { at: Date.now(), stream, line: line.slice(0, MAX_LOG_LINE_BYTES) };

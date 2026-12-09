@@ -7,7 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { buildSessionChildEnv } from "./child_env.mjs";
+import { buildSessionChildEnv, collectSecretValues, redactSensitiveText } from "./child_env.mjs";
 import { signalProcessTree } from "./process_tree.mjs";
 
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;  // 1 MB per stream per process
@@ -46,10 +46,12 @@ export class ShellStore {
 
     const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
     const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
+    const secretValues = collectSecretValues(mergedEnv);
 
     const child = spawn(cmd, args, {
       cwd: absCwd,
       env: mergedEnv,
+      secretValues,
       stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
     });
@@ -164,8 +166,8 @@ export class ShellStore {
 
   _snapshot(rec) {
     // Consume the buffers on read so the caller gets new output only.
-    const stdout = rec.stdout.toString("utf8");
-    const stderr = rec.stderr.toString("utf8");
+    const stdout = redactSensitiveText(rec.stdout.toString("utf8"), rec.secretValues);
+    const stderr = redactSensitiveText(rec.stderr.toString("utf8"), rec.secretValues);
     rec.stdout = Buffer.alloc(0);
     rec.stderr = Buffer.alloc(0);
     return {
