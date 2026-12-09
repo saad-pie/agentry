@@ -45,8 +45,8 @@ test("tenant runtime registry rejects empty and control-character tenant identif
   try {
     await assert.rejects(registry.get(""), error => error.code === "INVALID_TENANT");
     await assert.rejects(registry.get("bad\nname"), error => error.code === "INVALID_TENANT");
-    await assert.rejects(registry.get("tenant-a", "bad\\nuser"), error => error.code === "INVALID_USER");
-    await assert.rejects(registry.get("tenant-a", "bad\\u007fuser"), error => error.code === "INVALID_USER");
+    await assert.rejects(registry.get("tenant-a", "bad\nuser"), error => error.code === "INVALID_USER");
+    await assert.rejects(registry.get("tenant-a", "bad\u007fuser"), error => error.code === "INVALID_USER");
   } finally {
     registry.close();
     rmSync(baseDir, { recursive: true, force: true });
