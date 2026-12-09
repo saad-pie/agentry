@@ -4,10 +4,10 @@
 
 **Agentry is not currently certified for untrusted multi-tenant deployment.** The following are release blockers, not optional hardening:
 
-1. Generated JavaScript handlers still run in-process in trusted loopback developer mode and are not confined by the child-process environment allowlist. Authenticated MCP invocations of tenant-generated/shared handlers now fail closed with a sandbox-required denial, but the OS/container worker is not implemented.
+1. Generated JavaScript handlers are now denied at the central invoke boundary for every caller until an OS/container worker exists. Built-in trusted handlers still run in-process; arbitrary kernel execution remains available only in trusted loopback developer mode.
 2. Authentication handoff remains a release blocker. The Agentry library bridge's unsafe provisioning route is now disabled and returns a generic 503 until a DSH one-time handoff contract exists. The separate Space deployment bridge still has an unsafe GET-token / JavaScript-cookie flow and lives outside this repository; it has not been remediated here.
-3. The auth bridge is not yet connected to a production identity-to-MCP-principal resolver and kernel tenant-token issuer.
-4. Node path checks and symlink defenses reduce risk but do not provide race-free OS-level filesystem isolation.
+3. MCP now has a Firebase ID-token verifier and `startMcpServer` wires it when Firebase project/API-key configuration is supplied. The kernel request path also maps verified Firebase principals into user-scoped sessions/processes, but authenticated kernel startup remains blocked until sandbox integration. Production Firebase configuration, full-suite verification and deployment rollout are still pending.
+4. Kernel filesystem operations now reject symlinked path components during reads, lists and writes, but Node path-based checks do not provide race-free OS-level filesystem isolation.
 5. CPU, memory, disk, process and network-egress quotas are not yet enforced by an OS/container boundary.
 
 Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until these blockers are resolved and adversarial tests pass.
@@ -35,7 +35,15 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 - The separate public Space deployment entrypoint has a known admin-token fallback and token-persistence behavior documented in `AUTH-HANDOFF-DESIGN.md`; the actual deployment override and any previously exposed credentials still require verification and rotation.
 - Never place DSH API keys, bearer tokens, provider keys or session secrets in logs, URLs, referrers or analytics.
 - A trusted principal must be derived from verified credentials, never from a caller-supplied tenant field.
-- User identity and roles are enforced by the MCP RBAC policy and user-scoped runtime selection. The new isolation tests still require a fresh CI run and adversarial deployment verification.
+- Firebase ID tokens are verified using Google's RS256 signing certificates, exact project issuer/audience, subject and time claims, plus Identity Toolkit user lookup for disabled/revoked-user checks. Signed tenant/role claims become the immutable MCP principal; absent roles default to member.
+- Kernel sessions/workspaces and shell/persistent processes have tenant+user ownership scopes. The kernel server uses the Firebase principal to select that scope, but its startup gate prevents authenticated execution until a sandbox provider is integrated.
+- User identity and roles are enforced by the MCP RBAC policy and user-scoped runtime selection. The new tests still require a fresh full-suite CI run and adversarial deployment verification.
+
+## Firebase identity configuration
+
+For MCP, set `AGENTRY_FIREBASE_PROJECT_ID` and `AGENTRY_FIREBASE_API_KEY` in the server environment. When a project ID is present, `startMcpServer` uses the Firebase verifier instead of static bearer authentication. Do not configure a static `AGENTRY_MCP_AUTH_TOKEN` at the same time as a per-request resolver. The API key is used server-side for Identity Toolkit user lookup; it is not a substitute for signature verification.
+
+The verifier derives `user_id` from the signed Firebase `sub`, uses a signed app `tenant_id` claim or Firebase Authentication tenant claim when present, and otherwise isolates users under a project-scoped tenant. Only the signed `owner`, `admin`, `member`, and `service` role values are accepted; no recognized role defaults to `member`. Kernel Firebase routing uses the same environment variables but startup deliberately fails closed until an OS/container sandbox provider is integrated.
 
 ## Data integrity and recovery
 
@@ -50,7 +58,7 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 A secure release requires:
 - OS/container-isolated generated handler execution with explicit filesystem mounts, network egress policy and resource limits;
 - a short-lived, one-time DSH credential exchange instead of query-string tokens;
-- production identity verification, revocation and tenant-token issuance;
+- production Firebase project/API-key configuration, verified revocation behavior, and authenticated kernel enablement only after sandbox readiness;
 - adversarial two-tenant tests for reads, writes, invocation, artifacts, events, watchers and background work;
 - filesystem race and crash-recovery tests on supported deployment platforms;
 - full Node 22 CI, test, lint, package and dependency-audit evidence;
