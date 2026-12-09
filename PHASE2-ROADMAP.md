@@ -34,7 +34,11 @@ Implementation status: central RBAC enforcement, a read-only shared capability g
 
 - [x] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID (`src/mcp/principal.mjs`).
 - [x] Define an explicit RBAC matrix for owner/admin/member/service roles (`src/mcp/authorization.mjs`).
-- [x] Enforce role checks at MCP tool and privileged capability invocation boundaries; nested invocations preserve the authenticated principal.\n  - `owner`/`admin`: all MCP tools and privileged build/adopt/promote/retire/trial capabilities.\n  - `member`: reason/check/search/invoke/status/trace; no direct build or lifecycle mutation.\n  - `service`: invoke tool only; no build or lifecycle mutation.\n  - Missing/unknown roles fail closed for authenticated requests; trusted in-process calls without a principal retain local orchestration behavior.
+- [x] Enforce role checks at MCP tool and capability invocation boundaries; nested invocations preserve the authenticated principal.
+  - `owner`/`admin`: all MCP tools and privileged build/adopt/promote/retire/trial capabilities.
+  - `member`: reason/check/search/invoke/status/trace; no direct build or lifecycle mutation.
+  - `service`: invoke tool only; internal Agentry lifecycle capabilities are denied except the explicit gap-reporting and read-only allowlist.
+  - Unknown internal Agentry capabilities fail closed for authenticated non-admin principals; trusted in-process calls without a principal retain local orchestration behavior.
 - [x] Enforce remote MCP authentication through a static bearer token or trusted `authenticateRequest(req)` resolver. Credential signature/issuer/audience/expiry/revocation validation remains the embedding resolver's responsibility.
 - [ ] Derive tenant identity from verified credentials only; never trust a caller-supplied tenant field.
 - [x] Propagate principal metadata through MCP tools and nested invokes; watcher notification invocation now retains the owning runtime tenant. Discovery/background-task propagation still needs an end-to-end audit.
