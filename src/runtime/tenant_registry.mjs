@@ -43,7 +43,7 @@ export class TenantRuntimeRegistry {
   }
 
   _userDir(tenantId, userId) {
-    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId)) {
+    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\u0000-\u001f\u007f]/.test(userId)) {
       const error = new Error("authenticated user_id must be a non-empty string of at most 256 characters");
       error.code = "INVALID_USER";
       throw error;
@@ -81,7 +81,7 @@ export class TenantRuntimeRegistry {
   async get(tenantId, userId = null) {
     if (this.closed) throw new Error("tenant runtime registry is closed");
     this._tenantDir(tenantId);
-    if (userId !== null && (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId))) {
+    if (userId !== null && (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\u0000-\u001f\u007f]/.test(userId))) {
       const error = new Error("authenticated user_id must be a non-empty string of at most 256 characters");
       error.code = "INVALID_USER";
       throw error;
