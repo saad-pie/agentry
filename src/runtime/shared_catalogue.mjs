@@ -23,6 +23,12 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
   if (!capability || capability.tier !== "durable" || !capability.promoted_at || !capability.trial_passed_at) {
     return { published: false, reason: "promotion_not_verified" };
   }
+  if (typeof capability.id !== "string" || capability.id.startsWith("agentry.")) {
+    return { published: false, reason: "reserved_capability_id" };
+  }
+  if (capability.invoked_via !== "invoker.in_process_js") {
+    return { published: false, reason: "unsupported_invoker" };
+  }
   const tenantHandlers = realpathSync(join(config.dir, "agentry-synthesized", "handlers"));
   const sourcePath = realpathSync(handlerPath);
   if (!inside(tenantHandlers, sourcePath)) return { published: false, reason: "handler_not_tenant_generated" };
