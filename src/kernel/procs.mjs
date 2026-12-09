@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { buildSessionChildEnv, collectSecretValues, redactSensitiveText } from "./child_env.mjs";
 import { signalProcessTree } from "./process_tree.mjs";
+import { sessionOwnershipKey } from "./sessions.mjs";
 
 const MAX_LOG_LINES = 5000;
 const MAX_LOG_BYTES = 1 * 1024 * 1024;
@@ -29,7 +30,7 @@ export class ProcStore {
   activeSessionIds() {
     return new Set(Array.from(this.procs.values())
       .filter(p => ["starting", "running", "restarting", "stopping"].includes(p.state))
-      .map(p => p.session));
+      .map(p => sessionOwnershipKey({ session: p.session, tenant_id: p.tenant_id, user_id: p.user_id })));
   }
 
   reap(now = Date.now()) {

@@ -7,6 +7,33 @@ import { SessionStore } from "../src/kernel/sessions.mjs";
 import { ProcStore } from "../src/kernel/procs.mjs";
 import { ShellStore } from "../src/kernel/shell.mjs";
 
+test("active processes protect only the owning user's same-named session from reaping", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-kernel-reap-principal-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sessions = new SessionStore({ root });
+  const alice = sessions.forPrincipal({ tenant_id: "tenant-a", user_id: "alice" });
+  const bob = sessions.forPrincipal({ tenant_id: "tenant-a", user_id: "bob" });
+  alice.create({ id: "shared-name" });
+  bob.create({ id: "shared-name" });
+  const procs = new ProcStore();
+  const created = procs.start(alice, {
+    session: "shared-name",
+    cmd: process.execPath,
+    args: ["-e", "setTimeout(() => {}, 5000)"],
+  });
+  t.after(() => { try { procs.stop(alice, { session: "shared-name", proc_id: created.proc_id }); } catch {} });
+  const protectedSessionKeys = procs.activeSessionIds();
+  const reaped = sessions.reap({
+    protectedSessionKeys,
+    now: Date.now() + 10 * 24 * 60 * 60 * 1000,
+    maxAgeMs: 1,
+    idleMs: 1,
+  });
+  assert.equal(alice.get("shared-name") !== null, true);
+  assert.equal(bob.get("shared-name"), null);
+  assert.equal(reaped.length, 1);
+});
+
 test("persistent kernel processes are isolated by tenant and user", async t => {
   const root = mkdtempSync(join(tmpdir(), "agentry-kernel-proc-principal-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

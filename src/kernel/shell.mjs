@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { buildSessionChildEnv, collectSecretValues, redactSensitiveText } from "./child_env.mjs";
 import { signalProcessTree } from "./process_tree.mjs";
+import { sessionOwnershipKey } from "./sessions.mjs";
 
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;  // 1 MB per stream per process
 const MAX_CONCURRENT_PROCS = 8;
@@ -26,7 +27,7 @@ export class ShellStore {
   }
 
   activeSessionIds() {
-    return new Set(Array.from(this.processes.values()).filter(p => !p.done).map(p => p.session));
+    return new Set(Array.from(this.processes.values()).filter(p => !p.done).map(p => sessionOwnershipKey({ session: p.session, tenant_id: p.tenant_id, user_id: p.user_id })));
   }
 
   spawn(sessions, { session, cmd, args = [], cwd, env = {}, timeout_ms = 30000 }) {

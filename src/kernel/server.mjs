@@ -195,11 +195,11 @@ setInterval(() => {
   shell.reap();
   try {
     procs.reap();
-    const protectedSessionIds = new Set([
+    const protectedSessionKeys = new Set([
       ...shell.activeSessionIds(),
       ...procs.activeSessionIds(),
     ]);
-    const _reaped = sessions.reap({ protectedSessionIds });
+    const _reaped = sessions.reap({ protectedSessionKeys });
     if (_reaped.length > 0) console.log("[kernel] reaped", _reaped.length, "idle sessions");
   } catch (e) {
     console.error("[kernel] session reap failed:", e.message);

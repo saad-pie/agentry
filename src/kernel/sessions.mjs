@@ -17,6 +17,10 @@ function userDigest(userId) {
   return createHash("sha256").update(String(userId)).digest("hex");
 }
 
+export function sessionOwnershipKey({ session, tenant_id, user_id }) {
+  return JSON.stringify([tenant_id || "local", user_id || null, session]);
+}
+
 function sessionKey(id, tenantId = "local", userId = null) {
   if (userId !== null) return tenantDigest(tenantId) + ":" + userDigest(userId) + ":" + id;
   return tenantId === "local" ? id : tenantDigest(tenantId) + ":" + id;
@@ -251,6 +255,7 @@ export class SessionStore {
     idleMs = 60 * 60 * 1000,
     trashRetentionMs = 7 * 24 * 60 * 60 * 1000,
     protectedSessionIds = new Set(),
+    protectedSessionKeys = new Set(),
     now = Date.now(),
   } = {}) {
     return this._withStoreLock(() => {
@@ -259,7 +264,8 @@ export class SessionStore {
     const previousCache = this._cache;
     const nextCache = new Map(previousCache);
     for (const [key, s] of previousCache.entries()) {
-      if (s.id === "default" || protectedSessionIds.has(s.id)) continue;
+      if (s.id === "default" || protectedSessionIds.has(s.id)
+        || protectedSessionKeys.has(sessionOwnershipKey({ session: s.id, tenant_id: s.tenant_id, user_id: s.user_id }))) continue;
       const _created = s.created_at || 0;
       const _lastUsed = s.last_used_at || _created;
       if (now - _created < maxAgeMs) continue;
