@@ -35,3 +35,55 @@ test("MCP authenticateRequest supplies a verified principal to tool handlers", a
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+
+test("static bearer auth requires a trusted fixed principal", () => {
+  assert.throws(
+    () => createMcpServer({ authToken: "static-token" }),
+    /requires a trusted context\.principal/,
+  );
+  assert.doesNotThrow(() => createMcpServer({
+    authToken: "static-token",
+    context: { principal: { tenant_id: "tenant-static", user_id: "service-user", roles: ["service"] } },
+  }));
+});
+
+test("per-request authentication switches principals and rejects expired or revoked credentials", async () => {
+  const { registerTool } = await import("../src/mcp/server.mjs");
+  registerTool({ name: "phase2_whoami", inputSchema: { type: "object", properties: {} } }, async (_args, ctx) => ({
+    output: { tenant_id: ctx.principal.tenant_id, user_id: ctx.principal.user_id },
+  }));
+  const server = createMcpServer({
+    authenticateRequest: async req => {
+      const token = req.headers.authorization;
+      if (token === "Bearer user-a") return { tenant_id: "tenant-a", user_id: "alice", roles: ["member"] };
+      if (token === "Bearer user-b") return { tenant_id: "tenant-a", user_id: "bob", roles: ["member"] };
+      throw new Error("expired or revoked credential");
+    },
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = "http://127.0.0.1:" + server.address().port;
+  const call = async token => {
+    const response = await fetch(base + "/mcp", {
+      method: "POST",
+      headers: { authorization: token, "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "phase2_whoami", arguments: {} },
+      }),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  try {
+    const alice = await call("Bearer user-a");
+    const bob = await call("Bearer user-b");
+    const revoked = await call("Bearer revoked");
+    assert.equal(alice.status, 200);
+    assert.deepEqual(JSON.parse(alice.body.result.content[0].text), { tenant_id: "tenant-a", user_id: "alice" });
+    assert.equal(bob.status, 200);
+    assert.deepEqual(JSON.parse(bob.body.result.content[0].text), { tenant_id: "tenant-a", user_id: "bob" });
+    assert.equal(revoked.status, 401);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

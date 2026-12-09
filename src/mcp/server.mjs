@@ -111,6 +111,10 @@ async function handleRpc(method, params, ctx) {
 
 export function createMcpServer({ context = {}, authToken, authenticateRequest, allowedOrigins = [] } = {}) {
   const sessions = new Set();
+  const basePrincipal = context.principal ? normalizePrincipal(context.principal) : null;
+  if (authToken && typeof authenticateRequest !== "function" && !basePrincipal) {
+    throw new Error("Static MCP bearer authentication requires a trusted context.principal; use authenticateRequest for per-user identity");
+  }
   const acquireRequest = createRequestLimiter(64);
   const allowClient = createRateLimiter({ limit: 600, windowMs: 60_000 });
 
@@ -146,7 +150,7 @@ export function createMcpServer({ context = {}, authToken, authenticateRequest, 
       return json(res, 429, { error: "rate_limit_exceeded" }, { ...cors, "retry-after": "60" });
     }
 
-    let principal = context.principal ? normalizePrincipal(context.principal) : null;
+    let principal = basePrincipal;
     if (typeof authenticateRequest === "function") {
       try {
         principal = normalizePrincipal(await authenticateRequest(req));
