@@ -2,11 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { assertKernelBindPolicy, isAuthorizedKernelRequest } from "../src/kernel/security.mjs";
 
-test("remote kernel binding requires an explicit bearer token", () => {
+test("remote and authenticated kernel execution fail closed without an OS sandbox", () => {
   assert.doesNotThrow(() => assertKernelBindPolicy("127.0.0.1", ""));
   assert.doesNotThrow(() => assertKernelBindPolicy("localhost", ""));
   assert.throws(() => assertKernelBindPolicy("0.0.0.0", ""), /requires AGENTRY_KERNEL_AUTH_TOKEN/);
-  assert.doesNotThrow(() => assertKernelBindPolicy("0.0.0.0", "kernel-secret"));
+  assert.throws(() => assertKernelBindPolicy("0.0.0.0", "kernel-secret"), /OS\/container sandbox provider/);
+  assert.throws(() => assertKernelBindPolicy("127.0.0.1", "kernel-secret"), /OS\/container sandbox provider/);
+  assert.doesNotThrow(() => assertKernelBindPolicy("0.0.0.0", "kernel-secret", { sandboxAvailable: true }));
 });
 
 test("kernel bearer token comparison is exact", () => {

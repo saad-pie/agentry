@@ -51,9 +51,8 @@ The MCP and kernel APIs default to loopback. Remote binding is rejected unless a
 - `AGENTRY_MCP_AUTH_TOKEN`: required for a non-loopback MCP bind; protects every MCP HTTP route.
 - `AGENTRY_MCP_ALLOWED_ORIGINS`: optional comma-separated exact browser origins; no wildcard is used.
 - `AGENTRY_KERNEL_HOST` / `AGENTRY_KERNEL_PORT`: kernel bind address and port (default `127.0.0.1:7864`).
-- `AGENTRY_KERNEL_AUTH_TOKEN`: required for a non-loopback kernel bind when using a single-tenant service credential.
-- `AGENTRY_KERNEL_TENANT_ID`: tenant assigned to the single kernel bearer token (default `default`).
-- `AGENTRY_KERNEL_TENANT_TOKENS`: optional JSON object mapping tenant IDs to distinct bearer tokens; each token gets a separate session/workspace/process namespace.
+- Authenticated or remote kernel execution is currently disabled until an OS/container sandbox provider is integrated. The kernel remains available in trusted loopback developer mode without a bearer token.
+- `AGENTRY_KERNEL_AUTH_TOKEN`, `AGENTRY_KERNEL_TENANT_ID`, and `AGENTRY_KERNEL_TENANT_TOKENS` are reserved for the future sandboxed remote mode; configuring a bearer token currently fails closed.
 - `AGENTRY_KERNEL_ROOT`: kernel session/workspace storage root.
 - `AUTH_BRIDGE_ALLOWED_ORIGINS`: optional comma-separated exact browser origins; no wildcard is used.
 - The Agentry auth-bridge provisioning endpoint is intentionally disabled until the DSH server supports one-time opaque-code redemption and server-set session cookies. No DSH API key is returned in a browser URL.

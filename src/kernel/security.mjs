@@ -29,9 +29,13 @@ export function resolveKernelTenant(authorization, { authToken, tenantTokens = {
   return null;
 }
 
-export function assertKernelBindPolicy(host, authToken) {
-  if (!isLoopbackHost(host) && !String(authToken || "")) {
+export function assertKernelBindPolicy(host, authToken, { sandboxAvailable = false } = {}) {
+  const loopback = isLoopbackHost(host);
+  if (!loopback && !String(authToken || "")) {
     throw new Error("Remote kernel binding requires AGENTRY_KERNEL_AUTH_TOKEN or AGENTRY_KERNEL_TENANT_TOKENS; use loopback or configure authentication");
+  }
+  if (String(authToken || "") && !sandboxAvailable) {
+    throw new Error("Authenticated kernel execution is disabled until an OS/container sandbox provider is configured; use trusted loopback mode without a bearer token");
   }
 }
 
