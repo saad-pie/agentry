@@ -50,6 +50,61 @@ function writeOwner(ownerPath, payload) {
   }
 }
 
+
+function claimReaper(reaperPath, staleMs) {
+  const ownerPath = reaperPath + "/owner.json";
+  const token = randomBytes(16).toString("hex");
+  const create = () => {
+    mkdirSync(reaperPath, { mode: 0o700 });
+    try {
+      writeOwner(ownerPath, {
+        pid: process.pid,
+        process_start: processStartToken(process.pid),
+        at: Date.now(),
+        token,
+      });
+      return token;
+    } catch (error) {
+      try { unlinkSync(ownerPath); } catch {}
+      try { rmdirSync(reaperPath); } catch {}
+      throw error;
+    }
+  };
+
+  try { return create(); }
+  catch (error) {
+    if (error?.code !== "EEXIST" && error?.code !== "EISDIR") throw error;
+  }
+
+  const oldOwner = readOwner(ownerPath);
+  let oldStat = null;
+  try { oldStat = statSync(reaperPath); } catch {}
+  const age = oldStat ? Date.now() - Number(oldOwner?.at || oldStat.mtimeMs) : 0;
+  if (!oldStat || age <= staleMs || (oldOwner && processAlive(oldOwner))) return null;
+
+  const currentOwner = readOwner(ownerPath);
+  let currentStat = null;
+  try { currentStat = statSync(reaperPath); } catch {}
+  const sameDir = currentStat && currentStat.dev === oldStat.dev && currentStat.ino === oldStat.ino;
+  const sameOwner = oldOwner ? currentOwner?.token === oldOwner.token : currentOwner === null;
+  if (!sameDir || !sameOwner) return null;
+
+  rmSync(reaperPath, { recursive: true, force: true });
+  try { return create(); }
+  catch (error) {
+    if (error?.code === "EEXIST" || error?.code === "EISDIR") return null;
+    throw error;
+  }
+}
+
+function releaseReaper(reaperPath, token) {
+  const ownerPath = reaperPath + "/owner.json";
+  const current = readOwner(ownerPath);
+  if (current?.token !== token) return;
+  try { unlinkSync(ownerPath); } catch {}
+  try { rmdirSync(reaperPath); } catch {}
+}
+
 export function acquireFileLockSync(targetPath, {
   timeoutMs = 5000,
   staleMs = 60_000,
@@ -88,14 +143,8 @@ export function acquireFileLockSync(targetPath, {
         ? Date.now() - Number(owner?.at || lockStat.mtimeMs)
         : 0;
       if (lockStat && lockAge > staleMs && (!owner || !processAlive(owner))) {
-        let reaperClaimed = false;
-        try {
-          mkdirSync(reaperPath, { mode: 0o700 });
-          reaperClaimed = true;
-        } catch (claimError) {
-          if (claimError?.code !== "EEXIST" && claimError?.code !== "EISDIR") throw claimError;
-        }
-        if (reaperClaimed) {
+        const reaperToken = claimReaper(reaperPath, staleMs);
+        if (reaperToken) {
           try {
             const current = readOwner(ownerPath);
             let currentStat = null;
@@ -112,7 +161,7 @@ export function acquireFileLockSync(targetPath, {
               stale = true;
             }
           } finally {
-            try { rmdirSync(reaperPath); } catch {}
+            releaseReaper(reaperPath, reaperToken);
           }
         }
       }
