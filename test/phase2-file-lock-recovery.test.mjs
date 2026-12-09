@@ -103,3 +103,26 @@ test("an acquired file lock can be held across asynchronous work and released ex
   withFileLockSync(target, () => { entered = true; });
   assert.equal(entered, true);
 });
+
+
+test("a crashed stale-lock reaper claim is reclaimed safely", t => {
+  const root = withTempRoot(t);
+  const target = join(root, "resource");
+  const lockPath = target + ".lock";
+  const reaperPath = lockPath + ".reaper";
+  mkdirSync(lockPath);
+  mkdirSync(reaperPath);
+  const old = new Date(Date.now() - 10_000);
+  utimesSync(lockPath, old, old);
+  utimesSync(reaperPath, old, old);
+  writeFileSync(join(lockPath, "owner.json"), JSON.stringify({
+    pid: 2147483647,
+    at: Date.now() - 10_000,
+    token: "abandoned-main-lock",
+  }));
+  let entered = false;
+  withFileLockSync(target, () => { entered = true; }, { timeoutMs: 500, staleMs: 1 });
+  assert.equal(entered, true);
+  assert.equal(existsSync(lockPath), false);
+  assert.equal(existsSync(reaperPath), false);
+});
