@@ -49,3 +49,27 @@ test("session root replacement with an external symlink is rejected", t => {
     error => error.code === "NOT_FOUND"
   );
 });
+
+
+test("filesystem rejects symlinked parent components even when the target remains inside the session", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-fs-internal-link-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sessions = new SessionStore({ root });
+  const session = sessions.create({ id: "safe" }).session;
+  mkdirSync(join(session.root, "real-dir"));
+  writeFileSync(join(session.root, "real-dir", "inside.txt"), "inside");
+  symlinkSync(join(session.root, "real-dir"), join(session.root, "linked-dir"));
+  assert.throws(
+    () => fsRead(sessions, { session: "safe", path: "linked-dir/inside.txt" }),
+    error => error.code === "NOT_FOUND"
+  );
+  assert.throws(
+    () => fsList(sessions, { session: "safe", path: "linked-dir" }),
+    error => error.code === "NOT_FOUND"
+  );
+  assert.throws(
+    () => fsWrite(sessions, { session: "safe", path: "linked-dir/new.txt", content: "blocked" }),
+    error => error.code === "NOT_FOUND"
+  );
+  assert.equal(existsSync(join(session.root, "real-dir", "new.txt")), false);
+});

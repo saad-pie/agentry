@@ -21,7 +21,7 @@ import {
   fstatSync,
   realpathSync,
 } from "node:fs";
-import { dirname, join, relative, isAbsolute } from "node:path";
+import { dirname, join, relative, isAbsolute, sep } from "node:path";
 import { randomBytes } from "node:crypto";
 
 const MAX_READ_BYTES = 5 * 1024 * 1024;
@@ -37,6 +37,30 @@ function assertInside(root, candidate, label = "path") {
   }
 }
 
+function assertNoSymlinkComponents(root, candidate, label = "path") {
+  const rel = relative(root, candidate);
+  if (rel.startsWith("..") || isAbsolute(rel)) {
+    const error = new Error(`${label} escapes session root`);
+    error.code = "NOT_FOUND";
+    throw error;
+  }
+  let current = root;
+  for (const component of rel.split(sep).filter(Boolean)) {
+    current = join(current, component);
+    let stat;
+    try { stat = lstatSync(current); }
+    catch (error) {
+      if (error?.code === "ENOENT") break;
+      throw error;
+    }
+    if (stat.isSymbolicLink()) {
+      const error = new Error(`${label} contains a symbolic-link component`);
+      error.code = "NOT_FOUND";
+      throw error;
+    }
+  }
+}
+
 function sessionRootReal(sessions, session) {
   const record = sessions.get(session);
   if (!record) {
@@ -49,10 +73,11 @@ function sessionRootReal(sessions, session) {
 
 export function fsRead(sessions, { session, path, encoding = "utf8" }) {
   const abs = sessions.resolvePath(session, path);
+  const rootReal = sessionRootReal(sessions, session);
+  assertNoSymlinkComponents(rootReal, abs, "read path");
   let fd;
   try {
     fd = openSync(abs, constants.O_RDONLY | NOFOLLOW);
-    const rootReal = sessionRootReal(sessions, session);
     const fileReal = realpathSync(abs);
     assertInside(rootReal, fileReal, "read path");
     const stat = fstatSync(fd);
@@ -89,7 +114,10 @@ export function fsWrite(sessions, { session, path, content, encoding = "utf8" })
 
   const rootReal = sessionRootReal(sessions, session);
   const parent = dirname(abs);
+  assertNoSymlinkComponents(rootReal, parent, "write parent");
   mkdirSync(parent, { recursive: true });
+  assertNoSymlinkComponents(rootReal, parent, "write parent");
+  assertNoSymlinkComponents(rootReal, abs, "write path");
   const parentReal = realpathSync(parent);
   assertInside(rootReal, parentReal, "write parent");
 
@@ -104,6 +132,8 @@ export function fsWrite(sessions, { session, path, content, encoding = "utf8" })
 
     // Re-check the parent immediately before replacement. The final rename
     // replaces a final symlink instead of following it.
+    assertNoSymlinkComponents(rootReal, parent, "write parent");
+    assertNoSymlinkComponents(rootReal, abs, "write path");
     const parentCheck = realpathSync(parent);
     assertInside(rootReal, parentCheck, "write parent");
     renameSync(tempPath, abs);
@@ -129,6 +159,7 @@ export function fsList(sessions, { session, path = "." }) {
     throw error;
   }
   const rootReal = sessionRootReal(sessions, session);
+  assertNoSymlinkComponents(rootReal, abs, "list path");
   const dirReal = realpathSync(abs);
   assertInside(rootReal, dirReal, "list path");
   const stat = statSync(dirReal);
