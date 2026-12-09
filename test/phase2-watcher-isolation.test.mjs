@@ -14,3 +14,22 @@ test("watcher in-memory state is isolated by graph/runtime", () => {
   assert.equal(getWatches(graphA).size, 0);
   assert.equal(getWatches(graphB).size, 0);
 });
+
+
+test("watchers cannot turn a discovery poll or notification into a privileged Agentry action", async () => {
+  const { default: watcherPolling } = await import("../src/handlers/watcher.polling.mjs");
+  const graph = {
+    getCapability: id => ({ id }),
+    putCapability() {},
+  };
+  const ctx = { graph, events: { emit() {} }, config: { tenantId: "tenant-a", userId: "user-a" } };
+  const base = { query: "new releases", interval_ms: 60000, dedupe_key: "id", on_new: "notify.console" };
+  await assert.rejects(
+    () => watcherPolling({ ...base, source: "agentry.promote" }, ctx),
+    /source must be a discovery/,
+  );
+  await assert.rejects(
+    () => watcherPolling({ ...base, source: "discovery.web_search", on_new: "agentry.promote" }, ctx),
+    /on_new must be a notify/,
+  );
+});

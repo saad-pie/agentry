@@ -38,6 +38,12 @@ export default async function watcherPolling(input, ctx) {
   if (!interval_ms || interval_ms < 1000) throw new Error("watcher.polling requires interval_ms >= 1000");
   if (!dedupe_key) throw new Error("watcher.polling requires dedupe_key");
   if (!on_new) throw new Error("watcher.polling requires on_new (a notify capability id)");
+  if (!source.startsWith("discovery.")) {
+    throw new Error("watcher.polling source must be a discovery.* capability");
+  }
+  if (!on_new.startsWith("notify.")) {
+    throw new Error("watcher.polling on_new must be a notify.* capability");
+  }
 
   if (!ctx.graph.getCapability(source)) throw new Error(`watcher.polling: unknown source ${source}`);
   if (!ctx.graph.getCapability(on_new)) throw new Error(`watcher.polling: unknown on_new ${on_new}`);
@@ -48,6 +54,9 @@ export default async function watcherPolling(input, ctx) {
     source, query, interval_ms, dedupe_key, on_new,
     seen_ids: [], last_poll_at: null, last_error: null,
     created_by: ctx.task_id || "agentry.runtime",
+    created_by_tenant_id: ctx.principal?.tenant_id || ctx.tenant || ctx.config?.tenantId || null,
+    created_by_user_id: ctx.principal?.user_id || ctx.user_id || null,
+    created_by_request_id: ctx.principal?.request_id || ctx.request_id || null,
     reason: reason || "unspecified",
     created_at: Date.now(), updated_at: Date.now(),
   };
@@ -76,14 +85,28 @@ export function dueWatches(now = Date.now(), graph = null) {
 export async function pollWatch(deps, watch) {
   const { graph, events } = deps;
   const startedAt = Date.now();
+  const tenantId = deps.config?.tenantId || "local";
+  const servicePrincipal = {
+    tenant_id: tenantId,
+    user_id: deps.config?.userId || "agentry:watcher",
+    roles: ["service"],
+    request_id: `watch:${watch.id}`,
+  };
+  const serviceContext = {
+    task_id: null,
+    tenant: tenantId,
+    user_id: servicePrincipal.user_id,
+    request_id: servicePrincipal.request_id,
+    roles: servicePrincipal.roles,
+    principal: servicePrincipal,
+    by: "runtime.watcher",
+  };
   let candidates = [];
   let errorMsg = null;
   let errorMeta = null;
 
   try {
-    const result = await invoke(deps, watch.source, { query: watch.query, limit: 30 }, {
-      task_id: null, tenant: deps.config.tenantId || "local", by: "runtime",
-    });
+    const result = await invoke(deps, watch.source, { query: watch.query, limit: 30 }, serviceContext);
     if (result.ok && Array.isArray(result.output?.candidates)) {
       candidates = result.output.candidates;
     } else if (result.ok && result.output?.results && typeof result.output.results === "object") {
@@ -229,7 +252,7 @@ export async function pollWatch(deps, watch) {
         candidate_ids: fresh
           .map(f => f.candidate?.id || f.candidate?.url || null)
           .filter(Boolean),
-      }, { task_id: null, tenant: deps.config.tenantId || "local", by: "runtime" });
+      }, serviceContext);
       if (notifyResult.ok) {
         notified = 1;
         events.emit("watch.notified", {
