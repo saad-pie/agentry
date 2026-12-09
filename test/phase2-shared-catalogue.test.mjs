@@ -27,5 +27,5 @@ test("tenant retirement cannot retire a shared-only capability", t => {
   const sharedDir = join(root, "shared");
   new CapabilityGraph({ dir: sharedDir }).putCapability({ id: "tool.shared", kind: "tool" });
   const tenant = new CapabilityGraph({ dir: join(root, "tenant"), sharedDir });
-  assert.throws(() => tenant.retireCapability("tool.shared"), error => error.code === "INVALID_CAPABILITY");
+  assert.throws(() => tenant.retireCapability("tool.shared"), error => error.code === "invalid_capability");
 });
