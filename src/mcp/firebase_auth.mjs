@@ -90,7 +90,7 @@ export function createFirebaseAuthenticator({
       const validSinceText = typeof rawValidSince === "string" ? rawValidSince
         : typeof rawValidSince === "number" && Number.isSafeInteger(rawValidSince) ? String(rawValidSince)
           : "";
-      if (!/^\\d+$/.test(validSinceText)) throw unauthorized();
+      if (!/^\d+$/.test(validSinceText)) throw unauthorized();
       const validSince = Number(validSinceText);
       if (!Number.isSafeInteger(validSince) || validSince < 0) throw unauthorized();
       if (validSince > 0 && authTime < validSince) throw unauthorized();

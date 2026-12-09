@@ -55,7 +55,7 @@ test("DSH-verified dynamic handler files cannot bypass the boundary by using an 
   const result = await invoke(makeDeps(capability, dir), capability.id, {});
   assert.equal(result.ok, false);
   assert.equal(result.error.code, "FORBIDDEN");
-  assert.match(result.error.message, /OS\\/container sandbox/);
+  assert.match(result.error.message, /OS\/container sandbox/);
 });
 
 test("unlabelled dynamic handler files outside the built-in source tree fail closed", async t => {
