@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { collectSecretValues, redactSensitiveText } from "../util/redact.mjs";
 export { collectSecretValues, redactSensitiveText } from "../util/redact.mjs";
 
 // Build a child-process environment without inheriting the host's secrets.
