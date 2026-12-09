@@ -20,13 +20,9 @@ function parseOrigins(value) {
 }
 
 export function loadAuthBridgeConfig(env = process.env) {
-  const dshAdminToken = String(env.DSH_ADMIN_TOKEN || "").trim();
-  if (!dshAdminToken) {
-    throw new Error("DSH_ADMIN_TOKEN is required; auth bridge refuses to start without an injected admin credential");
-  }
   return {
-    dshAdminToken,
     allowedOrigins: parseOrigins(env.AUTH_BRIDGE_ALLOWED_ORIGINS),
+    provisioningEnabled: false,
   };
 }
 
