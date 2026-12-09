@@ -76,7 +76,7 @@ export class SessionStore {
         }
         throw error;
       }
-      if (stat.isSymbolicLink() || (!stat.isDirectory() && current !== resolve(session.root))) {
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
         const error = new Error("session root contains an invalid path component");
         error.code = "NOT_FOUND";
         throw error;
@@ -157,7 +157,14 @@ export class SessionStore {
       const s = this._cache.get(sessionKey(id, tenantId, userId)) || null;
       if (s) {
         this._assertSessionRoot(s);
-        mkdirSync(join(s.root, ".tmp"), { recursive: true, mode: 0o700 });
+        const tempRoot = join(s.root, ".tmp");
+        mkdirSync(tempRoot, { recursive: true, mode: 0o700 });
+        const tempStat = lstatSync(tempRoot);
+        if (tempStat.isSymbolicLink() || !tempStat.isDirectory()) {
+          const error = new Error("session temporary directory must be a real directory");
+          error.code = "NOT_FOUND";
+          throw error;
+        }
         this._assertSessionRoot(s);
         const now = Date.now();
         if (now - (s.last_used_at || 0) >= 30_000) {
@@ -353,6 +360,12 @@ export class SessionStore {
       const ownerPart = session.user_id ? `-${userDigest(session.user_id)}` : "";
       const archiveName = `${tenantDigest(session.tenant_id || "local")}${ownerPart}-${session.id}-${now}`;
       try {
+        this._assertSessionRoot(session);
+        const trashStat = lstatSync(this.trashRoot);
+        if (trashStat.isSymbolicLink() || !trashStat.isDirectory()
+          || realpathSync(this.trashRoot) !== this.trashRootReal) {
+          throw new Error("session trash root was replaced");
+        }
         renameSync(session.root, join(this.trashRoot, archiveName));
       } catch (error) {
         const record = reaped.find(item => item.id === session.id
@@ -371,6 +384,11 @@ export class SessionStore {
   }
 
   cleanupTrash({ retentionMs = 7 * 24 * 60 * 60 * 1000, now = Date.now() } = {}) {
+    const trashStat = lstatSync(this.trashRoot);
+    if (trashStat.isSymbolicLink() || !trashStat.isDirectory()
+      || realpathSync(this.trashRoot) !== this.trashRootReal) {
+      throw new Error("session trash root was replaced");
+    }
     let removed = 0;
     for (const name of readdirSync(this.trashRoot)) {
       const path = join(this.trashRoot, name);
