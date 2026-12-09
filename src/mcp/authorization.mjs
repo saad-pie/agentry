@@ -1,7 +1,7 @@
 // Central role policy for MCP and the capability invocation boundary.
 // Roles are supplied only by the trusted authenticateRequest resolver.
 const READ_TOOLS = new Set(["reason", "check", "search", "status", "trace"]);
-const PRIVILEGED_CAPABILITIES = new Set(["agentry.build_from_candidate", "agentry.build_from_plan", "agentry.adopt", "agentry.promote", "agentry.retire", "agentry.trial"]);
+const PRIVILEGED_CAPABILITIES = new Set([\n  "agentry.build", "agentry.build_from_candidate", "agentry.build_from_plan",\n  "agentry.adopt", "agentry.promote", "agentry.retire", "agentry.trial",\n  "agentry.synthesize", "agentry.synthesize_via_dsh", "agentry.ensure",\n  "agentry.discover", "agentry.mature", "agentry.proposal",\n  "agentry.checkpoint", "agentry.os", "agentry.approval_http",\n]);
 function roleSet(principal) { return new Set(Array.isArray(principal?.roles) ? principal.roles : []); }
 export function canUseTool(principal, toolName) {
   const roles = roleSet(principal);
