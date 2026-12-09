@@ -43,6 +43,7 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
   if (!source.trim() || hasEmbeddedSecret(source)) return { published: false, reason: "possible_embedded_secret" };
   if (/(?:from\s*|import\s*\()\s*["']\.\.?\//.test(source)) return { published: false, reason: "relative_import_dependency" };
 
+  const contentDigest = createHash("sha256").update(source).digest("hex");
   const root = resolve(configuredRoot);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   if (lstatSync(root).isSymbolicLink()) throw new Error("shared catalogue root cannot be a symbolic link");
