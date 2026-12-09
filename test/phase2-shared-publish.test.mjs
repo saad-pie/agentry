@@ -46,7 +46,7 @@ test("unverified and secret-bearing handlers are not published", t => {
   }).reason, "promotion_not_verified");
   assert.equal(publishPromotedCapability({
     config,
-    capability: { id: "tool.unsafe", kind: "tool", tier: "durable", promoted_at: 200, trial_passed_at: 100 },
+    capability: { id: "tool.unsafe", kind: "tool", tier: "durable", promoted_at: 200, trial_passed_at: 100, invoked_via: "invoker.in_process_js" },
     handlerPath,
   }).reason, "possible_embedded_secret");
 });
