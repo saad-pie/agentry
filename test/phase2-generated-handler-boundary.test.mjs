@@ -42,6 +42,21 @@ test("handler files under the generated-handler root cannot fall through to in-p
   assert.match(result.error.message, /OS\/container sandbox/);
 });
 
+test("DSH-verified dynamic handler files cannot bypass the boundary by using an external path", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-dsh-handler-boundary-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const capability = {
+    id: "generated.dsh-verified",
+    source: "dsh_synth:verified",
+    handler_file: join(dir, "outside-generated-root", "handler.mjs"),
+    invoked_via: "invoker.in_process_js",
+  };
+  const result = await invoke(makeDeps(capability, dir), capability.id, {});
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "FORBIDDEN");
+  assert.match(result.error.message, /OS\\/container sandbox/);
+});
+
 test("built-in capabilities are not rejected by the generated-handler boundary", async t => {
   const dir = mkdtempSync(join(tmpdir(), "agentry-builtin-boundary-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

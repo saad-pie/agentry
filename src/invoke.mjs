@@ -27,11 +27,16 @@ function isWithinPath(root, candidate) {
 
 function requiresGeneratedHandlerSandbox(capability, config) {
   if (capability.shared === true || capability.source === "shared:promoted") return true;
+  // A handler_file is dynamically loaded code, regardless of its source
+  // label or where it is stored. Provenance labels are not a trust boundary.
+  if (typeof capability.handler_file === "string" && capability.handler_file.length > 0) return true;
   if (typeof config?.dir === "string" && typeof capability.handler_file === "string") {
     const generatedRoot = resolve(config.dir, "agentry-synthesized", "handlers");
     if (isWithinPath(generatedRoot, capability.handler_file)) return true;
   }
-  return capability.source === "generated" || capability.source === "synthesized";
+  return capability.source === "generated" || capability.source === "synthesized"
+    || capability.source === "dsh_synth:verified"
+    || capability.source === "synthesized:agentry.synthesize";
 }
 
 export function registerInvoker(id, fn) {
