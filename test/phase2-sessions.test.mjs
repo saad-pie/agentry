@@ -217,3 +217,16 @@ test("file lock excludes concurrent critical sections across processes", async t
   });
   await Promise.all([runChild(), runChild()]);
 });
+
+
+test("restart ignores an orphaned temporary index left by a crash before rename", t => {
+  const root = tempRoot(t);
+  const first = new SessionStore({ root });
+  first.create({ id: "committed-before-crash" });
+  const index = join(root, "sessions", "index.json");
+  const original = readFileSync(index, "utf8");
+  writeFileSync(index + ".tmp-crashed-writer", '{"partial":', "utf8");
+  const restarted = new SessionStore({ root });
+  assert.equal(restarted.get("committed-before-crash")?.id, "committed-before-crash");
+  assert.equal(readFileSync(index, "utf8"), original);
+});
