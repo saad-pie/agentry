@@ -16,4 +16,6 @@ test("privileged capabilities are rechecked at invocation boundary",()=>{
  assert.throws(()=>assertCapabilityPermission("agentry.build_from_plan",{principal:{roles:["service"]}}),e=>e.code==="FORBIDDEN");
  assert.doesNotThrow(()=>assertCapabilityPermission("agentry.adopt",{principal:{roles:["admin"]}}));
  assert.doesNotThrow(()=>assertCapabilityPermission("ordinary.capability",{principal:{roles:["member"]}}));
+ assert.throws(()=>assertCapabilityPermission("agentry.future_internal_action",{principal:{roles:["service"]}}),e=>e.code==="FORBIDDEN");
+ assert.doesNotThrow(()=>assertCapabilityPermission("agentry.capability_gap",{principal:{roles:["service"]}}));
 });
