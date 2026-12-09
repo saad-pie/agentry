@@ -28,6 +28,14 @@ test("persistent kernel processes are isolated by tenant and user", async t => {
     () => procs.status(bob, { session: "default", proc_id: created.proc_id }),
     error => error.code === "NOT_FOUND"
   );
+  assert.throws(
+    () => procs.logs(bob, { session: "default", proc_id: created.proc_id }),
+    error => error.code === "NOT_FOUND"
+  );
+  assert.throws(
+    () => procs.stop(bob, { session: "default", proc_id: created.proc_id }),
+    error => error.code === "NOT_FOUND"
+  );
   assert.equal(procs.status(alice, { session: "default", proc_id: created.proc_id }).proc_id, created.proc_id);
 });
 
@@ -49,6 +57,10 @@ test("shell processes are isolated by tenant and user", async t => {
   assert.equal(alice.list().length, 1);
   assert.throws(
     () => shell.read(bob, { session: "default", pid: created.pid }),
+    error => error.code === "NOT_FOUND"
+  );
+  assert.throws(
+    () => shell.kill(bob, { session: "default", pid: created.pid }),
     error => error.code === "NOT_FOUND"
   );
   assert.equal(shell.list(alice, { session: "default" }).processes.length, 1);
