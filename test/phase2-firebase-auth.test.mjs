@@ -111,7 +111,7 @@ test("disabled and revoked Firebase users are rejected", async () => {
 });
 
 test("malformed Firebase revocation metadata fails closed", async () => {
-  for (const validSince of ["not-a-timestamp", "NaN", "-1", "9007199254740992"]) {
+  for (const validSince of ["not-a-timestamp", "NaN", "-1", "", null, {}, "9007199254740992"]) {
     const { authenticate } = makeAuthenticator({ user: { validSince } });
     await assert.rejects(authenticate(request(tokenFor())), /invalid Firebase bearer credential/);
   }
