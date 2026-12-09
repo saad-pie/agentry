@@ -1,0 +1,56 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { invoke } from "../src/invoke.mjs";
+
+function makeDeps(capability, dir) {
+  const events = { emit() {} };
+  const graph = {
+    getCapability(id) { return id === capability.id ? capability : null; },
+  };
+  return { graph, events, config: { dir } };
+}
+
+test("generated JavaScript handlers fail closed even for trusted local invocations", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-generated-boundary-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const capability = {
+    id: "generated.echo",
+    source: "generated",
+    invoked_via: "invoker.in_process_js",
+    handler: "generated.echo",
+  };
+  const result = await invoke(makeDeps(capability, dir), capability.id, { value: "hello" });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "FORBIDDEN");
+  assert.match(result.error.message, /OS\/container sandbox/);
+});
+
+test("handler files under the generated-handler root cannot fall through to in-process execution", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-generated-path-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const capability = {
+    id: "generated.by-path",
+    handler_file: join(dir, "agentry-synthesized", "handlers", "generated-by-path.mjs"),
+    invoked_via: "invoker.in_process_js",
+  };
+  const result = await invoke(makeDeps(capability, dir), capability.id, {});
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "FORBIDDEN");
+  assert.match(result.error.message, /OS\/container sandbox/);
+});
+
+test("built-in capabilities are not rejected by the generated-handler boundary", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-builtin-boundary-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const capability = {
+    id: "agentry.check",
+    source: "builtin",
+    invoked_via: "not-registered",
+  };
+  const result = await invoke(makeDeps(capability, dir), capability.id, {});
+  assert.equal(result.ok, false);
+  assert.notEqual(result.error.code, "FORBIDDEN");
+});

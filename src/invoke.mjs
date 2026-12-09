@@ -77,10 +77,10 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     return { ...fail(err), ms: Date.now() - startedAt };
   }
 
-  if (context.principal && requiresGeneratedHandlerSandbox(cap, deps.config)) {
+  if (requiresGeneratedHandlerSandbox(cap, deps.config)) {
     const err = errors.forbidden(
       capabilityId,
-      "generated handler execution requires an OS/container sandbox; authenticated execution is disabled until one is integrated",
+      "generated handler execution is disabled until an OS/container sandbox provider is integrated",
       { reason: "sandbox_required" },
     );
     events.emit("invoke.denied", {
