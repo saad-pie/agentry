@@ -27,3 +27,22 @@ test("run-log maintenance truncates oversized valid logs without losing the newe
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test("run records redact bearer tokens and common key assignments from error messages", () => {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-runs-redact-"));
+  try {
+    const graph = new CapabilityGraph({ dir });
+    const secret = "run-secret-token-value";
+    recordRun(graph, {
+      capability_id: "cap",
+      ok: false,
+      error_message: "Authorization: Bearer " + secret + " api_key=" + secret,
+    });
+    const [stored] = readRuns(graph);
+    assert.equal(stored.error_message.includes(secret), false);
+    assert.ok(stored.error_message.includes("[REDACTED]"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

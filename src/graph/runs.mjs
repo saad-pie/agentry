@@ -16,11 +16,12 @@
 // runs log.
 
 import { constants, existsSync, statSync, readFileSync, writeFileSync, openSync, closeSync, fsyncSync, renameSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
 import { appendLineNoFollow } from "../storage/append_line.mjs";
 import { readTextNoFollow, assertRegularFileNoFollow } from "../storage/read_text.mjs";
+import { redactSensitiveText } from "../util/redact.mjs";
 
 const RUNS_FILE = "runs.jsonl";
 const MAX_RUNS_BYTES = 8 * 1024 * 1024;
@@ -40,6 +41,10 @@ function atomicWriteFile(path, data) {
     closeSync(fd);
     fd = undefined;
     renameSync(temp, path);
+    try {
+      const dirFd = openSync(dirname(path), constants.O_RDONLY);
+      try { fsyncSync(dirFd); } finally { closeSync(dirFd); }
+    } catch {}
   } catch (error) {
     if (fd !== undefined) { try { closeSync(fd); } catch {} }
     try { unlinkSync(temp); } catch {}
@@ -66,7 +71,7 @@ export function recordRun(graph, run) {
     ok: run.ok === true,
     ms: Number(run.ms) || 0,
     error_code: run.error_code || null,
-    error_message: run.error_message ? String(run.error_message).slice(0, 300) : null,
+    error_message: run.error_message ? redactSensitiveText(String(run.error_message)).slice(0, 300) : null,
     cost: run.cost || null,
     at: Date.now(),
   };
@@ -83,8 +88,9 @@ function maybeTruncateUnlocked(graph) {
   try {
     const p = runsPath(graph);
     if (!existsSync(p)) return;
-    if (statSync(p).size < MAX_RUNS_BYTES) return;
-    const lines = readFileSync(p, "utf8").split("\n").filter(Boolean);
+    const raw = readTextNoFollow(p, "utf8");
+    if (Buffer.byteLength(raw) < MAX_RUNS_BYTES) return;
+    const lines = raw.split("\n").filter(Boolean);
     const parsed = lines.map((line, index) => {
       try { return JSON.parse(line); }
       catch (cause) {
