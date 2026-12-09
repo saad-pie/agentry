@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -93,6 +93,11 @@ test("a different tenant or user cannot replace an existing shared capability ID
   assert.equal(shared.published_by_tenant, "tenant-a");
   assert.equal(shared.published_by_user, "alice");
   assert.equal(readFileSync(shared.handler_file, "utf8"), firstSource);
+  assert.deepEqual(
+    readdirSync(join(sharedDir, "handlers")).filter(name => name.endsWith(".mjs")),
+    [shared.handler_file.split("/").at(-1)],
+    "a rejected publisher must not leave an orphan shared handler artifact",
+  );
 });
 
 test("shared publication requires a verified tenant and user publisher identity", t => {

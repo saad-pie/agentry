@@ -47,32 +47,6 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
   mkdirSync(root, { recursive: true, mode: 0o700 });
   if (lstatSync(root).isSymbolicLink()) throw new Error("shared catalogue root cannot be a symbolic link");
   chmodSync(root, 0o700);
-  const handlersDir = join(root, "handlers");
-  mkdirSync(handlersDir, { recursive: true, mode: 0o700 });
-  if (lstatSync(handlersDir).isSymbolicLink()) throw new Error("shared handlers directory cannot be a symbolic link");
-  chmodSync(handlersDir, 0o700);
-  const handlersReal = realpathSync(handlersDir);
-  if (!inside(realpathSync(root), handlersReal)) throw new Error("shared handlers directory escapes catalogue root");
-
-  const idDigest = createHash("sha256").update(capability.id).digest("hex").slice(0, 24);
-  const contentDigest = createHash("sha256").update(source).digest("hex");
-  const filePath = join(handlersReal, idDigest + "-" + contentDigest.slice(0, 24) + ".mjs");
-  // Keep the temporary filename's final extension as .mjs so Node --check
-  // parses it as an ES module on all supported Node versions.
-  const tempPath = join(handlersReal, "." + idDigest + "-" + process.pid + "-" + Date.now() + ".tmp.mjs");
-  if (!existsSync(filePath)) {
-    writeFileSync(tempPath, source, { encoding: "utf8", flag: "wx", mode: 0o600 });
-    const check = spawnSync(process.execPath, ["--check", tempPath], { encoding: "utf8", timeout: 15000 });
-    if (check.status !== 0) {
-      try { unlinkSync(tempPath); } catch {}
-      throw new Error("shared handler syntax check failed: " + String(check.stderr || "").slice(0, 300));
-    }
-    try { renameSync(tempPath, filePath); }
-    catch (error) {
-      try { unlinkSync(tempPath); } catch {}
-      if (!existsSync(filePath)) throw error;
-    }
-  }
 
   return withFileLockSync(join(root, ".shared-catalogue"), () => {
     const sharedGraph = new CapabilityGraph({ dir: root });
@@ -90,6 +64,35 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
         return { published: false, reason: "stale_promotion", capability_id: capability.id };
       }
     }
+
+    // Do not create shared handler artifacts until the locked catalogue check
+    // has authorized this publisher to publish or replace this capability ID.
+    const handlersDir = join(root, "handlers");
+    mkdirSync(handlersDir, { recursive: true, mode: 0o700 });
+    if (lstatSync(handlersDir).isSymbolicLink()) throw new Error("shared handlers directory cannot be a symbolic link");
+    chmodSync(handlersDir, 0o700);
+    const handlersReal = realpathSync(handlersDir);
+    if (!inside(realpathSync(root), handlersReal)) throw new Error("shared handlers directory escapes catalogue root");
+
+    const idDigest = createHash("sha256").update(capability.id).digest("hex").slice(0, 24);
+    const filePath = join(handlersReal, idDigest + "-" + contentDigest.slice(0, 24) + ".mjs");
+    // Keep the temporary filename's final extension as .mjs so Node --check
+    // parses it as an ES module on all supported Node versions.
+    const tempPath = join(handlersReal, "." + idDigest + "-" + process.pid + "-" + Date.now() + ".tmp.mjs");
+    if (!existsSync(filePath)) {
+      writeFileSync(tempPath, source, { encoding: "utf8", flag: "wx", mode: 0o600 });
+      const check = spawnSync(process.execPath, ["--check", tempPath], { encoding: "utf8", timeout: 15000 });
+      if (check.status !== 0) {
+        try { unlinkSync(tempPath); } catch {}
+        throw new Error("shared handler syntax check failed: " + String(check.stderr || "").slice(0, 300));
+      }
+      try { renameSync(tempPath, filePath); }
+      catch (error) {
+        try { unlinkSync(tempPath); } catch {}
+        if (!existsSync(filePath)) throw error;
+      }
+    }
+
     const sharedNode = {
       id: capability.id, kind: capability.kind, handler: capability.handler || capability.id,
       handler_file: filePath, invoked_via: capability.invoked_via,
