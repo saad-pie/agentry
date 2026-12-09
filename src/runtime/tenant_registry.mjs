@@ -42,29 +42,71 @@ export class TenantRuntimeRegistry {
     return join(this.baseDir, "tenants", digest);
   }
 
-  async get(tenantId) {
-    if (this.closed) throw new Error("tenant runtime registry is closed");
-    if (typeof tenantId !== "string") {
-      const error = new Error("authenticated tenant_id must be a non-empty string of at most 256 characters");
-      error.code = "INVALID_TENANT";
+  _userDir(tenantId, userId) {
+    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId)) {
+      const error = new Error("authenticated user_id must be a non-empty string of at most 256 characters");
+      error.code = "INVALID_USER";
       throw error;
     }
-    const key = tenantId;
-    this._tenantDir(key);
+    const tenantDir = this._tenantDir(tenantId);
+    mkdirSync(tenantDir, { recursive: true, mode: 0o700 });
+    if (lstatSync(tenantDir).isSymbolicLink()) throw new Error("tenant runtime directory cannot be a symbolic link");
+    chmodSync(tenantDir, 0o700);
+    const tenantReal = realpathSync(tenantDir);
+    const tenantRel = relative(this.tenantsRootReal, tenantReal);
+    if (!tenantRel || tenantRel.startsWith("..") || isAbsolute(tenantRel)) {
+      throw new Error("tenant runtime directory escapes tenant root");
+    }
+    const usersRoot = join(tenantReal, "users");
+    mkdirSync(usersRoot, { recursive: true, mode: 0o700 });
+    if (lstatSync(usersRoot).isSymbolicLink()) throw new Error("tenant users directory cannot be a symbolic link");
+    chmodSync(usersRoot, 0o700);
+    const usersReal = realpathSync(usersRoot);
+    const usersRel = relative(tenantReal, usersReal);
+    if (!usersRel || usersRel.startsWith("..") || isAbsolute(usersRel)) {
+      throw new Error("tenant users directory escapes tenant root");
+    }
+    const userDir = join(usersReal, createHash("sha256").update(userId).digest("hex"));
+    mkdirSync(userDir, { recursive: true, mode: 0o700 });
+    if (lstatSync(userDir).isSymbolicLink()) throw new Error("user runtime directory cannot be a symbolic link");
+    chmodSync(userDir, 0o700);
+    const userReal = realpathSync(userDir);
+    const userRel = relative(usersReal, userReal);
+    if (!userRel || userRel.startsWith("..") || isAbsolute(userRel)) {
+      throw new Error("user runtime directory escapes tenant users directory");
+    }
+    return userReal;
+  }
+
+  async get(tenantId, userId = null) {
+    if (this.closed) throw new Error("tenant runtime registry is closed");
+    this._tenantDir(tenantId);
+    if (userId !== null && (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId))) {
+      const error = new Error("authenticated user_id must be a non-empty string of at most 256 characters");
+      error.code = "INVALID_USER";
+      throw error;
+    }
+    const key = userId === null ? tenantId : JSON.stringify([tenantId, userId]);
     if (this.runtimes.has(key)) return this.runtimes.get(key);
     if (this.pending.has(key)) return this.pending.get(key);
 
     const pending = (async () => {
-      const dir = this._tenantDir(key);
+      const dir = userId === null ? this._tenantDir(tenantId) : this._userDir(tenantId, userId);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      if (lstatSync(dir).isSymbolicLink()) throw new Error("tenant runtime directory cannot be a symbolic link");
+      if (lstatSync(dir).isSymbolicLink()) throw new Error("runtime directory cannot be a symbolic link");
       chmodSync(dir, 0o700);
-      const tenantReal = realpathSync(dir);
-      const tenantRel = relative(this.tenantsRootReal, tenantReal);
-      if (!tenantRel || tenantRel.startsWith("..") || isAbsolute(tenantRel)) {
-        throw new Error("tenant runtime directory escapes tenant root");
+      const runtimeReal = realpathSync(dir);
+      const allowedRoot = userId === null ? this.tenantsRootReal : realpathSync(join(this._tenantDir(tenantId), "users"));
+      const runtimeRel = relative(allowedRoot, runtimeReal);
+      if (!runtimeRel || runtimeRel.startsWith("..") || isAbsolute(runtimeRel)) {
+        throw new Error("runtime directory escapes its isolation root");
       }
-      const config = loadConfig({ dir: tenantReal, tenantId: key, sharedCapabilitiesDir: this.sharedCapabilitiesDir });
+      const config = loadConfig({
+        dir: runtimeReal,
+        tenantId,
+        userId,
+        sharedCapabilitiesDir: this.sharedCapabilitiesDir,
+      });
       const runtime = await this.runtimeFactory(config, key);
       try {
         await runtime.boot();
@@ -93,6 +135,26 @@ export class TenantRuntimeRegistry {
       runtime,
       invoke: (capabilityId, input, context = {}) =>
         runtime.invoke(capabilityId, input, { ...context, tenant: tenantId }),
+    };
+  }
+
+  async forPrincipal(principal) {
+    if (!principal || typeof principal !== "object") {
+      throw new TypeError("authenticated principal is required");
+    }
+    const { tenant_id: tenantId, user_id: userId } = principal;
+    const runtime = await this.get(tenantId, userId);
+    return {
+      ...runtime.deps,
+      runtime,
+      invoke: (capabilityId, input, context = {}) => runtime.invoke(capabilityId, input, {
+        ...context,
+        tenant: tenantId,
+        user_id: userId,
+        request_id: principal.request_id,
+        roles: principal.roles,
+        principal,
+      }),
     };
   }
 

@@ -17,11 +17,13 @@ import { assertToolPermission } from "./authorization.mjs";
 async function requestDeps(deps, ctx, toolName) {
   if (ctx?.principal) assertToolPermission(ctx.principal, toolName);
   const principal = ctx?.principal;
-  if (typeof deps.forTenant === "function") {
-    if (!principal?.tenant_id) {
-      throw new Error("authenticated tenant principal required for tenant-scoped MCP tools");
+  if (typeof deps.forPrincipal === "function" || typeof deps.forTenant === "function") {
+    if (!principal?.tenant_id || !principal?.user_id) {
+      throw new Error("authenticated tenant and user principal required for tenant-scoped MCP tools");
     }
-    const tenantRuntime = await deps.forTenant(principal.tenant_id);
+    const tenantRuntime = typeof deps.forPrincipal === "function"
+      ? await deps.forPrincipal(principal)
+      : await deps.forTenant(principal.tenant_id);
     if (typeof tenantRuntime.invoke !== "function") {
       throw new Error("tenant runtime does not expose an invocation boundary");
     }
