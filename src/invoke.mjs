@@ -43,22 +43,21 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
   const { graph, events } = deps;
   const startedAt = Date.now();
 
+  // Authorize before graph lookup so forbidden internal IDs cannot be
+  // probed as missing capabilities or create misleading gap records.
+  try {
+    assertCapabilityPermission(capabilityId, context);
+  } catch (err) {
+    events.emit("invoke.denied", { capability_id: capabilityId, code: err.code || "FORBIDDEN", tenant: context.tenant ?? null, user_id: context.user_id ?? null });
+    return { ...fail(err), ms: Date.now() - startedAt };
+  }
+
   // 1. Resolve the capability
   const cap = graph.getCapability(capabilityId);
   if (!cap) {
     const err = errors.invalidCapability(capabilityId);
     events.emit("invoke.failed", { capability_id: capabilityId, code: err.code, task_id: context.task_id });
     await observeGap(deps, { capabilityId, error: err, context });
-    return { ...fail(err), ms: Date.now() - startedAt };
-  }
-
-  // Trial nodes are graph-visible for preparation/diagnostics but must never
-  // be callable as live capabilities before adoption commits them.
-  // Re-check privileged capabilities at the execution boundary.
-  try {
-    assertCapabilityPermission(capabilityId, context);
-  } catch (err) {
-    events.emit("invoke.denied", { capability_id: capabilityId, code: err.code || "FORBIDDEN", tenant: context.tenant ?? null, user_id: context.user_id ?? null });
     return { ...fail(err), ms: Date.now() - startedAt };
   }
 
