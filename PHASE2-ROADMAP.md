@@ -30,18 +30,18 @@
 
 ## Phase 2.1 — Tenant identity and data isolation (P0)
 
-Implementation status: `TenantRuntimeRegistry`, normalized per-request principals, MCP context propagation, nested invocation metadata, tenant-specific runtime directories, and tenant-scoped kernel sessions/process ownership now exist. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and pass the registry-backed dependencies to `registerAgentryTools()`. The Firebase-to-DSH auth bridge does not yet issue Agentry principals or kernel tenant tokens; this is not end-to-end identity integration.
+Implementation status: RBAC enforcement is now added; cross-tenant shared capability catalogue remains open. `TenantRuntimeRegistry`, normalized per-request principals, MCP context propagation, nested invocation metadata, tenant-specific runtime directories, and tenant-scoped kernel sessions/process ownership now exist. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and pass the registry-backed dependencies to `registerAgentryTools()`. The Firebase-to-DSH auth bridge does not yet issue Agentry principals or kernel tenant tokens; this is not end-to-end identity integration.
 
 - [x] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID (`src/mcp/principal.mjs`).
-- [ ] Define an explicit RBAC matrix for owner/admin/member/service roles.
-- [ ] Enforce role checks at both MCP tool and capability invocation boundaries; nested invocations must not be able to escalate roles.
+- [x] Define an explicit RBAC matrix for owner/admin/member/service roles (`src/mcp/authorization.mjs`).
+- [x] Enforce role checks at MCP tool and privileged capability invocation boundaries; nested invocations preserve the authenticated principal.\n  - `owner`/`admin`: all MCP tools and privileged build/adopt/promote/retire/trial capabilities.\n  - `member`: reason/check/search/invoke/status/trace; no direct build or lifecycle mutation.\n  - `service`: invoke tool only; no build or lifecycle mutation.\n  - Missing/unknown roles fail closed for authenticated requests; trusted in-process calls without a principal retain local orchestration behavior.
 - [x] Enforce remote MCP authentication through a static bearer token or trusted `authenticateRequest(req)` resolver. Credential signature/issuer/audience/expiry/revocation validation remains the embedding resolver's responsibility.
 - [ ] Derive tenant identity from verified credentials only; never trust a caller-supplied tenant field.
 - [x] Propagate principal metadata through MCP tools and nested invokes; watcher notification invocation now retains the owning runtime tenant. Discovery/background-task propagation still needs an end-to-end audit.
 - [x] Partition runtime graph, events, runs and tenant synthesis artifacts by tenant runtime directory; kernel sessions/process ownership are tenant-keyed. User-level separation within one tenant and adversarial coverage remain open.
 - [x] Scope graph-backed capability lookup/status to the authenticated tenant when tools are registered with the tenant runtime registry.
 - [ ] Enforce authorization again at invocation and filesystem boundaries (not only at the UI/API).
-- [ ] Define explicit, auditable sharing for intentionally shared capabilities.
+- [ ] Define the shared capability catalogue and its promotion/versioning contract. User-requested default: reusable capability improvements should benefit everyone; tenant-private runs, events, inputs, credentials, and artifacts remain isolated. A global catalogue is not yet implemented.
 - [ ] Prevent cross-tenant promotion, adoption, retirement, watcher delivery, and provenance edges.
 - [ ] Add two-tenant tests using identical capability IDs and concurrent operations.
 - [ ] Test token expiry, revocation, account switching, and malformed identity claims.

@@ -12,8 +12,9 @@
 //   trace    — events for a capability
 
 import { registerTool } from "./server.mjs";
+import { assertToolPermission } from "./authorization.mjs";
 
-async function requestDeps(deps, ctx) {
+async function requestDeps(deps, ctx, toolName) {\n  if (ctx?.principal) assertToolPermission(ctx.principal, toolName);
   const principal = ctx?.principal;
   if (typeof deps.forTenant === "function") {
     if (!principal?.tenant_id) {
@@ -63,7 +64,7 @@ export function registerAgentryTools(deps) {
       required: ["failure"],
     },
   }, async (args, ctx) => {
-    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "reason");
     const depth = args.depth || "deep";
     if (depth === "deep") {
       try {
@@ -89,7 +90,7 @@ export function registerAgentryTools(deps) {
       required: ["intent_or_id"],
     },
   }, async (args, ctx) => {
-    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "check");
     if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const r = await scoped.invoke("agentry.check", args, { tenant: tenantId, by: "mcp.check" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ exists: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
@@ -110,7 +111,7 @@ export function registerAgentryTools(deps) {
       required: ["query"],
     },
   }, async (args, ctx) => {
-    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "search");
     const r = await scoped.invoke("agentry.search", args, { tenant: tenantId, by: "mcp.search" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
@@ -131,7 +132,7 @@ export function registerAgentryTools(deps) {
       required: ["gap_id", "candidate"],
     },
   }, async (args, ctx) => {
-    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "build");
     const r = await scoped.invoke("agentry.build_from_candidate", args, { tenant: tenantId, by: "mcp.build" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
@@ -165,7 +166,7 @@ export function registerAgentryTools(deps) {
       required: ["plan_spec"],
     },
   }, async (args, ctx) => {
-    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "build_from_plan");
     if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const r = await scoped.invoke("agentry.build_from_plan", args, { tenant: tenantId, by: "mcp.build_from_plan" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
@@ -185,7 +186,7 @@ export function registerAgentryTools(deps) {
       required: ["capability_id"],
     },
   }, async (args, ctx) => {
-    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "invoke");
     if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const r = await scoped.invoke(args.capability_id, args.input || {}, { tenant: tenantId, by: "mcp.invoke" });
     return {
@@ -210,7 +211,7 @@ export function registerAgentryTools(deps) {
       },
     },
   }, async (args, ctx) => {
-    const { scoped } = await requestDeps(deps, ctx);
+    const { scoped } = await requestDeps(deps, ctx, "status");
     if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const caps = scoped.graph.capabilities();
     const invokable = [];
@@ -238,7 +239,7 @@ export function registerAgentryTools(deps) {
       },
     },
   }, async (args, ctx) => {
-    const { scoped, tenantId } = await requestDeps(deps, ctx);
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "trace");
     if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const r = await scoped.invoke("agentry.trace", {
       capability_id: args.capability_id,

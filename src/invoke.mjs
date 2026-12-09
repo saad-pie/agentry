@@ -6,6 +6,7 @@
 
 import { errors, ok, fail } from "./errors.mjs";
 import { recordRun } from "./graph/runs.mjs";
+import { assertCapabilityPermission } from "./mcp/authorization.mjs";
 
 /**
  * The Invoker registry. An invoker is a function:
@@ -53,6 +54,14 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
 
   // Trial nodes are graph-visible for preparation/diagnostics but must never
   // be callable as live capabilities before adoption commits them.
+  // Re-check privileged capabilities at the execution boundary.
+  try {
+    assertCapabilityPermission(capabilityId, context);
+  } catch (err) {
+    events.emit("invoke.denied", { capability_id: capabilityId, code: err.code || "FORBIDDEN", tenant: context.tenant ?? null, user_id: context.user_id ?? null });
+    return { ...fail(err), ms: Date.now() - startedAt };
+  }
+
   if (cap.trial === true) {
     const err = errors.invalidSpec(capabilityId, "capability is quarantined while its trial is in progress");
     events.emit("invoke.trial_quarantined", { capability_id: capabilityId, task_id: context.task_id ?? null });
