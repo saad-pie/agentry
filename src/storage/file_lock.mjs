@@ -16,12 +16,15 @@ function processAlive(owner) {
   const pid = Number(owner?.pid);
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); }
-  catch (error) { return error?.code === "EPERM"; }
+  catch (error) {
+    if (error?.code === "ESRCH") return false;
+    if (error?.code !== "EPERM") return false;
+  }
   const expectedStart = typeof owner.process_start === "string" ? owner.process_start : "";
   const currentStart = expectedStart ? processStartToken(pid) : null;
   // A live PID with a different kernel start-time is a reused PID, not
   // the process that created this lock. On platforms without /proc, keep
-  // the conservative process.kill result.
+  // the conservative process.kill result, including EPERM.
   if (expectedStart && currentStart && expectedStart !== currentStart) return false;
   return true;
 }
