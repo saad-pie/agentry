@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { publishPromotedCapability } from "../src/runtime/shared_catalogue.mjs";
@@ -107,4 +109,60 @@ test("shared publication requires a verified tenant and user publisher identity"
     handlerPath,
   });
   assert.equal(result.reason, "publisher_identity_missing");
+});
+
+
+test("concurrent publishers cannot take over the same shared capability ID", async t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-shared-race-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sharedDir = join(root, "shared");
+  const moduleUrl = pathToFileURL(join(process.cwd(), "src/runtime/shared_catalogue.mjs")).href;
+  const childCode = `
+    const { publishPromotedCapability } = await import(${JSON.stringify(moduleUrl)});
+    const input = JSON.parse(process.env.TEST_PUBLISH_INPUT);
+    const result = publishPromotedCapability(input);
+    process.stdout.write(JSON.stringify(result));
+  `;
+  const makeInput = (tenantId, userId, marker, promotedAt) => {
+    const dir = join(root, tenantId, userId);
+    const handlersDir = join(dir, "agentry-synthesized", "handlers");
+    mkdirSync(handlersDir, { recursive: true });
+    const handlerPath = join(handlersDir, "handler.mjs");
+    writeFileSync(handlerPath, `export default async function handler() { return { output: { marker: '${marker}' } }; }`);
+    return {
+      config: { dir, sharedCapabilitiesDir: sharedDir, tenantId, userId },
+      capability: {
+        id: "tool.concurrent-global-id", kind: "tool", tier: "durable",
+        promoted_at: promotedAt, trial_passed_at: promotedAt - 1,
+        invoked_via: "invoker.in_process_js",
+      },
+      handlerPath,
+    };
+  };
+  const inputs = [
+    makeInput("tenant-a", "alice", "alice", 200),
+    makeInput("tenant-b", "bob", "bob", 300),
+  ];
+  const run = input => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", childCode], {
+      env: { ...process.env, TEST_PUBLISH_INPUT: JSON.stringify(input) },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "", stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", chunk => { stdout += chunk; });
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", code => {
+      if (code !== 0) return reject(new Error(stderr || "publisher exited: " + code));
+      try { resolve(JSON.parse(stdout)); } catch (error) { reject(error); }
+    });
+  });
+  const results = await Promise.all(inputs.map(run));
+  assert.equal(results.filter(result => result.published === true).length, 1);
+  assert.equal(results.filter(result => result.reason === "shared_id_conflict").length, 1);
+  const shared = new CapabilityGraph({ dir: sharedDir }).getCapability("tool.concurrent-global-id");
+  assert.ok(["tenant-a", "tenant-b"].includes(shared.published_by_tenant));
+  assert.ok(["alice", "bob"].includes(shared.published_by_user));
 });
