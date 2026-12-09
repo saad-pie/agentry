@@ -7,6 +7,7 @@
 import { errors, ok, fail } from "./errors.mjs";
 import { recordRun } from "./graph/runs.mjs";
 import { assertCapabilityPermission } from "./mcp/authorization.mjs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
 /**
  * The Invoker registry. An invoker is a function:
@@ -17,6 +18,21 @@ import { assertCapabilityPermission } from "./mcp/authorization.mjs";
  * Adding a new way to call things = registering a new invoker here.
  */
 const INVOKERS = new Map();
+
+function isWithinPath(root, candidate) {
+  if (typeof root !== "string" || !root || typeof candidate !== "string" || !candidate) return false;
+  const rel = relative(resolve(root), resolve(candidate));
+  return rel !== "" && rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
+}
+
+function requiresGeneratedHandlerSandbox(capability, config) {
+  if (capability.shared === true || capability.source === "shared:promoted") return true;
+  if (typeof config?.dir === "string" && typeof capability.handler_file === "string") {
+    const generatedRoot = resolve(config.dir, "agentry-synthesized", "handlers");
+    if (isWithinPath(generatedRoot, capability.handler_file)) return true;
+  }
+  return capability.source === "generated" || capability.source === "synthesized";
+}
 
 export function registerInvoker(id, fn) {
   if (typeof fn !== "function") throw errors.internal(`invoker ${id} must be a function`);
@@ -58,6 +74,22 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     const err = errors.invalidCapability(capabilityId);
     events.emit("invoke.failed", { capability_id: capabilityId, code: err.code, task_id: context.task_id });
     await observeGap(deps, { capabilityId, error: err, context });
+    return { ...fail(err), ms: Date.now() - startedAt };
+  }
+
+  if (context.principal && requiresGeneratedHandlerSandbox(cap, deps.config)) {
+    const err = errors.forbidden(
+      capabilityId,
+      "generated handler execution requires an OS/container sandbox; authenticated execution is disabled until one is integrated",
+      { reason: "sandbox_required" },
+    );
+    events.emit("invoke.denied", {
+      capability_id: capabilityId,
+      code: err.code,
+      reason: "sandbox_required",
+      tenant: context.tenant ?? null,
+      user_id: context.user_id ?? null,
+    });
     return { ...fail(err), ms: Date.now() - startedAt };
   }
 

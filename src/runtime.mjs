@@ -207,6 +207,9 @@ export class Runtime {
   }
 
   async _maybePromoteTick(now = Date.now()) {
+    // Tenant/user-scoped MCP runtimes cannot auto-promote generated code
+    // while execution still lacks an OS/container sandbox.
+    if (this.config.userId) return { skipped: "sandbox_required_for_user_scoped_promotion" };
     const cfg = this.config.promotion || {};
     if (cfg.enabled === false) return { skipped: "disabled" };
 
