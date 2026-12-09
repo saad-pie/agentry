@@ -69,11 +69,11 @@ export function publishPromotedCapability({ config, capability, handlerPath }) {
   return withFileLockSync(join(root, ".shared-catalogue"), () => {
     const sharedGraph = new CapabilityGraph({ dir: root });
     const existing = sharedGraph.getCapability(capability.id);
-  if (existing?.shared_version === contentDigest) return { published: true, already_published: true, capability_id: capability.id, shared_version: contentDigest };
-  if (existing && Number(existing.promoted_at || 0) > Number(capability.promoted_at || 0)) {
-    return { published: false, reason: "stale_promotion", capability_id: capability.id };
-  }
-  const sharedNode = {
+    if (existing?.shared_version === contentDigest) return { published: true, already_published: true, capability_id: capability.id, shared_version: contentDigest };
+    if (existing && Number(existing.promoted_at || 0) > Number(capability.promoted_at || 0)) {
+      return { published: false, reason: "stale_promotion", capability_id: capability.id };
+    }
+    const sharedNode = {
     id: capability.id, kind: capability.kind, handler: capability.handler || capability.id,
     handler_file: filePath, invoked_via: capability.invoked_via,
     accepts: capability.accepts || null, produces: capability.produces || null,
