@@ -3,10 +3,10 @@ import { randomBytes } from "node:crypto";
 
 function processStartToken(pid) {
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const stat = readFileSync("/proc/" + pid + "/stat", "utf8");
     const close = stat.lastIndexOf(")");
     if (close < 0) return null;
-    return stat.slice(close + 2).trim().split(/\\s+/)[19] || null;
+    return stat.slice(close + 2).trim().split(/\s+/)[19] || null;
   } catch {
     return null;
   }
@@ -60,15 +60,16 @@ export function acquireFileLockSync(targetPath, {
 
   while (!acquired) {
     try {
-      // mkdir is the atomic exclusion primitive. A lock is a directory so
-      // its ownership record is never mistaken for a partially-created lock.
       mkdirSync(lockPath, { mode: 0o700 });
       try {
-        writeOwner(ownerPath, { pid: process.pid, process_start: processStartToken(process.pid), at: Date.now(), token });
+        writeOwner(ownerPath, {
+          pid: process.pid,
+          process_start: processStartToken(process.pid),
+          at: Date.now(),
+          token,
+        });
         acquired = true;
       } catch (error) {
-        // A failed owner write may have left a partial file. Remove it before
-        // removing the directory so the next caller is not stranded.
         try { unlinkSync(ownerPath); } catch {}
         try { rmdirSync(lockPath); } catch {}
         throw error;
@@ -84,9 +85,6 @@ export function acquireFileLockSync(targetPath, {
         ? Date.now() - Number(owner?.at || lockStat.mtimeMs)
         : 0;
       if (lockStat && lockAge > staleMs && (!owner || !processAlive(owner))) {
-        // Serialize stale-lock reclamation separately. This also recovers
-        // a process crash after mkdir(lockPath) but before owner.json is
-        // durably written.
         let reaperClaimed = false;
         try {
           mkdirSync(reaperPath, { mode: 0o700 });
@@ -118,7 +116,7 @@ export function acquireFileLockSync(targetPath, {
 
       if (stale) continue;
       if (Date.now() >= deadline) {
-        const lockError = new Error(`timed out waiting for file lock: ${targetPath}`);
+        const lockError = new Error("timed out waiting for file lock: " + targetPath);
         lockError.code = "LOCK_TIMEOUT";
         throw lockError;
       }
@@ -126,15 +124,6 @@ export function acquireFileLockSync(targetPath, {
     }
   }
 
-  try {
-    return callback();
-  } finally {
-    const current = readOwner(ownerPath);
-    if (current?.token === token) {
-      try { unlinkSync(ownerPath); } catch {}
-      try { rmdirSync(lockPath); } catch {}
-    }
-  }
   let released = false;
   return () => {
     if (released) return;
