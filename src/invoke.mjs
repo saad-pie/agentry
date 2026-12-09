@@ -7,7 +7,10 @@
 import { errors, ok, fail } from "./errors.mjs";
 import { recordRun } from "./graph/runs.mjs";
 import { assertCapabilityPermission } from "./mcp/authorization.mjs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const BUILTIN_HANDLERS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "handlers");
 
 /**
  * The Invoker registry. An invoker is a function:
@@ -25,18 +28,16 @@ function isWithinPath(root, candidate) {
   return rel !== "" && rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
 }
 
-function requiresGeneratedHandlerSandbox(capability, config) {
+function requiresGeneratedHandlerSandbox(capability) {
   if (capability.shared === true || capability.source === "shared:promoted") return true;
   if (capability.source === "generated" || capability.source === "synthesized"
     || capability.source === "dsh_synth:verified"
     || capability.source === "synthesized:agentry.synthesize") return true;
 
   if (typeof capability.handler_file === "string" && capability.handler_file.length > 0) {
-    // Only repository-owned built-in handler files are trusted in-process.
-    // Dynamically loaded handlers elsewhere require an OS/container worker.
-    if (typeof config?.dir !== "string") return true;
-    const trustedBuiltinRoot = resolve(config.dir, "src", "handlers");
-    return !isWithinPath(trustedBuiltinRoot, capability.handler_file);
+    // Only modules inside this package's hand-maintained handler directory
+    // are trusted in-process. A tenant-controlled or external file is not.
+    return !isWithinPath(BUILTIN_HANDLERS_DIR, capability.handler_file);
   }
   return false;
 }
@@ -84,7 +85,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     return { ...fail(err), ms: Date.now() - startedAt };
   }
 
-  if (requiresGeneratedHandlerSandbox(cap, deps.config)) {
+  if (requiresGeneratedHandlerSandbox(cap)) {
     const err = errors.forbidden(
       capabilityId,
       "generated handler execution is disabled until an OS/container sandbox provider is integrated",

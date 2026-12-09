@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { invoke } from "../src/invoke.mjs";
 
 function makeDeps(capability, dir) {
@@ -76,7 +77,7 @@ test("built-in capabilities are not rejected by the generated-handler boundary",
   const capability = {
     id: "agentry.check",
     source: "builtin",
-    handler_file: join(dir, "src", "handlers", "trusted.mjs"),
+    handler_file: fileURLToPath(new URL("../src/handlers/_register.mjs", import.meta.url)),
     invoked_via: "not-registered",
   };
   const result = await invoke(makeDeps(capability, dir), capability.id, {});
