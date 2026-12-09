@@ -136,7 +136,8 @@ test("adoption provenance and retirement remain private across users and tenants
     assert.equal(alice.graph.getCapability("cap.lifecycle"), null);
     assert.equal(bob.graph.getCapability("cap.lifecycle").source, "synthesized");
     assert.equal(otherTenant.graph.getCapability("cap.lifecycle").source, "synthesized");
-    assert.deepEqual(findEdges(alice.graph, { from: "cap.lifecycle" }), []);
+    // Provenance edges remain as local audit history after capability retirement.
+    assert.deepEqual(findEdges(alice.graph, { from: "cap.lifecycle" }).map(edge => edge.to), ["candidate:alice"]);
     assert.deepEqual(findEdges(bob.graph, { from: "cap.lifecycle" }).map(edge => edge.to), ["candidate:bob"]);
     assert.deepEqual(findEdges(otherTenant.graph, { from: "cap.lifecycle" }).map(edge => edge.to), ["candidate:other-tenant"]);
   } finally {
