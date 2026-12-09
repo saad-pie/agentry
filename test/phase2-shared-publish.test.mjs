@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { publishPromotedCapability } from "../src/runtime/shared_catalogue.mjs";
 import { CapabilityGraph } from "../src/graph.mjs";
+import { assertExecutableHandlerPath } from "../src/invokers/handler_path.mjs";
 
 test("a promoted and trial-passed handler is published to the shared catalogue", t => {
   const root = mkdtempSync(join(tmpdir(), "agentry-shared-publish-"));
@@ -30,6 +31,7 @@ test("a promoted and trial-passed handler is published to the shared catalogue",
   assert.equal(shared.shared, true);
   assert.equal(shared.tier, "shared");
   assert.equal(readFileSync(shared.handler_file, "utf8").includes("export default"), true);
+  assert.equal(assertExecutableHandlerPath({ tenantId: "tenant-a", dir: tenantDir, sharedCapabilitiesDir: sharedDir }), shared.handler_file);
 });
 
 test("unverified and secret-bearing handlers are not published", t => {
