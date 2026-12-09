@@ -86,10 +86,10 @@ Implementation status: MCP RBAC is enforced at tool entry and nested capability 
 - [x] Bound process logs and shell output (per-process byte/line caps); redact configured secret environment values and common bearer/key/password formats before logs are returned. [ ] Expand adversarial encoding and output-splitting coverage.
 - [x] Bound persistent-process restart loops (default 5, maximum 50) with capped exponential backoff; stopping cancels a pending restart (tests pending).
 - [x] Reject symlinked parent components for kernel reads, lists and writes, with checks before/after directory creation and before replacement. [ ] Harden remaining parent-component TOCTOU races with OS-level directory-handle/openat protection or sandbox isolation.
-- [ ] Ensure session roots cannot be replaced or redirected by symlinks.
+- [x] Validate configured store/work/trash roots and per-session workspace roots with lstat/realpath checks before use; reject replaced roots, symlinked temporary directories, and invalid archive roots. Concurrent parent-component TOCTOU remains open and is tracked separately.
 - [ ] Separate network policy from filesystem policy; define allowed egress.
 - [ ] Run the new internal-symlink, Firebase revocation-metadata, generated-handler provenance, cross-user process-control and principal-scoped session-reaping tests in the full repository suite; add deterministic concurrent symlink-swap, resource-exhaustion and crash-injection coverage.
-- [ ] Document platform limitations: a Node process sandbox is not equivalent to an OS/container security boundary.
+- [x] Document platform limitations: Node path checks and process-level controls are not equivalent to an OS/container security boundary (SECURITY-THREAT-MODEL.md).
 
 ## Phase 2.4 — Persistence, crash recovery, and concurrency (P0)
 

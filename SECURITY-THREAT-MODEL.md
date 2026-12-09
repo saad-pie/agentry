@@ -43,9 +43,9 @@ Trust boundaries are: the public MCP HTTP boundary; the Firebase Identity Toolki
 - Private runtime graph, event, run, and synthesis data are partitioned by tenant and user.
 - Kernel sessions/workspaces and shell/persistent process records carry tenant and user ownership. Process read/write/status/log/stop/kill operations check both dimensions.
 - Process-liveness protection for idle-session reaping is keyed by tenant, user, and session, avoiding same-named session collisions across users.
-- Generated, synthesized, DSH-verified, shared, and external dynamic handler files are denied at the central invoke boundary until an OS/container worker exists. Only package-owned built-in handler modules are eligible for in-process execution.
+- Generated, synthesized, DSH-verified, shared, and external dynamic handler files are denied at the central invoke boundary until an OS/container worker exists. Package-owned built-in handler paths are resolved through realpath and must resolve to regular files inside the package handler directory; symlink redirects, missing paths, and non-regular targets fail closed.
 - Authenticated or remote kernel startup fails closed until an OS/container sandbox is integrated. Unauthenticated kernel use is restricted to trusted loopback developer mode; that mode permits arbitrary command execution and must not be exposed through a public proxy or tunnel.
-- Kernel filesystem operations reject symlinked path components and use no-follow/exclusive temporary-file techniques where supported. These checks reduce symlink attacks but are not race-free.
+- Kernel filesystem operations reject symlinked path components and use no-follow/exclusive temporary-file techniques where supported. Configured store/work/trash roots and per-session roots are checked with lstat/realpath before use; session temp/archive roots are also validated. These path-based checks reduce static symlink redirection but are not race-free against concurrent parent-component swaps.
 - Request readers, timeouts, process limits, and process-local rate limits bound several denial-of-service paths. Process output redaction is best-effort, not a secret boundary.
 
 ## 5. Required security invariants
@@ -64,7 +64,7 @@ Trust boundaries are: the public MCP HTTP boundary; the Firebase Identity Toolki
 |---|---|---|
 | OS/container isolation for generated handlers and install scripts | Not integrated; generated handler invocation fails closed | Worker with explicit filesystem mounts, network egress policy, resource limits, and adversarial escape tests |
 | Authenticated/remote kernel execution | Deliberately disabled | Enable only after the worker boundary and kernel routing are verified |
-| Filesystem parent-component TOCTOU | Not solved by path-based checks | Directory-handle/openat-style operations or equivalent OS isolation; concurrent symlink-swap tests |
+| Filesystem parent-component TOCTOU | Static symlink/root replacement checks are stronger; concurrent path swaps remain unsolved | Directory-handle/openat-style operations or equivalent OS isolation; concurrent symlink-swap tests |
 | Full regression suite | Not run for current P0 branch | Successful full test and lint runs on supported Node versions |
 | CI pipeline execution | GitLab requires account identity verification; latest pushes produce failed pipelines with zero jobs | Complete account verification, then run pipeline and inspect job/test reports |
 | Production Firebase configuration and revocation behavior | Code path implemented; production configuration not verified | Validate project ID/API key, key rotation, revocation, and role provisioning in deployment |
