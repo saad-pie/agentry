@@ -21,8 +21,9 @@ export class ProcStore {
     this.procs = new Map();   // proc_id → record
   }
 
-  _sessionProcs(session, tenantId) {
-    return Array.from(this.procs.values()).filter(p => p.session === session && p.tenant_id === tenantId);
+  _sessionProcs(session, tenantId, userId = null) {
+    return Array.from(this.procs.values()).filter(p => p.session === session
+      && p.tenant_id === tenantId && (p.user_id || null) === userId);
   }
 
   activeSessionIds() {
@@ -50,7 +51,7 @@ export class ProcStore {
     const s = sessions.get(session);
     if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
     if (!cmd) { const e = new Error("proc.start requires 'cmd'"); e.code = "INVALID_REQUEST"; throw e; }
-    const live = this._sessionProcs(session, s.tenant_id || "local")
+    const live = this._sessionProcs(session, s.tenant_id || "local", s.user_id || null)
       .filter(p => ["starting", "running", "restarting", "stopping"].includes(p.state));
     const totalLive = Array.from(this.procs.values())
       .filter(p => ["starting", "running", "restarting", "stopping"].includes(p.state));
@@ -71,7 +72,7 @@ export class ProcStore {
     const secretValues = collectSecretValues(mergedEnv);
 
     const rec = {
-      id, session, tenant_id: s.tenant_id || "local", name: name || cmd,
+      id, session, tenant_id: s.tenant_id || "local", user_id: s.user_id || null, name: name || cmd,
       cmd, args, cwd: absCwd, env: mergedEnv, secretValues,
       restart,
       max_restarts: Math.max(0, Math.min(50, Number(max_restarts) || 0)),
@@ -159,7 +160,7 @@ export class ProcStore {
   status(sessions, { session, proc_id }) {
     const ownerSession = sessions.get(session);
     const rec = this.procs.get(proc_id);
-    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local") || (rec.user_id || null) !== (ownerSession.user_id || null)) {
       const e = new Error(`unknown process: ${proc_id}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -226,7 +227,7 @@ export class ProcStore {
       throw e;
     }
     return {
-      processes: this._sessionProcs(session, ownerSession.tenant_id || "local").map(rec => ({
+      processes: this._sessionProcs(session, ownerSession.tenant_id || "local", ownerSession.user_id || null).map(rec => ({
         proc_id: rec.id,
         name: rec.name,
         state: rec.state,

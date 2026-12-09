@@ -20,8 +20,9 @@ export class ShellStore {
     this.processes = new Map();  // pid → { id, session, child, stdout, stderr, exit_code, done, started_at }
   }
 
-  _sessionProcs(session, tenantId) {
-    return Array.from(this.processes.values()).filter(p => p.session === session && p.tenant_id === tenantId);
+  _sessionProcs(session, tenantId, userId = null) {
+    return Array.from(this.processes.values()).filter(p => p.session === session
+      && p.tenant_id === tenantId && (p.user_id || null) === userId);
   }
 
   activeSessionIds() {
@@ -31,7 +32,7 @@ export class ShellStore {
   spawn(sessions, { session, cmd, args = [], cwd, env = {}, timeout_ms = 30000 }) {
     const s = sessions.get(session);
     if (!s) throw new Error(`unknown session: ${session}`);
-    const live = this._sessionProcs(session, s.tenant_id || "local").filter(p => !p.done);
+    const live = this._sessionProcs(session, s.tenant_id || "local", s.user_id || null).filter(p => !p.done);
     const totalLive = Array.from(this.processes.values()).filter(p => !p.done);
     if (totalLive.length >= MAX_TOTAL_CONCURRENT_PROCS) {
       const e = new Error(`kernel shell process limit reached: ${totalLive.length} (max ${MAX_TOTAL_CONCURRENT_PROCS})`);
@@ -60,6 +61,7 @@ export class ShellStore {
       id,
       session,
       tenant_id: s.tenant_id || "local",
+      user_id: s.user_id || null,
       cmd,
       args,
       cwd: absCwd,
@@ -118,7 +120,7 @@ export class ShellStore {
   write(sessions, { session, pid, data }) {
     const ownerSession = sessions.get(session);
     const rec = this.processes.get(pid);
-    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local") || (rec.user_id || null) !== (ownerSession.user_id || null)) {
       const e = new Error(`unknown process: ${pid}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -208,7 +210,7 @@ export class ShellStore {
       throw e;
     }
     return {
-      processes: this._sessionProcs(session, ownerSession.tenant_id || "local").map(p => ({
+      processes: this._sessionProcs(session, ownerSession.tenant_id || "local", ownerSession.user_id || null).map(p => ({
         pid: p.id,
         cmd: p.cmd,
         args: p.args,
