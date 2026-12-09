@@ -2,7 +2,7 @@
 
 **Branch:** `fix/promotion-trial-isolation`  
 **Baseline commit:** `8a871c21ed68113a3b5c2c75cd653404550ea1e1`  
-**Status:** Active implementation. Local Termux verification on Node 26.14.0: 84/84 tests pass; lint passes; npm audit reports 0 vulnerabilities; npm pack --dry-run passes. Cross-process lock exclusion and concurrent session tests each passed three additional consecutive runs. These results do not close remaining production security gates.
+**Status:** P0 is not complete. Local Termux baseline on Node 26.14.0 passed 84/84 tests on 2026-12-07. GitHub Actions run #4 on commit `12463712` passed Node 20 and Node 22. Later P0 commits have not yet reached the GitHub mirror; GitLab CI job creation currently requires account identity verification and no jobs have run for the later commits. Do not treat those later changes as verified.
 
 ## Operating rules
 
@@ -16,7 +16,7 @@
 
 ## Phase 2.0 — Baseline and repository integrity
 
-- [ ] Run npm ci and the complete validation on Node 22 (the CI image).
+- [x] Run npm ci and the complete validation on Node 22 (GitHub Actions run #4, commit `12463712`; later commits still need a fresh run).
 - [x] Run npm test on Termux/Node 26.14.0: 84/84 passed (2026-12-07).
 - [x] Run npm run lint: all discovered .mjs files passed node --check.
 - [x] Run npm audit: 0 vulnerabilities.
@@ -30,7 +30,7 @@
 
 ## Phase 2.1 — Tenant identity and data isolation (P0)
 
-Implementation status: central RBAC enforcement, a read-only shared capability graph overlay, tenant-scoped runtime wiring, and post-promotion shared publication are implemented. Verification remains blocked because GitLab requires account identity verification before starting CI. Shared publication currently accepts only tenant-generated durable handlers that passed trial and syntax checks; obvious embedded-secret patterns and relative imports cause publication to be skipped. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and registry-backed dependencies. `TenantRuntimeRegistry`, normalized per-request principals, MCP context propagation, nested invocation metadata, tenant-specific runtime directories, and tenant-scoped kernel sessions/process ownership now exist. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and pass the registry-backed dependencies to `registerAgentryTools()`. The Firebase-to-DSH auth bridge does not yet issue Agentry principals or kernel tenant tokens; this is not end-to-end identity integration.
+Implementation status: MCP RBAC is enforced at tool entry and nested capability invocation. Private MCP runtime state is now partitioned by tenant and user; approved promoted capabilities are published to a global read-only shared catalogue. Cross-publisher shared-ID takeover is rejected, and watcher background work runs under a service principal restricted to discovery and notification. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and registry-backed dependencies. The kernel's authenticated/remote mode is deliberately disabled until an OS/container sandbox exists. CI for commits after `12463712` has not yet run.
 
 - [x] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID (`src/mcp/principal.mjs`).
 - [x] Define an explicit RBAC matrix for owner/admin/member/service roles (`src/mcp/authorization.mjs`).
@@ -40,30 +40,30 @@ Implementation status: central RBAC enforcement, a read-only shared capability g
   - `service`: invoke tool only; internal Agentry lifecycle capabilities are denied except the explicit gap-reporting and read-only allowlist.
   - Unknown internal Agentry capabilities fail closed for authenticated non-admin principals; trusted in-process calls without a principal retain local orchestration behavior.
 - [x] Enforce remote MCP authentication through a static bearer token or trusted `authenticateRequest(req)` resolver. Credential signature/issuer/audience/expiry/revocation validation remains the embedding resolver's responsibility.
-- [ ] Derive tenant identity from verified credentials only; never trust a caller-supplied tenant field.
-- [x] Propagate principal metadata through MCP tools and nested invokes; watcher notification invocation now retains the owning runtime tenant. Discovery/background-task propagation still needs an end-to-end audit.
-- [x] Partition runtime graph, events, runs and tenant synthesis artifacts by tenant runtime directory; kernel sessions/process ownership are tenant-keyed. User-level separation within one tenant and adversarial coverage remain open.
+- [x] Derive tenant identity from the trusted per-request resolver or a trusted fixed static principal; caller-supplied tenant/user tool arguments are ignored. Signature, issuer, audience, expiry and revocation checks remain the resolver's responsibility.
+- [x] Propagate tenant/user principal metadata through MCP tools and nested invokes. Watchers run with a restricted service principal and record owner metadata; end-to-end background-task audit remains open.
+- [x] Partition private MCP graph, events, runs and synthesis artifacts by tenant and user. Kernel authenticated/remote execution is blocked pending sandbox; its future principal-level session partition remains to be implemented.
 - [x] Scope graph-backed capability lookup/status to the authenticated tenant when tools are registered with the tenant runtime registry.
-- [ ] Enforce authorization again at invocation and filesystem boundaries (not only at the UI/API).
+- [x] Enforce RBAC at the central capability invocation boundary, including nested calls. [ ] Bind kernel filesystem operations to authenticated user principals; remote kernel access remains disabled pending sandbox.
 - [x] Define the shared capability catalogue and promotion/versioning contract (`src/runtime/shared_catalogue.mjs`). A successfully promoted, trial-passed, tenant-generated handler is copied to a content-addressed shared handler path and published as a shared graph node; all tenant graphs read the shared catalogue as a read-only overlay. Tenant-local nodes shadow shared IDs without mutating the global catalogue. Obvious embedded secrets and relative imports cause publication to be skipped. Tenant-private runs, events, inputs, credentials, and artifacts remain in tenant storage.
-- [ ] Complete cross-tenant promotion, adoption, retirement, watcher delivery, and provenance-edge isolation review; shared publication is now global by design, but the full lifecycle audit remains open.
-- [x] Add two-tenant shared-catalogue overlay tests, including local shadowing and protection against tenant retirement of shared-only nodes. [ ] Add concurrent lifecycle and identical-ID adversarial tests.
-- [ ] Test token expiry, revocation, account switching, and malformed identity claims.
+- [ ] Complete cross-tenant promotion, adoption, retirement, watcher delivery, and provenance-edge isolation review. Shared publication now rejects cross-publisher ID replacement and watchers are service-scoped, but the full lifecycle audit remains open.
+- [x] Add two-tenant overlay, local-shadowing, shared-retirement, cross-publisher ID conflict, concurrent publisher, watcher-target, and caller-identity spoofing regression tests. [ ] Add full concurrent adoption/retirement/provenance lifecycle tests.
+- [ ] Test actual provider token expiry, revocation and malformed claims. Account switching and rejection of an unknown/revoked token are covered at the MCP resolver boundary.
 
 **Exit criteria:** adversarial cross-tenant tests prove no reads, writes, invocation, artifacts, events, or background side effects cross tenant boundaries.
 
 ## Phase 2.2 — MCP and auth-bridge perimeter (P0)
 
-**Implementation added; local and adversarial verification still pending:** bounded request-body readers, 30-second request/header timeouts, active-request caps, and process-local per-client rate limits for MCP, auth provisioning, and the kernel.
+**Implementation status:** MCP perimeter has a trusted per-request resolver and static bearer identities now require an explicitly configured fixed principal. The Agentry library auth-provision route is disabled fail-closed until a DSH one-time exchange exists. The separate Space bridge is outside this repository and remains unmodified. Bounded readers/timeouts/limits exist; later changes still need CI.
 
 - [x] Deployment contract: loopback remains the default; remote MCP binding requires an explicit bearer token.
 - [x] If remotely exposed, require bearer authentication on every MCP HTTP route, including health/stream/session routes; remote bind without token fails closed (local verification pending).
 - [x] Replace wildcard CORS with exact origin allowlists in MCP and auth bridge (local verification pending).
-- [x] Remove the hard-coded DSH admin-token fallback; require injected secret configuration and fail closed (local verification pending).
-- [ ] Review Firebase API-key handling and document that API keys are identifiers, not user authentication.
-- [ ] Validate Firebase token issuer, audience, expiry, subject, and any required email/verification policy.
-- [ ] Fix the Space deployment bridge: accept Firebase ID tokens only in bounded POST bodies, remove fixed/UID-derived passwords, and set a verified server-side HttpOnly session cookie or use a DSH-supported one-time exchange.
-- [ ] Fix the separate Agentry library bridge: remove DSH API keys from URL responses and integrate only a verified DSH exchange contract.
+- [x] Remove the active Agentry library bridge's DSH admin-token fallback by disabling unsafe provisioning. [ ] Remove the separate public Space entrypoint's fallback and token persistence; rotate any potentially exposed credential.
+- [ ] Review Firebase API-key/project configuration and implement issuer, audience, expiry and subject verification in the actual Space bridge.
+- [ ] Validate Firebase token issuer, audience, expiry, subject and email policy in the actual Space deployment bridge (external repository).
+- [ ] Fix the Space deployment bridge in its actual source repository: bounded POST token body, no fixed/UID-derived passwords, and a verified server-side one-time exchange with HttpOnly session cookie.
+- [x] Remove DSH API keys from the Agentry library bridge's URL response by disabling the unsafe `/api/auth/provision` route. [ ] Integrate the verified DSH exchange contract once implemented by the DSH server.
 - [ ] Remove the public DSH admin-token fallback and startup-token persistence to autosaved token.txt; rotate potentially exposed credentials and inspect storage repository history.
 - [ ] Verify session expiry, revocation, Secure/HttpOnly/SameSite flags, CSRF behavior, log redaction, and replay/expiry behavior. See AUTH-HANDOFF-DESIGN.md.
 - [x] Add per-client/process-local rate limits, request timeouts and bounded concurrency for MCP, auth bridge and kernel (tests/local verification pending).
@@ -76,12 +76,12 @@ Implementation status: central RBAC enforcement, a read-only shared capability g
 
 - [ ] Define a threat model for untrusted generated handlers and package install scripts.
 - [ ] Move generated JavaScript handler execution out of the Agentry process into an OS/container-isolated worker with explicit filesystem and network policy; the current in-process invoker is not a security boundary.
-- [x] Require bearer authentication on every kernel API route when configured; remote kernel binding fails closed without `AGENTRY_KERNEL_AUTH_TOKEN` (tests pending).
+- [x] Keep kernel arbitrary execution in trusted loopback developer mode only. Any authenticated or remote kernel startup now fails closed until an OS/container sandbox provider is integrated.
 - [x] Remove implicit host-secret inheritance from child processes with an explicit environment allowlist and session-scoped caches (local verification pending).
-- [ ] Define command and executable allowlists or a deliberate policy for arbitrary execution.
-- [ ] Enforce CPU, memory, process-count, disk, output, and wall-clock quotas.
+- [x] Define the current arbitrary-execution policy: trusted loopback developer mode only, with no public reverse proxy/tunnel. [ ] Replace this with a sandboxed execution policy for remote multi-user use.
+- [ ] Enforce OS-level CPU, memory and disk quotas. Process counts, bounded output/logs and wall-clock limits exist in application code but do not replace OS quotas.
 - [x] Shell and persistent-process timeout/stop/reap now signal the complete POSIX process group; Windows uses direct-child fallback (integration verification pending).
-- [ ] Bound process logs and protect them from secret disclosure.
+- [x] Bound process logs and shell output (per-process byte/line caps). [ ] Add structured secret redaction before logs are returned or persisted.
 - [x] Bound persistent-process restart loops (default 5, maximum 50) with capped exponential backoff; stopping cancels a pending restart (tests pending).
 - [ ] Harden path resolution against traversal, symlink races, and time-of-check/time-of-use gaps.
 - [ ] Ensure session roots cannot be replaced or redirected by symlinks.
@@ -93,15 +93,15 @@ Implementation status: central RBAC enforcement, a read-only shared capability g
 
 **Implementation added; crash-injection verification still pending:** graph read-modify-write and compaction are serialized with a cross-process lock; graph/event/run-log reads fail closed on malformed JSONL; event append/rotation and run-log append/truncation are locked; event rotation and graph compaction use atomic replacement.
 
-- [ ] Make session-index writes atomic (temporary file, fsync as appropriate, rename) and preserve corrupt data for recovery.
-- [ ] Do not silently convert a corrupt session index into an empty store and later overwrite it.
+- [x] Make session-index writes atomic (temporary file, fsync and rename) and preserve corrupt data for recovery; an orphaned temp-file restart regression test was added.
+- [x] Do not silently convert a corrupt session index into an empty store; corrupt data fails closed.
 - [x] Serialize graph/event/run writes and maintenance with cross-process locks where implemented (crash-injection coverage remains open).
 - [x] Graph compaction archives source data and uses atomic replacement; archive recovery and crash-injection verification remain open.
 - [x] Detect and report malformed graph/event JSONL records instead of silently skipping evidence; graph reports file/line and compaction preserves corrupt source. Recovery tooling remains open (tests pending).
 - [ ] Test partial final lines, malformed middle lines, disk-full errors, permission errors, and abrupt termination.
 - [x] Event rotation is serialized and atomically replaces the live log; retention is bounded and documented.
-- [ ] Ensure run recording failures are observable and do not hide invocation outcomes.
-- [ ] Test stale lock ownership, PID reuse, process crashes, and concurrent writers.
+- [x] Make run-recording failures observable through events without replacing the underlying invocation result.
+- [x] Add stale ownerless-lock recovery and PID-reuse detection/tests; promotion lifecycle now uses the shared cross-process lock primitive. [ ] Complete broader crash/concurrent-writer testing across all stores.
 - [ ] Add deterministic crash-injection tests for promotion, adoption, graph persistence, and handler replacement.
 
 ## Phase 2.5 — Model registry and routing (P1)
