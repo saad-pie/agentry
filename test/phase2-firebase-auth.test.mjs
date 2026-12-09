@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createFirebaseAuthenticator } from "../src/mcp/firebase_auth.mjs";
+import { createMcpServer, registerTool } from "../src/mcp/server.mjs";
 
 const projectId = "agentry-p0-test";
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -123,4 +124,47 @@ test("a token for a user with no custom roles defaults to member", async () => {
   const principal = await authenticate(request(tokenFor({ roles: undefined, tenant_id: undefined })));
   assert.equal(principal.tenant_id, `firebase:${projectId}`);
   assert.equal(principal.roles.includes("member"), true);
+});
+
+
+test("verified Firebase identity reaches MCP tool context without caller-supplied identity fields", async () => {
+  const authenticate = createFirebaseAuthenticator({
+    projectId,
+    checkRevoked: false,
+    now: () => currentTime,
+    keyResolver: async kid => kid === keyId ? publicKey : null,
+  });
+  registerTool({
+    name: "phase2_firebase_identity_" + Date.now(),
+    inputSchema: { type: "object", properties: {} },
+  }, async (_args, context) => ({
+    output: {
+      tenant_id: context.principal.tenant_id,
+      user_id: context.principal.user_id,
+      roles: context.principal.roles,
+    },
+  }));
+  const toolName = [...(await import("../src/mcp/server.mjs")).listRegisteredTools()]
+    .find(name => name.startsWith("phase2_firebase_identity_") && !globalThis.__unused);
+  const server = createMcpServer({ authenticateRequest: authenticate });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/mcp`, {
+      method: "POST",
+      headers: { authorization: "Bearer " + tokenFor({ tenant_id: "firebase-tenant", roles: ["admin"] }), "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: toolName, arguments: { tenant_id: "attacker-tenant", user_id: "attacker-user" } },
+      }),
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.deepEqual(JSON.parse(payload.result.content[0].text), {
+      tenant_id: "firebase-tenant",
+      user_id: "firebase-user-123",
+      roles: ["admin"],
+    });
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
 });
