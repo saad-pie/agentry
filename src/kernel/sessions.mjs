@@ -144,7 +144,10 @@ export class SessionStore {
   forPrincipal(principal) {
     if (!principal || typeof principal !== "object"
       || typeof principal.tenant_id !== "string" || !principal.tenant_id.trim()
-      || typeof principal.user_id !== "string" || !principal.user_id.trim()) {
+      || typeof principal.user_id !== "string" || !principal.user_id.trim()
+      || principal.tenant_id.length > 256 || principal.user_id.length > 256
+      || /[\u0000-\u001f\u007f]/.test(principal.tenant_id)
+      || /[\u0000-\u001f\u007f]/.test(principal.user_id)) {
       throw new Error("SessionStore.forPrincipal requires trusted tenant_id and user_id");
     }
     const tenantId = principal.tenant_id;
@@ -263,7 +266,7 @@ export class SessionStore {
       if (now - _lastUsed < idleMs) continue;
       nextCache.delete(key);
       expired.push(s);
-      reaped.push({ id: s.id, tenant_id: s.tenant_id || "local", age_ms: now - _created, idle_ms: now - _lastUsed });
+      reaped.push({ id: s.id, tenant_id: s.tenant_id || "local", user_id: s.user_id || null, age_ms: now - _created, idle_ms: now - _lastUsed });
     }
     if (reaped.length > 0) {
       this._cache = nextCache;
@@ -283,7 +286,9 @@ export class SessionStore {
       try {
         renameSync(session.root, join(this.trashRoot, archiveName));
       } catch (error) {
-        const record = reaped.find(item => item.id === session.id && item.tenant_id === (session.tenant_id || "local"));
+        const record = reaped.find(item => item.id === session.id
+          && item.tenant_id === (session.tenant_id || "local")
+          && item.user_id === (session.user_id || null));
         this._cache.set(sessionKey(session.id, session.tenant_id || "local", session.user_id || null), session);
         try { this._persist(); }
         catch (persistError) {
