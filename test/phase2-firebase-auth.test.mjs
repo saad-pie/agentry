@@ -72,12 +72,13 @@ test("missing or malformed bearer credentials are rejected", async () => {
   await assert.rejects(authenticate(request("x".repeat(16 * 1024 + 1))), /invalid Firebase bearer credential/);
 });
 
-test("expired, wrong-project, future-issued and malformed-subject tokens are rejected", async () => {
+test("expired, wrong-project, future-issued, not-yet-valid and malformed-subject tokens are rejected", async () => {
   const { authenticate } = makeAuthenticator();
-  await assert.rejects(authenticate(request(tokenFor({ exp: Math.floor(currentTime / 1000) - 600 }))));
+  await assert.rejects(authenticate(request(tokenFor({ exp: Math.floor(currentTime / 1000) - 1 }))));
   await assert.rejects(authenticate(request(tokenFor({ aud: "another-project" }))));
   await assert.rejects(authenticate(request(tokenFor({ iss: "https://securetoken.google.com/another-project" }))));
   await assert.rejects(authenticate(request(tokenFor({ iat: Math.floor(currentTime / 1000) + 600 }))));
+  await assert.rejects(authenticate(request(tokenFor({ nbf: Math.floor(currentTime / 1000) + 600 }))));
   await assert.rejects(authenticate(request(tokenFor({ sub: "" }))));
 });
 

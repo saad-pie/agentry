@@ -1,4 +1,4 @@
-import { createPublicKey, verify as verifySignature } from "node:crypto";
+import { X509Certificate, verify as verifySignature } from "node:crypto";
 
 const CERT_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 const LOOKUP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
@@ -67,7 +67,8 @@ export function createFirebaseAuthenticator({
     }
     const pem = cachedKeys[kid];
     if (typeof pem !== "string" || !pem.includes("BEGIN CERTIFICATE")) throw unauthorized();
-    return createPublicKey(pem);
+    try { return new X509Certificate(pem).publicKey; }
+    catch { throw unauthorized(); }
   }
 
   async function checkTokenRevocation(token, uid, authTime) {
@@ -100,14 +101,18 @@ export function createFirebaseAuthenticator({
     if (header?.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) throw unauthorized();
 
     const currentSeconds = Math.floor(now() / 1000);
-    const exp = Number(claims?.exp);
-    const iat = Number(claims?.iat);
-    const authTime = Number(claims?.auth_time);
+    const exp = claims?.exp;
+    const iat = claims?.iat;
+    const authTime = claims?.auth_time;
+    const notBefore = claims?.nbf;
     if (claims?.iss !== `https://securetoken.google.com/${projectId}`
       || claims?.aud !== projectId
       || !safeIdentityString(claims?.sub, 128)
-      || !Number.isFinite(exp) || !Number.isFinite(iat) || !Number.isFinite(authTime)
-      || exp <= currentSeconds - CLOCK_SKEW_MS / 1000
+      || typeof exp !== "number" || !Number.isSafeInteger(exp)
+      || typeof iat !== "number" || !Number.isSafeInteger(iat)
+      || typeof authTime !== "number" || !Number.isSafeInteger(authTime) || authTime <= 0
+      || (notBefore !== undefined && (typeof notBefore !== "number" || !Number.isSafeInteger(notBefore) || notBefore > currentSeconds))
+      || exp <= currentSeconds
       || iat > currentSeconds + CLOCK_SKEW_MS / 1000
       || authTime > currentSeconds + CLOCK_SKEW_MS / 1000
       || exp - iat > MAX_TOKEN_LIFETIME_SECONDS
