@@ -18,6 +18,7 @@ import { invalidateHandler } from "../invokers/in_process_js.mjs";
 import { spawnSync } from "node:child_process";
 import { assertHandlerPath, assertSeedPath } from "./synthesize/config.mjs";
 import { buildChildEnv } from "../kernel/child_env.mjs";
+import { publishPromotedCapability } from "../runtime/shared_catalogue.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120000;
 
@@ -470,6 +471,24 @@ export default async function agentryPromote(input, ctx) {
     return _fail("graph_write_failed: " + String(e.message || "").slice(0, 200));
   }
 
+  let sharedPublish = { published: false, reason: "shared_catalogue_unconfigured" };
+  try {
+    const durableCapability = graph.getCapability(capability_id);
+    sharedPublish = publishPromotedCapability({
+      config: ctx.config,
+      capability: durableCapability,
+      handlerPath: prevPath,
+    });
+    events.emit(sharedPublish.published ? "promote.shared_published" : "promote.shared_skipped", {
+      capability_id,
+      reason: sharedPublish.reason || null,
+      shared_version: sharedPublish.shared_version || null,
+    });
+  } catch (error) {
+    sharedPublish = { published: false, reason: "publish_failed", error: String(error.message || error).slice(0, 240) };
+    events.emit("promote.shared_publish_failed", { capability_id, error: sharedPublish.error });
+  }
+
   try { releasePromotionLock?.(); } catch {}
 
   try {
@@ -501,6 +520,7 @@ export default async function agentryPromote(input, ctx) {
       attempts: priorAttempts + 1,
       changes: improvedMeta?.changes || null,
       edge_cases: improvedMeta?.edge_cases_tested || null,
+      shared: sharedPublish,
     },
     cost: { time_ms: Date.now() - started },
   };
