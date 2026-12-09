@@ -1,7 +1,13 @@
 // Central role policy for MCP and the capability invocation boundary.
 // Roles are supplied only by the trusted authenticateRequest resolver.
 const READ_TOOLS = new Set(["reason", "check", "search", "status", "trace"]);
-const PRIVILEGED_CAPABILITIES = new Set([\n  "agentry.build", "agentry.build_from_candidate", "agentry.build_from_plan",\n  "agentry.adopt", "agentry.promote", "agentry.retire", "agentry.trial",\n  "agentry.synthesize", "agentry.synthesize_via_dsh", "agentry.ensure",\n  "agentry.discover", "agentry.mature", "agentry.proposal",\n  "agentry.checkpoint", "agentry.os", "agentry.approval_http",\n]);
+const PRIVILEGED_CAPABILITIES = new Set([
+  "agentry.build", "agentry.build_from_candidate", "agentry.build_from_plan",
+  "agentry.adopt", "agentry.promote", "agentry.retire", "agentry.trial",
+  "agentry.synthesize", "agentry.synthesize_via_dsh", "agentry.ensure",
+  "agentry.discover", "agentry.mature", "agentry.proposal",
+  "agentry.checkpoint", "agentry.os", "agentry.approval_http",
+]);
 function roleSet(principal) { return new Set(Array.isArray(principal?.roles) ? principal.roles : []); }
 export function canUseTool(principal, toolName) {
   const roles = roleSet(principal);
@@ -11,11 +17,17 @@ export function canUseTool(principal, toolName) {
   return false;
 }
 export function assertToolPermission(principal, toolName) {
-  if (!canUseTool(principal, toolName)) { const error = new Error("forbidden: role is not permitted to use MCP tool " + toolName); error.code = "FORBIDDEN"; throw error; }
+  if (!canUseTool(principal, toolName)) {
+    const error = new Error("forbidden: role is not permitted to use MCP tool " + toolName);
+    error.code = "FORBIDDEN";
+    throw error;
+  }
 }
 export function assertCapabilityPermission(capabilityId, context = {}) {
   if (!PRIVILEGED_CAPABILITIES.has(capabilityId) || !context.principal) return;
   const roles = roleSet(context.principal);
   if (roles.has("owner") || roles.has("admin")) return;
-  const error = new Error("forbidden: capability requires owner or admin role"); error.code = "FORBIDDEN"; throw error;
+  const error = new Error("forbidden: capability requires owner or admin role");
+  error.code = "FORBIDDEN";
+  throw error;
 }
