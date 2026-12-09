@@ -30,7 +30,7 @@
 
 ## Phase 2.1 — Tenant identity and data isolation (P0)
 
-Implementation status: MCP RBAC is enforced at tool entry and nested capability invocation. Private MCP runtime state is now partitioned by tenant and user; approved promoted capabilities are published to a global read-only shared catalogue. Cross-publisher shared-ID takeover is rejected, and watcher background work runs under a service principal restricted to discovery and notification. The embedding application must still wire a trusted `authenticateRequest(req)` resolver and registry-backed dependencies. The kernel's authenticated/remote mode is deliberately disabled until an OS/container sandbox exists. CI for commits after `12463712` has not yet run.
+Implementation status: MCP RBAC is enforced at tool entry and nested capability invocation. Private MCP runtime state is partitioned by tenant and user; approved promoted capabilities are published to a global read-only shared catalogue. Cross-publisher shared-ID takeover is rejected, and watcher background work runs under a restricted service principal. `startMcpServer` now wires a Firebase RS256 verifier when `AGENTRY_FIREBASE_PROJECT_ID` and `AGENTRY_FIREBASE_API_KEY` are configured; it verifies signature, issuer, audience, subject, time claims and user revocation, then maps signed tenant/role claims into principals. Kernel routing uses the same verifier and principal-scoped sessions/processes, but authenticated/remote kernel startup remains deliberately disabled until an OS/container sandbox exists. GitLab CI is still blocked by account identity verification; full repository tests for these latest commits have not run.
 
 - [x] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID (`src/mcp/principal.mjs`).
 - [x] Define an explicit RBAC matrix for owner/admin/member/service roles (`src/mcp/authorization.mjs`).
@@ -39,16 +39,16 @@ Implementation status: MCP RBAC is enforced at tool entry and nested capability 
   - `member`: reason/check/search/invoke/status/trace; no direct build or lifecycle mutation.
   - `service`: invoke tool only; internal Agentry lifecycle capabilities are denied except the explicit gap-reporting and read-only allowlist.
   - Unknown internal Agentry capabilities fail closed for authenticated non-admin principals; trusted in-process calls without a principal retain local orchestration behavior.
-- [x] Enforce remote MCP authentication through a static bearer token or trusted `authenticateRequest(req)` resolver. Credential signature/issuer/audience/expiry/revocation validation remains the embedding resolver's responsibility.
+- [x] Enforce remote MCP authentication through a static bearer token or trusted `authenticateRequest(req)` resolver; optional Firebase configuration now provides signature/issuer/audience/expiry/subject and revocation verification.
 - [x] Derive tenant identity from the trusted per-request resolver or a trusted fixed static principal; caller-supplied tenant/user tool arguments are ignored. Signature, issuer, audience, expiry and revocation checks remain the resolver's responsibility.
 - [x] Propagate tenant/user principal metadata through MCP tools and nested invokes. Watchers run with a restricted service principal and record owner metadata; end-to-end background-task audit remains open.
-- [x] Partition private MCP graph, events, runs and synthesis artifacts by tenant and user. Kernel authenticated/remote execution is blocked pending sandbox; its future principal-level session partition remains to be implemented.
+- [x] Partition private MCP graph, events, runs and synthesis artifacts by tenant and user. Kernel session/workspace records and shell/persistent processes now also carry tenant+user scope; the kernel server routes verified Firebase principals into that scope. Authenticated kernel startup remains blocked pending sandbox.
 - [x] Scope graph-backed capability lookup/status to the authenticated tenant when tools are registered with the tenant runtime registry.
-- [x] Enforce RBAC at the central capability invocation boundary, including nested calls. [ ] Bind kernel filesystem operations to authenticated user principals; remote kernel access remains disabled pending sandbox.
+- [x] Enforce RBAC at the central capability invocation boundary, including nested calls. Kernel filesystem routes inherit the principal-specific session wrapper; remote kernel access remains disabled pending sandbox.
 - [x] Define the shared capability catalogue and promotion/versioning contract (`src/runtime/shared_catalogue.mjs`). A successfully promoted, trial-passed, tenant-generated handler is copied to a content-addressed shared handler path and published as a shared graph node; all tenant graphs read the shared catalogue as a read-only overlay. Tenant-local nodes shadow shared IDs without mutating the global catalogue. Obvious embedded secrets and relative imports cause publication to be skipped. Tenant-private runs, events, inputs, credentials, and artifacts remain in tenant storage.
 - [ ] Complete cross-tenant promotion, adoption, retirement, watcher delivery, and provenance-edge isolation review. Shared publication now rejects cross-publisher ID replacement and watchers are service-scoped, but the full lifecycle audit remains open.
 - [x] Add two-tenant overlay, local-shadowing, shared-retirement, cross-publisher ID conflict, concurrent publisher, watcher-target, and caller-identity spoofing regression tests. [ ] Add full concurrent adoption/retirement/provenance lifecycle tests.
-- [ ] Test actual provider token expiry, revocation and malformed claims. Account switching and rejection of an unknown/revoked token are covered at the MCP resolver boundary.
+- [ ] Run the new Firebase verifier and MCP-principal integration tests in the full repository suite. Focused local harness checks cover valid signatures, tampering, wrong issuer/audience, expired/not-yet-valid tokens, disabled/revoked users, and signed tenant/role mapping; production-project key rotation and revocation behavior still require deployment verification.
 
 **Exit criteria:** adversarial cross-tenant tests prove no reads, writes, invocation, artifacts, events, or background side effects cross tenant boundaries.
 
@@ -76,7 +76,7 @@ Implementation status: MCP RBAC is enforced at tool entry and nested capability 
 
 - [ ] Define a threat model for untrusted generated handlers and package install scripts.
 - [ ] Move generated JavaScript handler execution out of the Agentry process into an OS/container-isolated worker with explicit filesystem and network policy; the current in-process invoker is not a security boundary.
-- [x] Fail closed for authenticated MCP calls to tenant-generated/shared handlers until that sandbox exists; trusted local execution remains unsandboxed.
+- [x] Fail closed for all generated, synthesized, shared, and generated-path handler execution at the central invoke boundary until that sandbox exists; trusted local generated execution is no longer exempt.
 - [x] Disable automatic promotion ticks in user-scoped runtimes until sandboxed trials are available.
 - [x] Keep kernel arbitrary execution in trusted loopback developer mode only. Any authenticated or remote kernel startup now fails closed until an OS/container sandbox provider is integrated.
 - [x] Remove implicit host-secret inheritance from child processes with an explicit environment allowlist and session-scoped caches (local verification pending).
@@ -85,10 +85,10 @@ Implementation status: MCP RBAC is enforced at tool entry and nested capability 
 - [x] Shell and persistent-process timeout/stop/reap now signal the complete POSIX process group; Windows uses direct-child fallback (integration verification pending).
 - [x] Bound process logs and shell output (per-process byte/line caps); redact configured secret environment values and common bearer/key/password formats before logs are returned. [ ] Expand adversarial encoding and output-splitting coverage.
 - [x] Bound persistent-process restart loops (default 5, maximum 50) with capped exponential backoff; stopping cancels a pending restart (tests pending).
-- [ ] Harden path resolution against traversal, symlink races, and time-of-check/time-of-use gaps.
+- [x] Reject symlinked parent components for kernel reads, lists and writes, with checks before/after directory creation and before replacement. [ ] Harden remaining parent-component TOCTOU races with OS-level directory-handle/openat protection or sandbox isolation.
 - [ ] Ensure session roots cannot be replaced or redirected by symlinks.
 - [ ] Separate network policy from filesystem policy; define allowed egress.
-- [ ] Test malicious path inputs, symlink escapes, environment leakage, process descendants, resource exhaustion, and concurrent sessions.
+- [ ] Run the new internal-symlink and principal-scoped session/process tests in the full repository suite; add deterministic concurrent symlink-swap, resource-exhaustion and crash-injection coverage.
 - [ ] Document platform limitations: a Node process sandbox is not equivalent to an OS/container security boundary.
 
 ## Phase 2.4 — Persistence, crash recovery, and concurrency (P0)
