@@ -76,8 +76,8 @@ test("built-in capabilities are not rejected by the generated-handler boundary",
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const capability = {
     id: "agentry.check",
-    source: "builtin",
-    handler_file: fileURLToPath(new URL("../src/handlers/_register.mjs", import.meta.url)),
+    source: "hand-written:reportlab",
+    handler_file: fileURLToPath(new URL("../src/handlers/pdf.render.mjs", import.meta.url)),
     invoked_via: "not-registered",
   };
   const result = await invoke(makeDeps(capability, dir), capability.id, {});
