@@ -74,7 +74,7 @@ Implementation status: MCP RBAC is enforced at tool entry and nested capability 
 
 ## Phase 2.3 — Kernel execution containment (P0)
 
-- [ ] Define a threat model for untrusted generated handlers and package install scripts.
+- [x] Define a threat model for untrusted generated handlers, package install scripts, tenant boundaries, and kernel/filesystem risks (SECURITY-THREAT-MODEL.md).
 - [ ] Move generated JavaScript handler execution out of the Agentry process into an OS/container-isolated worker with explicit filesystem and network policy; the current in-process invoker is not a security boundary.
 - [x] Fail closed for generated, synthesized, DSH-verified synthesized, shared, and external dynamic handler-file execution at the central invoke boundary until that sandbox exists. Only package-owned built-in handler modules remain eligible for trusted in-process execution.
 - [x] Disable automatic promotion ticks in user-scoped runtimes until sandboxed trials are available.
