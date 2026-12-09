@@ -31,7 +31,13 @@ test("a promoted and trial-passed handler is published to the shared catalogue",
   assert.equal(shared.shared, true);
   assert.equal(shared.tier, "shared");
   assert.equal(readFileSync(shared.handler_file, "utf8").includes("export default"), true);
-  assert.equal(assertExecutableHandlerPath({ tenantId: "tenant-a", dir: tenantDir, sharedCapabilitiesDir: sharedDir }), shared.handler_file);
+  assert.equal(
+    assertExecutableHandlerPath(
+      { tenantId: "tenant-a", dir: tenantDir, sharedCapabilitiesDir: sharedDir },
+      shared.handler_file,
+    ),
+    shared.handler_file,
+  );
 });
 
 test("unverified and secret-bearing handlers are not published", t => {
