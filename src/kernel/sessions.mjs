@@ -13,7 +13,12 @@ function tenantDigest(tenantId) {
   return createHash("sha256").update(String(tenantId)).digest("hex");
 }
 
-function sessionKey(id, tenantId = "local") {
+function userDigest(userId) {
+  return createHash("sha256").update(String(userId)).digest("hex");
+}
+
+function sessionKey(id, tenantId = "local", userId = null) {
+  if (userId !== null) return tenantDigest(tenantId) + ":" + userDigest(userId) + ":" + id;
   return tenantId === "local" ? id : tenantDigest(tenantId) + ":" + id;
 }
 
@@ -99,9 +104,9 @@ export class SessionStore {
     }
   }
 
-  get(id, tenantId = "local") {
+  get(id, tenantId = "local", userId = null) {
     return this._withStoreLock(() => {
-      const s = this._cache.get(sessionKey(id, tenantId)) || null;
+      const s = this._cache.get(sessionKey(id, tenantId, userId)) || null;
       if (s) {
         mkdirSync(join(s.root, ".tmp"), { recursive: true, mode: 0o700 });
         const now = Date.now();
@@ -114,9 +119,10 @@ export class SessionStore {
     });
   }
 
-  list(tenantId = "local") {
+  list(tenantId = "local", userId = null) {
     return this._withStoreLock(() => Array.from(this._cache.values())
-      .filter(session => (session.tenant_id || "local") === tenantId));
+      .filter(session => (session.tenant_id || "local") === tenantId
+        && (session.user_id || null) === userId));
   }
 
   forTenant(tenantId) {
@@ -135,7 +141,28 @@ export class SessionStore {
     };
   }
 
-  create({ id, cwd = ".", env = {}, tenant_id = "local" } = {}) {
+  forPrincipal(principal) {
+    if (!principal || typeof principal !== "object"
+      || typeof principal.tenant_id !== "string" || !principal.tenant_id.trim()
+      || typeof principal.user_id !== "string" || !principal.user_id.trim()) {
+      throw new Error("SessionStore.forPrincipal requires trusted tenant_id and user_id");
+    }
+    const tenantId = principal.tenant_id;
+    const userId = principal.user_id;
+    return {
+      tenant_id: tenantId,
+      user_id: userId,
+      get: id => this.get(id, tenantId, userId),
+      list: () => this.list(tenantId, userId),
+      create: options => this.create({ ...options, tenant_id: tenantId, user_id: userId }),
+      touch: id => this.touch(id, tenantId, userId),
+      setCwd: (id, cwd) => this.setCwd(id, cwd, tenantId, userId),
+      setEnv: (id, key, value) => this.setEnv(id, key, value, tenantId, userId),
+      resolvePath: (id, path) => this.resolvePath(id, path, tenantId, userId),
+    };
+  }
+
+  create({ id, cwd = ".", env = {}, tenant_id = "local", user_id = null } = {}) {
     const sid = id || `sess_${randomBytes(8).toString("hex")}`;
     if (typeof sid !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(sid) || sid === "." || sid === "..") {
       const e = new Error(`session.create: invalid session id: ${sid}`);
@@ -147,17 +174,25 @@ export class SessionStore {
       e.code = "INVALID_REQUEST";
       throw e;
     }
+    if (user_id !== null && (typeof user_id !== "string" || !user_id.trim() || user_id.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(user_id))) {
+      const e = new Error("session.create: invalid user_id");
+      e.code = "INVALID_REQUEST";
+      throw e;
+    }
     return this._withStoreLock(() => {
-      const key = sessionKey(sid, tenant_id);
+      const key = sessionKey(sid, tenant_id, user_id);
       if (this._cache.has(key)) return { created: false, session: this._cache.get(key) };
-      const sessionRoot = tenant_id === "local"
-        ? join(this.workRoot, sid)
-        : join(this.workRoot, tenantDigest(tenant_id), sid);
+      const sessionRoot = user_id !== null
+        ? join(this.workRoot, tenantDigest(tenant_id), "users", userDigest(user_id), sid)
+        : tenant_id === "local"
+          ? join(this.workRoot, sid)
+          : join(this.workRoot, tenantDigest(tenant_id), sid);
       mkdirSync(sessionRoot, { recursive: true, mode: 0o700 });
       mkdirSync(join(sessionRoot, ".tmp"), { recursive: true, mode: 0o700 });
       const session = {
         id: sid,
         tenant_id,
+        user_id,
         root: sessionRoot,
         cwd,
         env,
@@ -170,9 +205,9 @@ export class SessionStore {
     });
   }
 
-  touch(id, tenantId = "local") {
+  touch(id, tenantId = "local", userId = null) {
     return this._withStoreLock(() => {
-      const s = this._cache.get(sessionKey(id, tenantId)) || null;
+      const s = this._cache.get(sessionKey(id, tenantId, userId)) || null;
       if (!s) return null;
       s.last_used_at = Date.now();
       this._persist();
@@ -180,9 +215,9 @@ export class SessionStore {
     });
   }
 
-  setCwd(id, cwd, tenantId = "local") {
+  setCwd(id, cwd, tenantId = "local", userId = null) {
     return this._withStoreLock(() => {
-      const s = this._cache.get(sessionKey(id, tenantId)) || null;
+      const s = this._cache.get(sessionKey(id, tenantId, userId)) || null;
       if (!s) return null;
       s.cwd = cwd;
       s.last_used_at = Date.now();
@@ -191,9 +226,9 @@ export class SessionStore {
     });
   }
 
-  setEnv(id, key, value, tenantId = "local") {
+  setEnv(id, key, value, tenantId = "local", userId = null) {
     return this._withStoreLock(() => {
-      const s = this._cache.get(sessionKey(id, tenantId)) || null;
+      const s = this._cache.get(sessionKey(id, tenantId, userId)) || null;
       if (!s) return null;
       if (value === null || value === undefined) delete s.env[key];
       else s.env[key] = String(value);
@@ -249,7 +284,7 @@ export class SessionStore {
         renameSync(session.root, join(this.trashRoot, archiveName));
       } catch (error) {
         const record = reaped.find(item => item.id === session.id && item.tenant_id === (session.tenant_id || "local"));
-        this._cache.set(sessionKey(session.id, session.tenant_id || "local"), session);
+        this._cache.set(sessionKey(session.id, session.tenant_id || "local", session.user_id || null), session);
         try { this._persist(); }
         catch (persistError) {
           if (record) record.restore_error = persistError.message;
@@ -280,8 +315,8 @@ export class SessionStore {
    * that the result stays inside the session root. Returns the absolute
    * path or throws with code=NOT_FOUND.
    */
-  resolvePath(sessionId, path, tenantId = "local") {
-    const s = this.get(sessionId, tenantId);
+  resolvePath(sessionId, path, tenantId = "local", userId = null) {
+    const s = this.get(sessionId, tenantId, userId);
     if (!s) {
       const e = new Error(`unknown session: ${sessionId}`);
       e.code = "NOT_FOUND";
