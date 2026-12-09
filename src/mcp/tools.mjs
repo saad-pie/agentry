@@ -14,7 +14,8 @@
 import { registerTool } from "./server.mjs";
 import { assertToolPermission } from "./authorization.mjs";
 
-async function requestDeps(deps, ctx, toolName) {\n  if (ctx?.principal) assertToolPermission(ctx.principal, toolName);
+async function requestDeps(deps, ctx, toolName) {
+  if (ctx?.principal) assertToolPermission(ctx.principal, toolName);
   const principal = ctx?.principal;
   if (typeof deps.forTenant === "function") {
     if (!principal?.tenant_id) {
