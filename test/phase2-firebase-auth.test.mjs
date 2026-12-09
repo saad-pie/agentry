@@ -110,6 +110,13 @@ test("disabled and revoked Firebase users are rejected", async () => {
   await assert.rejects(revoked.authenticate(request(tokenFor())));
 });
 
+test("malformed Firebase revocation metadata fails closed", async () => {
+  for (const validSince of ["not-a-timestamp", "NaN", "-1", "9007199254740992"]) {
+    const { authenticate } = makeAuthenticator({ user: { validSince } });
+    await assert.rejects(authenticate(request(tokenFor())), /invalid Firebase bearer credential/);
+  }
+});
+
 test("Firebase Authentication tenant claim is used when no app tenant claim exists", async () => {
   const { authenticate } = makeAuthenticator({ checkRevoked: false });
   const principal = await authenticate(request(tokenFor({

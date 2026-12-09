@@ -84,8 +84,15 @@ export function createFirebaseAuthenticator({
     if (!Array.isArray(users) || users.length !== 1) throw unauthorized();
     const user = users[0];
     if (user?.localId !== uid || user?.disabled === true) throw unauthorized();
-    const validSince = Number(user?.validSince || 0);
-    if (Number.isFinite(validSince) && validSince > 0 && authTime < validSince) throw unauthorized();
+    if (!user || typeof user !== "object" || Array.isArray(user)) throw unauthorized();
+    const rawValidSince = user.validSince;
+    if (rawValidSince !== undefined && rawValidSince !== null && rawValidSince !== "") {
+      const validSinceText = String(rawValidSince);
+      if (!/^\\d+$/.test(validSinceText)) throw unauthorized();
+      const validSince = Number(validSinceText);
+      if (!Number.isSafeInteger(validSince) || validSince < 0) throw unauthorized();
+      if (validSince > 0 && authTime < validSince) throw unauthorized();
+    }
   }
 
   return async function authenticateFirebaseRequest(req) {

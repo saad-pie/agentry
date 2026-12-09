@@ -143,7 +143,7 @@ export class ShellStore {
   read(sessions, { session, pid, wait_ms = 0 }) {
     const ownerSession = sessions.get(session);
     const rec = this.processes.get(pid);
-    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local") || (rec.user_id || null) !== (ownerSession.user_id || null)) {
       const e = new Error(`unknown process: ${pid}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -186,7 +186,7 @@ export class ShellStore {
   kill(sessions, { session, pid, signal = "SIGTERM" }) {
     const ownerSession = sessions.get(session);
     const rec = this.processes.get(pid);
-    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local") || (rec.user_id || null) !== (ownerSession.user_id || null)) {
       const e = new Error(`unknown process: ${pid}`);
       e.code = "NOT_FOUND";
       throw e;

@@ -184,7 +184,7 @@ export class ProcStore {
   stop(sessions, { session, proc_id, signal = "SIGTERM", timeout_ms = 5000 }) {
     const ownerSession = sessions.get(session);
     const rec = this.procs.get(proc_id);
-    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local") || (rec.user_id || null) !== (ownerSession.user_id || null)) {
       const e = new Error(`unknown process: ${proc_id}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -204,7 +204,7 @@ export class ProcStore {
   logs(sessions, { session, proc_id, tail = 100 } = {}) {
     const ownerSession = sessions.get(session);
     const rec = this.procs.get(proc_id);
-    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local")) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local") || (rec.user_id || null) !== (ownerSession.user_id || null)) {
       const e = new Error(`unknown process: ${proc_id}`);
       e.code = "NOT_FOUND";
       throw e;
