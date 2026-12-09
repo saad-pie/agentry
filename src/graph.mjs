@@ -14,7 +14,7 @@
 //     `seen_ids`, and the graph doesn't need to know about either.
 
 import { constants, writeFileSync, existsSync, mkdirSync, statSync, copyFileSync, readdirSync, unlinkSync, openSync, closeSync, fsyncSync, renameSync, lstatSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "./storage/file_lock.mjs";
 import { appendLineNoFollow } from "./storage/append_line.mjs";
