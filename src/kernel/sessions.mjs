@@ -133,7 +133,7 @@ export class SessionStore {
       tenant_id: tenantId,
       get: id => this.get(id, tenantId),
       list: () => this.list(tenantId),
-      create: options => this.create({ ...options, tenant_id: tenantId }),
+      create: options => this.create({ ...options, tenant_id: tenantId, user_id: null }),
       touch: id => this.touch(id, tenantId),
       setCwd: (id, cwd) => this.setCwd(id, cwd, tenantId),
       setEnv: (id, key, value) => this.setEnv(id, key, value, tenantId),
