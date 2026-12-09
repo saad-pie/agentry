@@ -64,7 +64,7 @@ Generate long random bearer credentials and inject them through the deployment's
 **Important security limitations:**
 - Tenant-scoped runtime, MCP principal, synthesis artifact, kernel session and process boundaries are implemented but still require local and adversarial integration verification.
 - The auth bridge is not yet wired to a production MCP principal resolver or kernel token issuer.
-- Generated JavaScript handlers currently execute through the in-process JS invoker. That is **not** an OS security boundary; generated code can still access the Agentry process's filesystem, network and runtime privileges.
+- Generated JavaScript handlers still execute through the in-process JS invoker in trusted local mode; that is **not** an OS security boundary. Authenticated MCP calls to tenant-generated/shared handlers now fail closed until a sandbox is integrated, but local trusted execution remains unsandboxed.
 - Child-process environment filtering, process-tree timeouts and path checks are defense-in-depth, not a substitute for OS/container isolation.
 - The auth bridge currently returns a DSH handoff URL containing the DSH API key in its query string. This remains a P0 credential-exposure risk until replaced with a short-lived, secure exchange.
 

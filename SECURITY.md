@@ -4,7 +4,7 @@
 
 **Agentry is not currently certified for untrusted multi-tenant deployment.** The following are release blockers, not optional hardening:
 
-1. Generated JavaScript handlers are loaded by the in-process invoker. They are not confined by the child-process environment allowlist and can access the Agentry process's filesystem, network and privileges.
+1. Generated JavaScript handlers still run in-process in trusted loopback developer mode and are not confined by the child-process environment allowlist. Authenticated MCP invocations of tenant-generated/shared handlers now fail closed with a sandbox-required denial, but the OS/container worker is not implemented.
 2. Authentication handoff remains a release blocker. The Agentry library bridge's unsafe provisioning route is now disabled and returns a generic 503 until a DSH one-time handoff contract exists. The separate Space deployment bridge still has an unsafe GET-token / JavaScript-cookie flow and lives outside this repository; it has not been remediated here.
 3. The auth bridge is not yet connected to a production identity-to-MCP-principal resolver and kernel tenant-token issuer.
 4. Node path checks and symlink defenses reduce risk but do not provide race-free OS-level filesystem isolation.

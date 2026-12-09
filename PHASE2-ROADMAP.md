@@ -76,6 +76,8 @@ Implementation status: MCP RBAC is enforced at tool entry and nested capability 
 
 - [ ] Define a threat model for untrusted generated handlers and package install scripts.
 - [ ] Move generated JavaScript handler execution out of the Agentry process into an OS/container-isolated worker with explicit filesystem and network policy; the current in-process invoker is not a security boundary.
+- [x] Fail closed for authenticated MCP calls to tenant-generated/shared handlers until that sandbox exists; trusted local execution remains unsandboxed.
+- [x] Disable automatic promotion ticks in user-scoped runtimes until sandboxed trials are available.
 - [x] Keep kernel arbitrary execution in trusted loopback developer mode only. Any authenticated or remote kernel startup now fails closed until an OS/container sandbox provider is integrated.
 - [x] Remove implicit host-secret inheritance from child processes with an explicit environment allowlist and session-scoped caches (local verification pending).
 - [x] Define the current arbitrary-execution policy: trusted loopback developer mode only, with no public reverse proxy/tunnel. [ ] Replace this with a sandboxed execution policy for remote multi-user use.
