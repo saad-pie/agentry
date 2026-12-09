@@ -36,7 +36,7 @@ Do not expose the multi-tenant MCP or kernel endpoints to untrusted users until 
 - Never place DSH API keys, bearer tokens, provider keys or session secrets in logs, URLs, referrers or analytics.
 - A trusted principal must be derived from verified credentials, never from a caller-supplied tenant field.
 - Firebase ID tokens are verified using Google's RS256 signing certificates, exact project issuer/audience, subject and time claims, plus Identity Toolkit user lookup for disabled/revoked-user checks. Signed tenant/role claims become the immutable MCP principal; absent roles default to member.
-- Kernel sessions/workspaces and shell/persistent processes have tenant+user ownership scopes. The kernel server uses the Firebase principal to select that scope, but its startup gate prevents authenticated execution until a sandbox provider is integrated.
+- Kernel sessions/workspaces and shell/persistent processes have tenant+user ownership scopes. Every process operation checks both dimensions, and idle-session protection uses the full principal/session key. The kernel server uses the Firebase principal to select that scope, but its startup gate prevents authenticated execution until a sandbox provider is integrated.
 - User identity and roles are enforced by the MCP RBAC policy and user-scoped runtime selection. The new tests still require a fresh full-suite CI run and adversarial deployment verification.
 
 ## Firebase identity configuration
