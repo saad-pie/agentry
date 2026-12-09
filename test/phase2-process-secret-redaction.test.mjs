@@ -19,7 +19,7 @@ test("persistent process logs redact explicit API tokens", async t => {
   const started = store.start(sessions, {
     session: "proc-redact",
     cmd: process.execPath,
-    args: ["-e", "process.stdout.write(process.env.API_TOKEN)"],
+    args: ["-e", "const s=process.env.API_TOKEN; process.stdout.write(s.slice(0,7)); setTimeout(()=>process.stdout.write(s.slice(7)),10)"],
     env: { API_TOKEN: secret },
   });
   const rec = store.procs.get(started.proc_id);

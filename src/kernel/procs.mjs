@@ -80,6 +80,7 @@ export class ProcStore {
       killTimeout: null,
       logs: [],
       logBytes: 0,
+      logCarry: { stdout: "", stderr: "" },
       state: "starting",
       started_at: Date.now(),
       restarts: 0,
@@ -89,6 +90,7 @@ export class ProcStore {
     };
 
     const launch = () => {
+      rec.logCarry = { stdout: "", stderr: "" };
       const child = spawn(rec.cmd, rec.args, {
         cwd: rec.cwd, env: rec.env, stdio: ["pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
@@ -96,8 +98,12 @@ export class ProcStore {
       rec.child = child;
       rec.state = "running";
 
-      const push = (stream, chunk) => {
-        const text = redactSensitiveText(chunk.toString("utf8"), rec.secretValues);
+      const push = (stream, chunk, flush = false) => {
+        const combined = (rec.logCarry[stream] || "") + chunk.toString("utf8");
+        const carrySize = Math.max(256, ...rec.secretValues.map(value => value.length));
+        const safeLength = flush ? combined.length : Math.max(0, combined.length - carrySize + 1);
+        const text = redactSensitiveText(combined.slice(0, safeLength), rec.secretValues);
+        rec.logCarry[stream] = combined.slice(safeLength);
         for (const line of text.split("\n")) {
           if (line === "" && !text.endsWith("\n")) continue;
           const entry = { at: Date.now(), stream, line: line.slice(0, MAX_LOG_LINE_BYTES) };
@@ -113,6 +119,8 @@ export class ProcStore {
       child.stderr.on("data", c => push("stderr", c));
 
       child.on("exit", (code, signal) => {
+        push("stdout", Buffer.alloc(0), true);
+        push("stderr", Buffer.alloc(0), true);
         rec.exit_code = code;
         rec.signal = signal;
         rec.state = "exited";
