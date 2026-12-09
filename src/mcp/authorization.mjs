@@ -9,7 +9,7 @@ const PRIVILEGED_CAPABILITIES = new Set([
   "agentry.checkpoint", "agentry.os", "agentry.approval_http",
 ]);
 function roleSet(principal) { return new Set(Array.isArray(principal?.roles) ? principal.roles : []); }
-const SAFE_AGENTRY_CAPABILITIES = new Set(["agentry.check", "agentry.search", "agentry.reason", "agentry.reason.deep", "agentry.trace", "agentry.capability_gap"]);
+const SAFE_AGENTRY_CAPABILITIES = new Set(["agentry.check", "agentry.search", "agentry.discover", "agentry.reason", "agentry.reason.deep", "agentry.trace", "agentry.capability_gap"]);
 export function canUseTool(principal, toolName) {
   const roles = roleSet(principal);
   if (roles.has("owner") || roles.has("admin")) return true;

@@ -38,7 +38,7 @@ export default async function watcherPolling(input, ctx) {
   if (!interval_ms || interval_ms < 1000) throw new Error("watcher.polling requires interval_ms >= 1000");
   if (!dedupe_key) throw new Error("watcher.polling requires dedupe_key");
   if (!on_new) throw new Error("watcher.polling requires on_new (a notify capability id)");
-  if (!source.startsWith("discovery.")) {
+  if (!source.startsWith("discovery.") && source !== "agentry.discover") {
     throw new Error("watcher.polling source must be a discovery.* capability");
   }
   if (!on_new.startsWith("notify.")) {

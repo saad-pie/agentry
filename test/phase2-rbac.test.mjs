@@ -19,3 +19,7 @@ test("privileged capabilities are rechecked at invocation boundary",()=>{
  assert.throws(()=>assertCapabilityPermission("agentry.future_internal_action",{principal:{roles:["service"]}}),e=>e.code==="FORBIDDEN");
  assert.doesNotThrow(()=>assertCapabilityPermission("agentry.capability_gap",{principal:{roles:["service"]}}));
 });
+
+test("service background tasks may use the read-only Agentry discovery capability",()=>{
+ assert.doesNotThrow(()=>assertCapabilityPermission("agentry.discover",{principal:{roles:["service"]}}));
+});
