@@ -149,8 +149,12 @@ const server = createServer(async (req, res) => {
   if (principal && !principal.roles.some(role => ["owner", "admin", "service"].includes(role))) {
     return send(res, 403, { error: { code: "FORBIDDEN", message: "principal role cannot access the kernel API" } });
   }
-  const principalKey = principal ? `${principal.tenant_id}:${principal.user_id}` : tenantId;
-  if (!allowTenantClient(`${principalKey}:${req.socket.remoteAddress || "unknown"}`)) {
+  const clientKey = JSON.stringify([
+    principal?.tenant_id ?? tenantId,
+    principal?.user_id ?? null,
+    req.socket.remoteAddress || "unknown",
+  ]);
+  if (!allowTenantClient(clientKey)) {
     return send(res, 429, { error: { code: "RATE_LIMITED", message: "request rate limit exceeded" } });
   }
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
