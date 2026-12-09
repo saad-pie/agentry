@@ -143,6 +143,16 @@ export class TenantRuntimeRegistry {
       throw new TypeError("authenticated principal is required");
     }
     const { tenant_id: tenantId, user_id: userId } = principal;
+    if (typeof tenantId !== "string" || !tenantId.trim()) {
+      const error = new Error("authenticated principal requires a non-empty tenant_id");
+      error.code = "INVALID_TENANT";
+      throw error;
+    }
+    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId)) {
+      const error = new Error("authenticated principal requires a valid non-empty user_id");
+      error.code = "INVALID_USER";
+      throw error;
+    }
     const runtime = await this.get(tenantId, userId);
     return {
       ...runtime.deps,
