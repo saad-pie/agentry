@@ -31,7 +31,7 @@ test("authenticated MCP tools resolve a tenant-specific runtime instead of the s
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "search", arguments: { query: "test" } },
+        params: { name: "search", arguments: { query: "test", tenant_id: "tenant-b", user_id: "user-b" } },
       }),
     });
     assert.equal(response.status, 200);
