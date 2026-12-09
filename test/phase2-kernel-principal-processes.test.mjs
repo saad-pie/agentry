@@ -46,7 +46,7 @@ test("shell processes are isolated by tenant and user", async t => {
     args: ["-e", "setTimeout(() => {}, 5000)"],
   });
   t.after(() => { try { shell.kill(alice, { session: "default", pid: created.pid }); } catch {} });
-  assert.equal(alice.list().length, 0); // process listing is maintained by the process supervisor, not shell
+  assert.equal(alice.list().length, 1);
   assert.throws(
     () => shell.read(bob, { session: "default", pid: created.pid }),
     error => error.code === "NOT_FOUND"
