@@ -51,7 +51,6 @@ export class ShellStore {
     const child = spawn(cmd, args, {
       cwd: absCwd,
       env: mergedEnv,
-      secretValues,
       stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
     });
@@ -65,6 +64,7 @@ export class ShellStore {
       args,
       cwd: absCwd,
       child,
+      secretValues,
       stdout: Buffer.alloc(0),
       stderr: Buffer.alloc(0),
       exit_code: null,
