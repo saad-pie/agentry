@@ -6,6 +6,16 @@ import { join } from "node:path";
 import { SessionStore } from "../src/kernel/sessions.mjs";
 import { fsRead, fsWrite, fsList } from "../src/kernel/fs.mjs";
 
+
+test("session store rejects a configured root that is a symlink", t => {
+  const parent = mkdtempSync(join(tmpdir(), "agentry-session-config-root-"));
+  const target = mkdtempSync(join(tmpdir(), "agentry-session-config-target-"));
+  t.after(() => { rmSync(parent, { recursive: true, force: true }); rmSync(target, { recursive: true, force: true }); });
+  const link = join(parent, "root-link");
+  symlinkSync(target, link, "dir");
+  assert.throws(() => new SessionStore({ root: link }), /cannot be a symbolic link/);
+});
+
 test("filesystem reads and lists reject symlink escapes", t => {
   const root = mkdtempSync(join(tmpdir(), "agentry-fs-guard-"));
   const outside = mkdtempSync(join(tmpdir(), "agentry-fs-outside-"));

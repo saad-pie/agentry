@@ -71,6 +71,29 @@ test("unlabelled dynamic handler files outside the built-in source tree fail clo
   assert.equal(result.error.code, "FORBIDDEN");
 });
 
+
+test("a symlink inside the built-in handler directory cannot redirect trust outside it", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-handler-symlink-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const outside = join(dir, "outside-handler.mjs");
+  const link = join(fileURLToPath(new URL("../src/handlers/", import.meta.url)), ".p0-test-handler-link.mjs");
+  const { writeFileSync, symlinkSync, unlinkSync } = await import("node:fs");
+  writeFileSync(outside, "export default () => 'untrusted';");
+  try {
+    symlinkSync(outside, link);
+    const capability = {
+      id: "generated.symlinked-builtin",
+      handler_file: link,
+      invoked_via: "invoker.in_process_js",
+    };
+    const result = await invoke(makeDeps(capability, dir), capability.id, {});
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, "FORBIDDEN");
+  } finally {
+    try { unlinkSync(link); } catch {}
+  }
+});
+
 test("built-in capabilities are not rejected by the generated-handler boundary", async t => {
   const dir = mkdtempSync(join(tmpdir(), "agentry-builtin-boundary-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

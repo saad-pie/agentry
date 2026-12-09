@@ -32,11 +32,14 @@ const WORK_DIR_NAME = "work";
 export class SessionStore {
   constructor({ root }) {
     if (!root) throw new Error("SessionStore requires root");
-    this.root = root;
-    this.sessionsFile = join(root, SESSION_DIR_NAME, "index.json");
-    this.workRoot = join(root, WORK_DIR_NAME);
+    this.root = resolve(root);
+    mkdirSync(this.root, { recursive: true, mode: 0o700 });
+    if (lstatSync(this.root).isSymbolicLink()) throw new Error("session store root cannot be a symbolic link");
+    this.rootReal = realpathSync(this.root);
+    this.sessionsFile = join(this.root, SESSION_DIR_NAME, "index.json");
+    this.workRoot = join(this.root, WORK_DIR_NAME);
     this.trashRoot = join(this.workRoot, ".trash");
-    const sessionsDir = join(root, SESSION_DIR_NAME);
+    const sessionsDir = join(this.root, SESSION_DIR_NAME);
     mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
     if (lstatSync(sessionsDir).isSymbolicLink()) throw new Error("session index directory cannot be a symbolic link");
     chmodSync(sessionsDir, 0o700);
@@ -44,8 +47,49 @@ export class SessionStore {
     if (lstatSync(this.workRoot).isSymbolicLink()) throw new Error("session work root cannot be a symbolic link");
     chmodSync(this.workRoot, 0o700);
     this.workRootReal = realpathSync(this.workRoot);
+    if (relative(this.rootReal, this.workRootReal).startsWith("..")) throw new Error("session work root escapes configured root");
     mkdirSync(this.trashRoot, { recursive: true, mode: 0o700 });
+    if (lstatSync(this.trashRoot).isSymbolicLink()) throw new Error("session trash root cannot be a symbolic link");
+    this.trashRootReal = realpathSync(this.trashRoot);
+    if (relative(this.workRootReal, this.trashRootReal).startsWith("..")) throw new Error("session trash root escapes work root");
     this._withStoreLock(() => this._cache);
+  }
+
+  _assertSessionRoot(session) {
+    if (!session || typeof session.root !== "string") throw new Error("invalid session root");
+    const rel = relative(this.workRoot, resolve(session.root));
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+      const error = new Error("session root escapes work root");
+      error.code = "NOT_FOUND";
+      throw error;
+    }
+    let current = this.workRoot;
+    for (const part of rel.split(/[\\/]+/).filter(Boolean)) {
+      current = join(current, part);
+      let stat;
+      try { stat = lstatSync(current); }
+      catch (error) {
+        if (error?.code === "ENOENT") {
+          const missing = new Error("session root is missing");
+          missing.code = "NOT_FOUND";
+          throw missing;
+        }
+        throw error;
+      }
+      if (stat.isSymbolicLink() || (!stat.isDirectory() && current !== resolve(session.root))) {
+        const error = new Error("session root contains an invalid path component");
+        error.code = "NOT_FOUND";
+        throw error;
+      }
+    }
+    const real = realpathSync(session.root);
+    const realRel = relative(this.workRootReal, real);
+    if (realRel.startsWith("..") || isAbsolute(realRel)) {
+      const error = new Error("session root escapes work root");
+      error.code = "NOT_FOUND";
+      throw error;
+    }
+    return real;
   }
 
   _withStoreLock(callback) {
@@ -112,7 +156,9 @@ export class SessionStore {
     return this._withStoreLock(() => {
       const s = this._cache.get(sessionKey(id, tenantId, userId)) || null;
       if (s) {
+        this._assertSessionRoot(s);
         mkdirSync(join(s.root, ".tmp"), { recursive: true, mode: 0o700 });
+        this._assertSessionRoot(s);
         const now = Date.now();
         if (now - (s.last_used_at || 0) >= 30_000) {
           s.last_used_at = now;
@@ -194,8 +240,24 @@ export class SessionStore {
         : tenant_id === "local"
           ? join(this.workRoot, sid)
           : join(this.workRoot, tenantDigest(tenant_id), sid);
-      mkdirSync(sessionRoot, { recursive: true, mode: 0o700 });
-      mkdirSync(join(sessionRoot, ".tmp"), { recursive: true, mode: 0o700 });
+      const parentRel = relative(this.workRoot, dirname(sessionRoot));
+      if (parentRel.startsWith("..") || isAbsolute(parentRel)) throw new Error("session parent escapes work root");
+      let parentPath = this.workRoot;
+      for (const part of parentRel.split(/[\\/]+/).filter(Boolean)) {
+        parentPath = join(parentPath, part);
+        try {
+          const stat = lstatSync(parentPath);
+          if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error("session parent contains an invalid path component");
+        } catch (error) {
+          if (error?.code !== "ENOENT") throw error;
+          mkdirSync(parentPath, { mode: 0o700 });
+        }
+      }
+      mkdirSync(sessionRoot, { mode: 0o700 });
+      if (lstatSync(sessionRoot).isSymbolicLink() || !lstatSync(sessionRoot).isDirectory()) throw new Error("session root must be a real directory");
+      mkdirSync(join(sessionRoot, ".tmp"), { mode: 0o700 });
+      const candidate = { root: sessionRoot };
+      this._assertSessionRoot(candidate);
       const session = {
         id: sid,
         tenant_id,
@@ -334,6 +396,7 @@ export class SessionStore {
       e.code = "NOT_FOUND";
       throw e;
     }
+    this._assertSessionRoot(s);
     const base = resolve(s.root, s.cwd);
     const abs = resolve(base, path);
     const normalizedRoot = normalize(s.root);

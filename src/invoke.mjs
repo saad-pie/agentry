@@ -8,6 +8,7 @@ import { errors, ok, fail } from "./errors.mjs";
 import { recordRun } from "./graph/runs.mjs";
 import { assertCapabilityPermission } from "./mcp/authorization.mjs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const BUILTIN_HANDLERS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "handlers");
@@ -35,9 +36,15 @@ function requiresGeneratedHandlerSandbox(capability) {
     || capability.source === "synthesized:agentry.synthesize") return true;
 
   if (typeof capability.handler_file === "string" && capability.handler_file.length > 0) {
-    // Only modules inside this package's hand-maintained handler directory
-    // are trusted in-process. A tenant-controlled or external file is not.
-    return !isWithinPath(BUILTIN_HANDLERS_DIR, capability.handler_file);
+    // Resolve symlinks before trusting a package-owned handler path. A path
+    // that is missing, non-regular, or resolves outside the package fails closed.
+    try {
+      const trustedRoot = realpathSync(BUILTIN_HANDLERS_DIR);
+      const handlerPath = realpathSync(capability.handler_file);
+      return !statSync(handlerPath).isFile() || !isWithinPath(trustedRoot, handlerPath);
+    } catch {
+      return true;
+    }
   }
   return false;
 }
