@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { CapabilityGraph } from "../src/graph.mjs";
 import { EventLog } from "../src/events.mjs";
 import { TenantRuntimeRegistry } from "../src/runtime/tenant_registry.mjs";
+import { link, RELATIONS, findEdges } from "../src/graph/edges.mjs";
 
 test("same capability ID is isolated across concurrent tenant runtime partitions", async () => {
   const baseDir = mkdtempSync(join(tmpdir(), "agentry-tenant-graphs-"));
@@ -84,6 +85,60 @@ test("principal runtimes isolate users within a tenant while reusing the same us
     assert.equal(boots, 2);
     const invoked = await alice.invoke("private-capability", {}, {});
     assert.equal(invoked.ok, true);
+  } finally {
+    registry.close();
+    rmSync(baseDir, { recursive: true, force: true });
+  }
+});
+
+
+test("adoption provenance and retirement remain private across users and tenants", async () => {
+  const baseDir = mkdtempSync(join(tmpdir(), "agentry-lifecycle-isolation-"));
+  const registry = new TenantRuntimeRegistry({
+    baseDir,
+    startRuntime: false,
+    runtimeFactory: config => {
+      const graph = new CapabilityGraph({ dir: config.dir, sharedDir: config.sharedCapabilitiesDir });
+      return {
+        config,
+        deps: { graph, config },
+        async boot() {},
+        start() {},
+        stop() {},
+        invoke: async () => ({ ok: true }),
+      };
+    },
+  });
+  try {
+    const [alice, bob, otherTenant] = await Promise.all([
+      registry.forPrincipal({ tenant_id: "tenant-a", user_id: "alice", roles: ["owner"] }),
+      registry.forPrincipal({ tenant_id: "tenant-a", user_id: "bob", roles: ["owner"] }),
+      registry.forPrincipal({ tenant_id: "tenant-b", user_id: "alice", roles: ["owner"] }),
+    ]);
+    const adopt = (runtime, candidate) => {
+      runtime.graph.putCapability({ id: "cap.lifecycle", kind: "tool", source: "synthesized" });
+      link(runtime.graph, {
+        from: "cap.lifecycle",
+        to: candidate,
+        relation: RELATIONS.CAPABILITY_SOURCED_FROM,
+        meta: { publisher: runtime.config.userId, tenant: runtime.config.tenantId },
+      });
+    };
+    adopt(alice, "candidate:alice");
+    adopt(bob, "candidate:bob");
+    adopt(otherTenant, "candidate:other-tenant");
+
+    assert.deepEqual(findEdges(alice.graph, { from: "cap.lifecycle" }).map(edge => edge.to), ["candidate:alice"]);
+    assert.deepEqual(findEdges(bob.graph, { from: "cap.lifecycle" }).map(edge => edge.to), ["candidate:bob"]);
+    assert.deepEqual(findEdges(otherTenant.graph, { from: "cap.lifecycle" }).map(edge => edge.to), ["candidate:other-tenant"]);
+
+    alice.graph.putCapability({ id: "cap.lifecycle", retired_at: Date.now(), retired_reason: "owner_retired" });
+    assert.equal(alice.graph.getCapability("cap.lifecycle"), null);
+    assert.equal(bob.graph.getCapability("cap.lifecycle").source, "synthesized");
+    assert.equal(otherTenant.graph.getCapability("cap.lifecycle").source, "synthesized");
+    assert.deepEqual(findEdges(alice.graph, { from: "cap.lifecycle" }), []);
+    assert.deepEqual(findEdges(bob.graph, { from: "cap.lifecycle" }).map(edge => edge.to), ["candidate:bob"]);
+    assert.deepEqual(findEdges(otherTenant.graph, { from: "cap.lifecycle" }).map(edge => edge.to), ["candidate:other-tenant"]);
   } finally {
     registry.close();
     rmSync(baseDir, { recursive: true, force: true });
