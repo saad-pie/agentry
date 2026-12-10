@@ -20,27 +20,7 @@ import { withFileLockSync } from "./storage/file_lock.mjs";
 import { appendLineNoFollow } from "./storage/append_line.mjs";
 import { readTextNoFollow, assertRegularFileNoFollow } from "./storage/read_text.mjs";
 import { errors } from "./errors.mjs";
-
-function atomicWriteFile(path, data) {
-  const temp = path + ".tmp-" + randomBytes(8).toString("hex");
-  let fd;
-  try {
-    fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-    writeFileSync(fd, data);
-    fsyncSync(fd);
-    closeSync(fd);
-    fd = undefined;
-    renameSync(temp, path);
-    try {
-      const dirFd = openSync(dirname(path), constants.O_RDONLY);
-      try { fsyncSync(dirFd); } finally { closeSync(dirFd); }
-    } catch {}
-  } catch (error) {
-    if (fd !== undefined) { try { closeSync(fd); } catch {} }
-    try { unlinkSync(temp); } catch {}
-    throw error;
-  }
-}
+import { atomicWriteFile } from "./storage/atomic_write.mjs";
 
 export class CapabilityGraph {
   #sharedGraph;
