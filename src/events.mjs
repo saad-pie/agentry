@@ -10,13 +10,14 @@ import { withFileLockSync } from "./storage/file_lock.mjs";
 import { appendLineNoFollow } from "./storage/append_line.mjs";
 import { readTextNoFollow, assertRegularFileNoFollow } from "./storage/read_text.mjs";
 import { atomicWriteFile } from "./storage/atomic_write.mjs";
-import { randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 export class EventLog {
-  constructor({ dir }) {
+  constructor({ dir, atomicWrite = atomicWriteFile }) {
     if (!dir) throw errors.internal("EventLog requires opts.dir");
     this.dir = dir;
     this.file = join(dir, "events.jsonl");
+    this.atomicWrite = atomicWrite;
     mkdirSync(dir, { recursive: true });
   }
 
@@ -60,12 +61,15 @@ export class EventLog {
     const raw = readFileSync(this.file, "utf8");
     const lines = raw.split("\n").filter(Boolean);
     if (lines.length <= keepLines) return { rotated: false, reason: "few_lines", lines: lines.length };
-    const ts = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-    const archive = join(this.dir, "events-" + ts + "-" + randomBytes(3).toString("hex") + ".archive.jsonl");
     const archived = lines.slice(0, lines.length - keepLines);
     const kept = lines.slice(-keepLines);
-    atomicWriteFile(archive, archived.join("\n") + "\n");
-    atomicWriteFile(this.file, kept.join("\n") + "\n");
+    const archivePayload = archived.join("\n") + "\n";
+    // Content-addressed archive names make retries idempotent if the process
+    // crashes after the archive is durable but before the live log is replaced.
+    const archiveDigest = createHash("sha256").update(archivePayload).digest("hex").slice(0, 20);
+    const archive = join(this.dir, "events-" + archiveDigest + ".archive.jsonl");
+    this.atomicWrite(archive, archivePayload);
+    this.atomicWrite(this.file, kept.join("\n") + "\n");
     try {
       const all = readdirSync(this.dir)
         .filter(f => /^events-\d+-[a-f0-9]+\.archive\.jsonl$/.test(f))
