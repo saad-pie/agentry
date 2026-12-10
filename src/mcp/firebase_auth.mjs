@@ -32,6 +32,22 @@ function cacheMaxAge(headers) {
   return match ? Math.min(Number(match[1]), 6 * 60 * 60) * 1000 : 60 * 60 * 1000;
 }
 
+export function readFirebaseAuthConfig(env = process.env) {
+  const projectId = typeof env?.AGENTRY_FIREBASE_PROJECT_ID === "string"
+    ? env.AGENTRY_FIREBASE_PROJECT_ID.trim()
+    : "";
+  const apiKey = typeof env?.AGENTRY_FIREBASE_API_KEY === "string"
+    ? env.AGENTRY_FIREBASE_API_KEY.trim()
+    : "";
+  if (!projectId && !apiKey) return null;
+  if (!safeIdentityString(projectId, 128) || !safeIdentityString(apiKey, 512)) {
+    const error = new Error("Firebase auth requires both AGENTRY_FIREBASE_PROJECT_ID and AGENTRY_FIREBASE_API_KEY");
+    error.code = "FIREBASE_CONFIG_INCOMPLETE";
+    throw error;
+  }
+  return { projectId, apiKey, checkRevoked: true };
+}
+
 export function createFirebaseAuthenticator({
   projectId,
   apiKey,

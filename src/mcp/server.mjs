@@ -18,7 +18,7 @@ import {
 import { normalizePrincipal } from "./principal.mjs";
 import { createRequestLimiter } from "../request_limiter.mjs";
 import { createRateLimiter } from "../rate_limiter.mjs";
-import { createFirebaseAuthenticator } from "./firebase_auth.mjs";
+import { createFirebaseAuthenticator, readFirebaseAuthConfig } from "./firebase_auth.mjs";
 
 const DEFAULT_PORT = 7863;
 const DEFAULT_HOST = "127.0.0.1";
@@ -259,10 +259,9 @@ export function startMcpServer({ port, host, context, authToken, authenticateReq
   const token = authToken || process.env.AGENTRY_MCP_AUTH_TOKEN || "";
   const origins = allowedOrigins || String(process.env.AGENTRY_MCP_ALLOWED_ORIGINS || "")
     .split(",").map(value => value.trim()).filter(Boolean);
-  const projectId = process.env.AGENTRY_FIREBASE_PROJECT_ID || "";
-  const apiKey = process.env.AGENTRY_FIREBASE_API_KEY || "";
-  const requestAuthenticator = authenticateRequest || (projectId
-    ? createFirebaseAuthenticator({ projectId, apiKey, checkRevoked: true })
+  const firebaseConfig = readFirebaseAuthConfig(process.env);
+  const requestAuthenticator = authenticateRequest || (firebaseConfig
+    ? createFirebaseAuthenticator(firebaseConfig)
     : undefined);
   if (token && typeof requestAuthenticator === "function") {
     throw new Error("configure either static MCP bearer authentication or a per-request identity resolver, not both");

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { createFirebaseAuthenticator } from "../src/mcp/firebase_auth.mjs";
+import { createFirebaseAuthenticator, readFirebaseAuthConfig } from "../src/mcp/firebase_auth.mjs";
 import { createMcpServer, registerTool } from "../src/mcp/server.mjs";
 
 const projectId = "agentry-p0-test";
@@ -173,4 +173,24 @@ test("verified Firebase identity reaches MCP tool context without caller-supplie
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
+});
+
+
+test("Firebase deployment configuration requires project ID and API key as a pair", () => {
+  assert.equal(readFirebaseAuthConfig({}), null);
+  assert.deepEqual(
+    readFirebaseAuthConfig({
+      AGENTRY_FIREBASE_PROJECT_ID: " agentry-p0-test ",
+      AGENTRY_FIREBASE_API_KEY: " test-api-key ",
+    }),
+    { projectId: "agentry-p0-test", apiKey: "test-api-key", checkRevoked: true },
+  );
+  assert.throws(
+    () => readFirebaseAuthConfig({ AGENTRY_FIREBASE_PROJECT_ID: "agentry-p0-test" }),
+    error => error.code === "FIREBASE_CONFIG_INCOMPLETE",
+  );
+  assert.throws(
+    () => readFirebaseAuthConfig({ AGENTRY_FIREBASE_API_KEY: "test-api-key" }),
+    error => error.code === "FIREBASE_CONFIG_INCOMPLETE",
+  );
 });
