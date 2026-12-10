@@ -171,10 +171,17 @@ export function createFirebaseAuthenticator({
     const roles = [...new Set(customRoles.filter(role => ALLOWED_ROLES.has(role)))];
     if (roles.length === 0) roles.push("member");
 
+    const allowedServices = claims.allowed_services === undefined ? [] : claims.allowed_services;
+    if (!Array.isArray(allowedServices) || allowedServices.length > 64
+      || allowedServices.some(service => !safeIdentityString(service, 128) || service.trim() !== service)) {
+      throw unauthorized();
+    }
+
     return {
       tenant_id: tenantId,
       user_id: claims.sub,
       roles,
+      allowed_services: [...new Set(allowedServices)],
     };
   };
 }

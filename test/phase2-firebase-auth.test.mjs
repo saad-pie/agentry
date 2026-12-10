@@ -59,10 +59,12 @@ test("valid Firebase token produces a principal derived only from signed claims"
   const principal = await authenticate(request(tokenFor({
     tenant_id: "tenant-signed",
     roles: ["admin", "made-up-role"],
+    allowed_services: ["email.send", "calendar.read"],
   })));
   assert.equal(principal.tenant_id, "tenant-signed");
   assert.equal(principal.user_id, "firebase-user-123");
   assert.deepEqual(principal.roles, ["admin"]);
+  assert.deepEqual(principal.allowed_services, ["email.send", "calendar.read"]);
   assert.equal(getLookupCalls(), 1);
 });
 
