@@ -8,7 +8,7 @@ import { runProcessTree } from "../src/kernel/run_process_tree.mjs";
 
 test("runProcessTree timeout terminates descendants in the process group", {
   skip: process.platform === "win32",
-}, async t => {
+}, async () => {
   const dir = mkdtempSync(join(tmpdir(), "agentry-run-tree-"));
   const ready = join(dir, "ready");
   const stopped = join(dir, "stopped");
@@ -21,6 +21,11 @@ test("runProcessTree timeout terminates descendants in the process group", {
     assert.equal(existsSync(ready), true, "descendant should start before timeout");
     const result = await resultPromise;
     assert.equal(result.timed_out, true);
+
+    // The direct child can close before a descendant finishes its synchronous
+    // signal handler. Observe the descendant independently of the parent close.
+    const stopDeadline = Date.now() + 1500;
+    while (!existsSync(stopped) && Date.now() < stopDeadline) await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(existsSync(stopped), true, "descendant should receive the group termination signal");
   } finally {
     rmSync(dir, { recursive: true, force: true });

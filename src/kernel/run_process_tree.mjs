@@ -15,8 +15,6 @@ export function runProcessTree(command, args = [], options = {}) {
     let spawnError = null;
     let timedOut = false;
     let outputLimit = false;
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
     let totalOutputBytes = 0;
     const stdout = [];
     const stderr = [];
@@ -28,7 +26,9 @@ export function runProcessTree(command, args = [], options = {}) {
       if (settled) return;
       settled = true;
       if (timeoutTimer) clearTimeout(timeoutTimer);
-      if (killTimer) clearTimeout(killTimer);
+      // Do not cancel escalation merely because the direct child exited:
+      // descendants may still be alive in the detached process group.
+      if (killTimer && !timedOut && !outputLimit) clearTimeout(killTimer);
       resolve({
         stdout: Buffer.concat(stdout).toString(options.encoding || "utf8"),
         stderr: Buffer.concat(stderr).toString(options.encoding || "utf8"),
@@ -59,25 +59,26 @@ export function runProcessTree(command, args = [], options = {}) {
       else outputLimit = true;
       signalProcessTree(child, "SIGTERM");
       if (!killTimer) {
-        killTimer = setTimeout(() => signalProcessTree(child, "SIGKILL"), graceMs);
+        killTimer = setTimeout(() => {
+          signalProcessTree(child, "SIGKILL");
+          killTimer = null;
+        }, graceMs);
         if (typeof killTimer.unref === "function") killTimer.unref();
       }
     };
 
-    const collect = (stream, chunks, which) => {
+    const collect = (stream, chunks) => {
       stream.on("data", chunk => {
         if (outputLimit) return;
         const remaining = Math.max(0, maxOutputBytes - totalOutputBytes);
         if (remaining > 0) chunks.push(Buffer.from(chunk.subarray(0, remaining)));
         totalOutputBytes += chunk.length;
-        if (which === "stdout") stdoutBytes += chunk.length;
-        else stderrBytes += chunk.length;
         if (totalOutputBytes > maxOutputBytes && !outputLimit) terminate("output");
       });
     };
 
-    collect(child.stdout, stdout, "stdout");
-    collect(child.stderr, stderr, "stderr");
+    collect(child.stdout, stdout);
+    collect(child.stderr, stderr);
     child.once("error", error => { spawnError = error; });
     child.once("close", (code, signal) => finish({ code, signal }));
 
