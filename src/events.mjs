@@ -72,8 +72,8 @@ export class EventLog {
     this.atomicWrite(this.file, kept.join("\n") + "\n");
     try {
       const all = readdirSync(this.dir)
-        .filter(f => /^events-\d+-[a-f0-9]+\.archive\.jsonl$/.test(f))
-        .sort();
+        .filter(f => /^events-(?:\d+-)?[a-f0-9]+\.archive\.jsonl$/.test(f))
+        .sort((a, b) => statSync(join(this.dir, a)).mtimeMs - statSync(join(this.dir, b)).mtimeMs);
       while (all.length > keepArchives) {
         const oldest = all.shift();
         try { unlinkSync(join(this.dir, oldest)); } catch {}
