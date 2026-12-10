@@ -7,12 +7,15 @@
 // (HTTP, MCP, browser, shell) ultimately either calls out to another process
 // or delegates here. This is the floor.
 
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { dirname } from "node:path";
 import { assertExecutableHandlerPath } from "./handler_path.mjs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { realpathSync, statSync } from "node:fs";
 import { errors } from "../errors.mjs";
 import { registerInvoker } from "../invoke.mjs";
+
+const BUILTIN_HANDLERS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../handlers");
 
 /**
  * A handler is: async (input, ctx) → { output, cost? } | throws
