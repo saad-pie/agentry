@@ -60,7 +60,7 @@ function json(res, status, body, extraHeaders = {}) {
   res.end(s);
 }
 
-async function handleRpc(method, params, ctx, requireAuthenticatedPrincipal = false) {
+async function handleRpc(method, params, ctx, requireAuthenticatedPrincipal = false, perRequestAuthenticated = false) {
   switch (method) {
     case "initialize":
       return {
@@ -82,7 +82,7 @@ async function handleRpc(method, params, ctx, requireAuthenticatedPrincipal = fa
       return { tools };
     }
     case "tools/call": {
-      if (requireAuthenticatedPrincipal && !ctx?.principal) {
+      if (requireAuthenticatedPrincipal && (!perRequestAuthenticated || !ctx?.principal)) {
         const error = new Error("authenticated principal required for MCP tool execution");
         error.code = -32001;
         throw error;
@@ -157,9 +157,11 @@ export function createMcpServer({ context = {}, authToken, authenticateRequest, 
     }
 
     let principal = basePrincipal;
+    let perRequestAuthenticated = false;
     if (typeof authenticateRequest === "function") {
       try {
         principal = normalizePrincipal(await authenticateRequest(req));
+        perRequestAuthenticated = true;
       } catch {
         return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
       }
@@ -230,11 +232,11 @@ export function createMcpServer({ context = {}, authToken, authenticateRequest, 
         if (!req0 || typeof req0 !== "object") continue;
         const { id, method, params } = req0;
         if (id === undefined || id === null) {
-          try { await handleRpc(method, params, requestContext, requireAuthenticatedPrincipal); } catch { /* notifications have no response */ }
+          try { await handleRpc(method, params, requestContext, requireAuthenticatedPrincipal, perRequestAuthenticated); } catch { /* notifications have no response */ }
           continue;
         }
         try {
-          const result = await handleRpc(method, params, requestContext, requireAuthenticatedPrincipal);
+          const result = await handleRpc(method, params, requestContext, requireAuthenticatedPrincipal, perRequestAuthenticated);
           if (result !== null) responses.push(rpcResult(id, result));
         } catch (e) {
           responses.push(rpcError(id, e.code ?? -32603, e.message ?? "internal error"));

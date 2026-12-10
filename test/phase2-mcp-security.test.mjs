@@ -80,7 +80,10 @@ test("MCP can fail closed when a per-request principal is required", async () =>
     invoked = true;
     return { ok: true };
   });
-  const server = createMcpServer({ requireAuthenticatedPrincipal: true });
+  const server = createMcpServer({
+    context: { principal: { tenant_id: "shared", user_id: "shared", roles: ["admin"] } },
+    requireAuthenticatedPrincipal: true,
+  });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const base = "http://127.0.0.1:" + server.address().port;
   try {
@@ -101,6 +104,34 @@ test("MCP can fail closed when a per-request principal is required", async () =>
     });
     assert.equal(notification.status, 202);
     assert.equal(invoked, false);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+
+test("MCP accepts a per-request principal when principal enforcement is enabled", async () => {
+  let invoked = false;
+  const toolName = "p0.per-request-principal";
+  registerTool({ name: toolName, inputSchema: { type: "object", properties: {} } }, async (_args, ctx) => {
+    invoked = ctx.principal?.user_id === "user-42";
+    return { ok: invoked };
+  });
+  const server = createMcpServer({
+    requireAuthenticatedPrincipal: true,
+    authenticateRequest: async () => ({ tenant_id: "tenant-42", user_id: "user-42", roles: ["member"] }),
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = "http://127.0.0.1:" + server.address().port;
+  try {
+    const response = await fetch(base + "/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: toolName, arguments: {} } }),
+    });
+    const payload = await response.json();
+    assert.equal(payload.result.content[0].text, JSON.stringify({ ok: true }));
+    assert.equal(invoked, true);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
