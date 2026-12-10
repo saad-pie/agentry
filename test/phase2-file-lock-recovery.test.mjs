@@ -191,7 +191,7 @@ test("concurrent processes reclaim one abandoned lock without overlapping critic
     child.once("close", code => code === 0 ? resolve() : reject(new Error(stderr || "lock contender failed: " + code)));
   });
   await Promise.all([run(), run()]);
-  const intervals = readFileSync(output, "utf8").trim().split("\\n").map(line => JSON.parse(line));
+  const intervals = readFileSync(output, "utf8").trim().split("\n").map(line => JSON.parse(line));
   assert.equal(intervals.length, 2);
   intervals.sort((a, b) => a.entered - b.entered);
   assert.ok(intervals[0].ended <= intervals[1].entered, "critical sections must not overlap");

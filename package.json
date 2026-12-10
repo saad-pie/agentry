@@ -21,7 +21,8 @@
     "bin/",
     "seed/",
     "README.md",
-    "SECURITY.md"
+    "SECURITY.md",
+    "FIREBASE-DEPLOYMENT.md"
   ],
   "scripts": {
     "test": "node --test",
