@@ -1,6 +1,6 @@
 # Bug, Risk, and Optimization Ledger
 
-**Branch:** `fix/promotion-trial-isolation`  
+**Branch:** `fix/p0-firebase-kernel-auth`  
 **Baseline:** `8a871c21ed68113a3b5c2c75cd653404550ea1e1`  
 **Rule:** findings below are evidence-led. "Confirmed" means visible in the inspected code; "needs reproduction" means the risk is plausible but not yet proven by a failing test.
 
@@ -26,7 +26,7 @@
 | BUG-014 | BUG | P1 | HTTP request handling | Auth bridge accumulated the full request before enforcing its size cap; MCP/kernel destroyed sockets on oversized bodies instead of consistently draining and returning bounded errors. | Added shared bounded streaming reader, stable `BODY_TOO_LARGE` errors, request/header timeouts, active-request caps and per-client rate limits across auth bridge, MCP and kernel. Tests pending. | Implemented; local verification pending |
 | BUG-015 | BUG | P0 | Generated handler execution | `in_process_js` still dynamically imports generated JavaScript into the Agentry process. The central invoke boundary now rejects generated, synthesized, shared and generated-path handlers for all callers, including trusted local calls, until a sandbox provider exists. | Move generated handlers out of the Agentry process into an OS/container-isolated worker with explicit mounts, egress policy and resource limits before multi-tenant release. | Unsandboxed execution blocked for all callers; actual isolated execution remains P0 blocker |
 | BUG-016 | BUG | P1 | Synthesis paths | Capability IDs were used directly as handler/seed/reference filenames in some synthesis paths; trial, adoption and promotion trusted persisted paths. | Hash capability IDs for filenames; validate handler/seed roots and trial/adoption/promotion paths; add traversal and symlink tests. | Implemented; local verification pending |
-| BUG-017 | BUG | P1 | Authorization/RBAC | Authenticated user IDs and roles now propagate into invocation contexts and run records, but role metadata is not yet enforced as an authorization policy. | Define owner/admin/member/service permissions and enforce them inside capability invocation, including nested calls and privileged lifecycle operations. | Confirmed; policy design open |
+| BUG-017 | BUG | P0 | Authorization/RBAC | Role-only checks allowed ordinary members and service principals to invoke arbitrary non-Agentry capability IDs. | Require an exact signed Firebase `allowed_services` grant for each external capability; keep internal lifecycle operations admin-only; scope watcher service grants to each watch's discovery and notification targets. | Backend enforcement and regression tests committed; DSH admin grant-management integration and CI for latest commit pending |
 | RISK-012 | RISK | P1 | Documentation/compatibility | `AGENTS.md` adapter/build matrix and language claims need to be reconciled with current renderer, installer, and tests. | Generate a verified capability matrix. | Open |
 
 ## Risks requiring reproduction or deeper audit
