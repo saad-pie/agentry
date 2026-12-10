@@ -49,8 +49,8 @@ test("persistent kernel processes are isolated by tenant and user", async t => {
     args: ["-e", "setTimeout(() => {}, 5000)"],
   });
   t.after(() => { try { procs.stop(alice, { session: "default", proc_id: created.proc_id }); } catch {} });
-  assert.equal(alice.list().length, 1);
-  assert.equal(bob.list().length, 0);
+  assert.equal(procs.list(alice, { session: "default" }).processes.length, 1);
+  assert.equal(procs.list(bob, { session: "default" }).processes.length, 0);
   assert.throws(
     () => procs.status(bob, { session: "default", proc_id: created.proc_id }),
     error => error.code === "NOT_FOUND"

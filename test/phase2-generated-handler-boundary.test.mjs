@@ -25,7 +25,7 @@ test("generated JavaScript handlers fail closed even for trusted local invocatio
   };
   const result = await invoke(makeDeps(capability, dir), capability.id, { value: "hello" });
   assert.equal(result.ok, false);
-  assert.equal(result.error.code, "FORBIDDEN");
+  assert.equal(result.error.code, "forbidden");
   assert.match(result.error.message, /OS\/container sandbox/);
 });
 
@@ -39,7 +39,7 @@ test("handler files under the generated-handler root cannot fall through to in-p
   };
   const result = await invoke(makeDeps(capability, dir), capability.id, {});
   assert.equal(result.ok, false);
-  assert.equal(result.error.code, "FORBIDDEN");
+  assert.equal(result.error.code, "forbidden");
   assert.match(result.error.message, /OS\/container sandbox/);
 });
 
@@ -54,7 +54,7 @@ test("DSH-verified dynamic handler files cannot bypass the boundary by using an 
   };
   const result = await invoke(makeDeps(capability, dir), capability.id, {});
   assert.equal(result.ok, false);
-  assert.equal(result.error.code, "FORBIDDEN");
+  assert.equal(result.error.code, "forbidden");
   assert.match(result.error.message, /OS\/container sandbox/);
 });
 
@@ -68,7 +68,7 @@ test("unlabelled dynamic handler files outside the built-in source tree fail clo
   };
   const result = await invoke(makeDeps(capability, dir), capability.id, {});
   assert.equal(result.ok, false);
-  assert.equal(result.error.code, "FORBIDDEN");
+  assert.equal(result.error.code, "forbidden");
 });
 
 
@@ -88,7 +88,7 @@ test("a symlink inside the built-in handler directory cannot redirect trust outs
     };
     const result = await invoke(makeDeps(capability, dir), capability.id, {});
     assert.equal(result.ok, false);
-    assert.equal(result.error.code, "FORBIDDEN");
+    assert.equal(result.error.code, "forbidden");
   } finally {
     try { unlinkSync(link); } catch {}
   }
@@ -105,5 +105,5 @@ test("built-in capabilities are not rejected by the generated-handler boundary",
   };
   const result = await invoke(makeDeps(capability, dir), capability.id, {});
   assert.equal(result.ok, false);
-  assert.notEqual(result.error.code, "FORBIDDEN");
+  assert.notEqual(result.error.code, "forbidden");
 });
