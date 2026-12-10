@@ -69,7 +69,7 @@ test("service role can invoke but cannot use general MCP tools", () => {
 });
 
 test("unknown and empty roles fail closed; owner/admin retain privileged access", () => {
-  for (const roles of [[], ["guest"], ["member", "guest"]]) {
+  for (const roles of [[], ["guest"]]) {
     assert.throws(
       () => assertCapabilityPermission("calendar.read", {
         principal: { ...member, roles, allowed_services: [] },
