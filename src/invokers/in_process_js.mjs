@@ -9,7 +9,8 @@
 
 import { pathToFileURL } from "node:url";
 import { assertExecutableHandlerPath } from "./handler_path.mjs";
-import { resolve } from "node:path";
+import { relative, resolve, sep } from "node:path";
+import { realpathSync, statSync } from "node:fs";
 import { errors } from "../errors.mjs";
 import { registerInvoker } from "../invoke.mjs";
 
@@ -41,7 +42,24 @@ export function invalidateHandler(id) {
  */
 export async function loadHandlerFromFile(id, filePath, config) {
   const abs = config ? assertExecutableHandlerPath(config, filePath) : resolve(filePath);
-  const mod = await import(pathToFileURL(abs).href + `?v=${Date.now()}`);
+  let trustedRoot;
+  let candidate;
+  try {
+    trustedRoot = realpathSync(BUILTIN_HANDLERS_DIR);
+    candidate = realpathSync(abs);
+    if (!statSync(candidate).isFile()) throw new Error("handler is not a regular file");
+  } catch {
+    throw errors.forbidden(id, "generated handler execution is disabled until an OS/container sandbox provider is integrated", {
+      reason: "sandbox_required",
+    });
+  }
+  const rel = relative(trustedRoot, candidate);
+  if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+    throw errors.forbidden(id, "generated handler execution is disabled until an OS/container sandbox provider is integrated", {
+      reason: "sandbox_required",
+    });
+  }
+  const mod = await import(pathToFileURL(candidate).href + `?v=${Date.now()}`);
   const fn = mod.default || mod.handler;
   if (typeof fn !== "function") {
     throw errors.invalidSpec(id, `module ${filePath} must export default or named 'handler'`);

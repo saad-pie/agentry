@@ -107,3 +107,15 @@ test("built-in capabilities are not rejected by the generated-handler boundary",
   assert.equal(result.ok, false);
   assert.notEqual(result.error.code, "forbidden");
 });
+
+test("direct handler loading refuses generated code before module evaluation", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "agentry-direct-handler-load-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { writeFileSync, existsSync } = await import("node:fs");
+  const generated = join(dir, "generated.mjs");
+  const marker = join(dir, "module-was-evaluated");
+  writeFileSync(generated, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "executed"); export default () => "unsafe";`);
+  const { loadHandlerFromFile } = await import("../src/invokers/in_process_js.mjs");
+  await assert.rejects(loadHandlerFromFile("generated.direct", generated, { dir, tenantId: "tenant-a" }), /OS\/container sandbox/);
+  assert.equal(existsSync(marker), false);
+});
