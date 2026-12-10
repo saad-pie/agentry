@@ -9,7 +9,7 @@
 
 import { pathToFileURL } from "node:url";
 import { assertExecutableHandlerPath } from "./handler_path.mjs";
-import { relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { realpathSync, statSync } from "node:fs";
 import { errors } from "../errors.mjs";
 import { registerInvoker } from "../invoke.mjs";
