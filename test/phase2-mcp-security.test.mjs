@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createMcpServer, registerTool } from "../src/mcp/server.mjs";
+import { createMcpServer, registerTool, startMcpServer } from "../src/mcp/server.mjs";
 import { assertMcpBindPolicy, isAllowedMcpOrigin, isAuthorizedMcpRequest } from "../src/mcp/mcp_security.mjs";
 
 test("remote MCP binding requires an explicit authentication token", () => {
@@ -134,5 +134,38 @@ test("MCP accepts a per-request principal when principal enforcement is enabled"
     assert.equal(invoked, true);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+
+test("startMcpServer honors the DSH per-request-principal fail-closed flag", async () => {
+  const keys = ["AGENTRY_MCP_REQUIRE_PRINCIPAL", "AGENTRY_MCP_HOST", "AGENTRY_MCP_PORT", "AGENTRY_MCP_AUTH_TOKEN", "AGENTRY_FIREBASE_PROJECT_ID", "AGENTRY_FIREBASE_API_KEY"];
+  const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  const toolName = "p0.startup-principal-guard";
+  registerTool({ name: toolName, inputSchema: { type: "object", properties: {} } }, async () => ({ ok: true }));
+  Object.assign(process.env, {
+    AGENTRY_MCP_REQUIRE_PRINCIPAL: "1",
+    AGENTRY_MCP_HOST: "127.0.0.1",
+    AGENTRY_MCP_PORT: "0",
+    AGENTRY_MCP_AUTH_TOKEN: "",
+    AGENTRY_FIREBASE_PROJECT_ID: "",
+    AGENTRY_FIREBASE_API_KEY: "",
+  });
+  let started;
+  try {
+    started = await startMcpServer();
+    const response = await fetch("http://127.0.0.1:" + started.port + "/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: toolName, arguments: {} } }),
+    });
+    const payload = await response.json();
+    assert.equal(payload.error.code, -32001);
+  } finally {
+    if (started?.server) await new Promise((resolve, reject) => started.server.close(error => error ? reject(error) : resolve()));
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
   }
 });
