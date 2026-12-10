@@ -1,12 +1,12 @@
 # Phase 2 Roadmap
 
-**Branch:** `fix/promotion-trial-isolation`  
+**Active branch:** `fix/p0-firebase-kernel-auth`  
 **Baseline commit:** `8a871c21ed68113a3b5c2c75cd653404550ea1e1`  
-**Status:** P0 is not complete. Local Termux baseline on Node 26.14.0 passed 84/84 tests on 2026-12-07. GitHub Actions run #4 on commit `12463712` passed Node 20 and Node 22. Later P0 commits have not yet reached the GitHub mirror; GitLab CI job creation currently requires account identity verification and no jobs have run for the later commits. Do not treat those later changes as verified.
+**Status:** P0 remains open. GitLab is the canonical write source and mirrors to GitHub; GitHub Actions is the only CI verification path. GitLab CI is intentionally unused. GitHub Actions run #17 (`48449768361`) verified commit `42b87790d9bc1c22be42f46e47462307b0dd9204` on Node 20 and Node 22: 149/149 tests, syntax checks, dependency audit (0 vulnerabilities), and package dry-run passed. The later roadmap-only commit `3dd7594687513dcd070c23f60f696ac8078722dd` still requires mirror and CI verification. No production sandbox or live Firebase deployment verification is claimed.
 
 ## Operating rules
 
-1. Keep all Phase 2 work on `fix/promotion-trial-isolation`; do not modify `main`.
+1. Keep all Phase 2 work on `fix/p0-firebase-kernel-auth`; do not modify `main`.
 2. Every bug fix gets a focused regression test.
 3. Separate confirmed defects from risks that still need reproduction.
 4. Do not weaken isolation, authentication, or validation to make a test pass.
@@ -30,7 +30,7 @@
 
 ## Phase 2.1 — Tenant identity and data isolation (P0)
 
-Implementation status: MCP RBAC is enforced at tool entry and nested capability invocation. Private MCP runtime state is partitioned by tenant and user; approved promoted capabilities are published to a global read-only shared catalogue. Cross-publisher shared-ID takeover is rejected, and watcher background work runs under a restricted service principal. `startMcpServer` now wires a Firebase RS256 verifier when `AGENTRY_FIREBASE_PROJECT_ID` and `AGENTRY_FIREBASE_API_KEY` are configured; it verifies signature, issuer, audience, subject, time claims and user revocation, then maps signed tenant/role claims into principals. Kernel routing uses the same verifier and principal-scoped sessions/processes, but authenticated/remote kernel startup remains deliberately disabled until an OS/container sandbox exists. GitLab CI is still blocked by account identity verification; full repository tests for these latest commits have not run.
+Implementation status: MCP RBAC is enforced at tool entry and nested capability invocation. Private MCP runtime state is partitioned by tenant and user; promoted capabilities are published to a read-only shared catalogue with publisher conflict checks. Watcher background work uses a restricted service principal and tenant ownership checks. Firebase RS256 verification is wired when the project ID and API key are configured; production project, key-rotation, revocation, and authorized-identity checks remain pending. Kernel sessions/processes are principal-scoped, but authenticated/remote kernel startup remains deliberately disabled until OS/container isolation exists. GitHub Actions run #17 passed 149/149 tests on Node 20 and 22 for commit `42b87790d9bc1c22be42f46e47462307b0dd9204`; later commits must be verified independently.
 
 - [x] Define an authenticated principal contract: immutable tenant/user ID, roles, and request ID (`src/mcp/principal.mjs`).
 - [x] Define an explicit RBAC matrix for owner/admin/member/service roles (`src/mcp/authorization.mjs`).
@@ -93,7 +93,7 @@ Implementation status: MCP RBAC is enforced at tool entry and nested capability 
 
 ## Phase 2.4 — Persistence, crash recovery, and concurrency (P0)
 
-**Implementation added; crash-injection verification still pending:** graph read-modify-write and compaction are serialized with a cross-process lock; graph/event/run-log reads fail closed on malformed JSONL; event append/rotation and run-log append/truncation are locked; event rotation and graph compaction use atomic replacement.
+**Partial implementation; not a complete crash-recovery proof:** graph read-modify-write and compaction are serialized with a cross-process lock; graph/event/run-log reads fail closed on malformed JSONL; event appends and rotation and run-log append/truncation are locked; atomic replacement is used for selected persistence paths. Run #17 verified event-rotation retry and atomic-write failure boundaries, but graph compaction, promotion/adoption, handler replacement, disk-full, and abrupt-process-death fault injection remain open.
 
 - [x] Make session-index writes atomic (temporary file, fsync and rename) and preserve corrupt data for recovery; an orphaned temp-file restart regression test was added.
 - [x] Do not silently convert a corrupt session index into an empty store; corrupt data fails closed.

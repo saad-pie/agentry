@@ -65,8 +65,7 @@ Trust boundaries are: the public MCP HTTP boundary; the Firebase Identity Toolki
 | OS/container isolation for generated handlers and install scripts | Not integrated; generated handler invocation fails closed | Worker with explicit filesystem mounts, network egress policy, resource limits, and adversarial escape tests |
 | Authenticated/remote kernel execution | Deliberately disabled | Enable only after the worker boundary and kernel routing are verified |
 | Filesystem parent-component TOCTOU | Static symlink/root replacement checks are stronger; concurrent path swaps remain unsolved | Directory-handle/openat-style operations or equivalent OS isolation; concurrent symlink-swap tests |
-| Full regression suite | Not run for current P0 branch | Successful full test and lint runs on supported Node versions |
-| GitHub Actions regression verification | GitLab-to-GitHub mirroring is the write path; the current branch head has not yet appeared in GitHub, so there is no current-head CI evidence. GitLab CI is intentionally not used. | Verify the mirrored commit and require green GitHub Actions on the exact branch head; inspect test, lint, package, and audit results. |
+| Full regression suite | GitHub Actions run #17 passed 149/149 tests, syntax checks, audit, and package dry-run on Node 20/22 for commit `42b87790d9bc1c22be42f46e47462307b0dd9204`; later commits require their own run. | Require green GitHub Actions on the exact latest mirrored branch head; inspect test, lint, package, and audit results. |
 | Production Firebase configuration and revocation behavior | Code path implemented; production configuration not verified | Validate project ID/API key, key rotation, revocation, and role provisioning in deployment |
 | Deployment/auth handoff and site migration | Reserved for owner discussion | Resolve the separate DSH handoff and site migration work before production rollout |
 
