@@ -1,6 +1,6 @@
-import { constants, openSync, writeSync, closeSync } from "node:fs";
+import { constants, openSync, writeSync, closeSync, fsyncSync } from "node:fs";
 
-export function appendLineNoFollow(path, line) {
+export function appendLineNoFollow(path, line, { sync = false } = {}) {
   const flags = constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | (constants.O_NOFOLLOW || 0);
   const fd = openSync(path, flags, 0o600);
   try {
@@ -15,6 +15,7 @@ export function appendLineNoFollow(path, line) {
       }
       offset += written;
     }
+    if (sync) fsyncSync(fd);
   } finally {
     closeSync(fd);
   }

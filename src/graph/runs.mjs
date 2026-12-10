@@ -15,9 +15,9 @@
 // survives). Capability reliability is a periodic rollup over the
 // runs log.
 
-import { constants, existsSync, writeFileSync, openSync, closeSync, fsyncSync, renameSync, unlinkSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { randomBytes } from "node:crypto";
+import { atomicWriteFile } from "../storage/atomic_write.mjs";
 import { withFileLockSync } from "../storage/file_lock.mjs";
 import { appendLineNoFollow } from "../storage/append_line.mjs";
 import { readTextNoFollow } from "../storage/read_text.mjs";
