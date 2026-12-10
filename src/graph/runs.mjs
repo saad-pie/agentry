@@ -16,8 +16,9 @@
 // runs log.
 
 import { existsSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join } from "node:path";
 import { atomicWriteFile } from "../storage/atomic_write.mjs";
+import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
 import { appendLineNoFollow } from "../storage/append_line.mjs";
 import { readTextNoFollow } from "../storage/read_text.mjs";
@@ -29,27 +30,6 @@ const KEEP_LINES = 5000;
 
 function runsPath(graph) {
   return join(graph.dir, RUNS_FILE);
-}
-
-function atomicWriteFile(path, data) {
-  const temp = path + ".tmp-" + randomBytes(8).toString("hex");
-  let fd;
-  try {
-    fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-    writeFileSync(fd, data);
-    fsyncSync(fd);
-    closeSync(fd);
-    fd = undefined;
-    renameSync(temp, path);
-    try {
-      const dirFd = openSync(dirname(path), constants.O_RDONLY);
-      try { fsyncSync(dirFd); } finally { closeSync(dirFd); }
-    } catch {}
-  } catch (error) {
-    if (fd !== undefined) { try { closeSync(fd); } catch {} }
-    try { unlinkSync(temp); } catch {}
-    throw error;
-  }
 }
 
 function rid() {
