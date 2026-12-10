@@ -82,6 +82,7 @@ test("a watch cannot be polled concurrently by two scheduler ticks", async t => 
   };
   const watch = {
     id: "watch-shared",
+    created_by_tenant_id: "tenant-a",
     source: "discovery.web_search",
     query: "new releases",
     interval_ms: 60000,
