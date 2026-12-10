@@ -197,3 +197,17 @@ test("concurrent processes reclaim one abandoned lock without overlapping critic
   assert.ok(intervals[0].ended <= intervals[1].entered, "critical sections must not overlap");
   assert.equal(existsSync(lockPath), false);
 });
+
+
+test("a stale release callback cannot delete a replacement lock owner", t => {
+  const root = withTempRoot(t);
+  const target = join(root, "resource");
+  const lockPath = target + ".lock";
+  const release = acquireFileLockSync(target, { timeoutMs: 500 });
+  const ownerPath = join(lockPath, "owner.json");
+  const replacement = { pid: process.pid, at: Date.now(), token: "replacement-owner" };
+  writeFileSync(ownerPath, JSON.stringify(replacement));
+  release();
+  assert.equal(existsSync(lockPath), true);
+  assert.deepEqual(JSON.parse(readFileSync(ownerPath, "utf8")), replacement);
+});
