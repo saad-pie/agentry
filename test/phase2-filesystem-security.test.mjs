@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, exist
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionStore } from "../src/kernel/sessions.mjs";
-import { fsRead, fsWrite, fsList } from "../src/kernel/fs.mjs";
+import { fsRead, fsWrite, fsList, syncDirectoryDurably } from "../src/kernel/fs.mjs";
 
 
 test("session store rejects a configured root that is a symlink", t => {
@@ -82,4 +82,17 @@ test("filesystem rejects symlinked parent components even when the target remain
     error => error.code === "NOT_FOUND"
   );
   assert.equal(existsSync(join(session.root, "real-dir", "new.txt")), false);
+});
+
+test("filesystem directory sync failure is reported instead of hidden", () => {
+  const operations = {
+    openSync: () => 17,
+    fsyncSync: () => { throw new Error("simulated directory sync failure"); },
+    closeSync: () => {},
+  };
+  assert.throws(
+    () => syncDirectoryDurably("/virtual/session", operations),
+    error => error.code === "ATOMIC_WRITE_DURABILITY_UNCONFIRMED" &&
+      error.cause?.message === "simulated directory sync failure",
+  );
 });

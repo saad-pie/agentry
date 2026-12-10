@@ -71,6 +71,26 @@ function sessionRootReal(sessions, session) {
   return realpathSync(record.root);
 }
 
+/**
+ * Confirm that a directory entry update is durable. A failed directory sync
+ * happens after rename, so callers must be told that replacement occurred but
+ * crash durability is uncertain rather than receiving a false success.
+ */
+export function syncDirectoryDurably(directoryPath, fsOps = { openSync, fsyncSync, closeSync }) {
+  let fd;
+  try {
+    fd = fsOps.openSync(directoryPath, constants.O_RDONLY);
+    fsOps.fsyncSync(fd);
+  } catch (cause) {
+    const error = new Error("filesystem replacement completed, but directory durability could not be confirmed");
+    error.code = "ATOMIC_WRITE_DURABILITY_UNCONFIRMED";
+    error.cause = cause;
+    throw error;
+  } finally {
+    if (fd !== undefined) fsOps.closeSync(fd);
+  }
+}
+
 export function fsRead(sessions, { session, path, encoding = "utf8" }) {
   const abs = sessions.resolvePath(session, path);
   const rootReal = sessionRootReal(sessions, session);
@@ -137,10 +157,7 @@ export function fsWrite(sessions, { session, path, content, encoding = "utf8" })
     const parentCheck = realpathSync(parent);
     assertInside(rootReal, parentCheck, "write parent");
     renameSync(tempPath, abs);
-    try {
-      const dirFd = openSync(parentCheck, constants.O_RDONLY);
-      try { fsyncSync(dirFd); } finally { closeSync(dirFd); }
-    } catch { /* directory fsync is not supported on every platform */ }
+    syncDirectoryDurably(parentCheck);
     return { bytes_written: buf.length };
   } catch (error) {
     if (fd !== undefined) {
