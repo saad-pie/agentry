@@ -322,19 +322,6 @@ export async function pollWatch(deps, watch) {
     ? deps.config.tenantId
     : "local";
   const ownerTenant = watch.created_by_tenant_id;
-  const validSource = typeof watch.source === "string"
-    && (watch.source.startsWith("discovery.") || watch.source === "agentry.discover");
-  const validNotify = typeof watch.on_new === "string" && watch.on_new.startsWith("notify.");
-  if (!validSource || !validNotify
-    || (typeof graph.getCapability === "function"
-      && (!graph.getCapability(watch.source) || !graph.getCapability(watch.on_new)))) {
-    deps.events?.emit("watch.poll_denied", {
-      watch_id: watch.id,
-      reason: "invalid_service_target",
-      tenant: runtimeTenant,
-    });
-    return { skipped: true, reason: "invalid_service_target", watch_id: watch.id };
-  }
   if (runtimeTenant !== "local" && ownerTenant !== runtimeTenant) {
     deps.events?.emit("watch.poll_denied", {
       watch_id: watch.id,
@@ -352,6 +339,20 @@ export async function pollWatch(deps, watch) {
       owner_tenant: ownerTenant,
     });
     return { skipped: true, reason: "tenant_mismatch", watch_id: watch.id };
+  }
+
+  const validSource = typeof watch.source === "string"
+    && (watch.source.startsWith("discovery.") || watch.source === "agentry.discover");
+  const validNotify = typeof watch.on_new === "string" && watch.on_new.startsWith("notify.");
+  if (!validSource || !validNotify
+    || (typeof graph.getCapability === "function"
+      && (!graph.getCapability(watch.source) || !graph.getCapability(watch.on_new)))) {
+    deps.events?.emit("watch.poll_denied", {
+      watch_id: watch.id,
+      reason: "invalid_service_target",
+      tenant: runtimeTenant,
+    });
+    return { skipped: true, reason: "invalid_service_target", watch_id: watch.id };
   }
 
   const release = acquireOperationLock({
