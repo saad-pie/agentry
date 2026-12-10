@@ -4,7 +4,7 @@
 // If you delete every other file, events.jsonl is enough to rebuild the rest.
 
 import { constants, existsSync, mkdirSync, statSync, readFileSync, readdirSync, unlinkSync, openSync, readSync, closeSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join } from "node:path";
 import { errors } from "./errors.mjs";
 import { withFileLockSync } from "./storage/file_lock.mjs";
 import { appendLineNoFollow } from "./storage/append_line.mjs";
