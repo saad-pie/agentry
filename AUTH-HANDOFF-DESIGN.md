@@ -22,6 +22,7 @@
 6. DSH checks the exact request Origin, HMAC signature, issuer, audience, UID, expiry, and replay ID. Consumed IDs are persisted under the private `/data/.dsh/agentry/` directory so a process restart does not reopen the replay window.
 7. DSH issues the existing HMAC-signed `agentry_session` cookie with `HttpOnly; Secure; SameSite=Lax; Path=/`, then redirects to a clean URL.
 8. Logout obtains a fresh Site assertion, POSTs it to DSH, and revokes the user's sessions before Firebase sign-out completes.
+9. Account deprovisioning also uses a Site assertion. DSH revokes active sessions but deliberately returns `501 user_data_deletion_not_implemented`; the Site therefore refuses to delete the Firebase account until persisted DSH user data can actually be removed. Do not claim account deletion is complete.
 
 ## 3. Required secrets and configuration
 
