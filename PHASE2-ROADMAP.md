@@ -232,3 +232,15 @@ Environment: Termux on Android, Node.js 26.14.0, npm 12.2.3. Results supplied fr
 - npm pack --dry-run: **passed**, 159 files, package size 262.9 kB.
 
 These are local results, not GitLab CI results. Node 22 verification remains open. No production multi-tenant security claim is implied.
+
+
+## P0 gate batch update — 2026-12-10
+
+The following work is on the active branch `fix/p0-firebase-kernel-auth`. Do not mark a gate complete until the exact current branch head has passed GitHub Actions.
+
+- **Persistence crash recovery:** atomic file replacement now fsyncs file contents and the containing directory; event appends fsync; event rotation uses content-addressed archive names so a retry after archive creation but before live-log replacement reuses the same archive. A deterministic crash-injection regression test covers that boundary. The existing atomic-write tests cover pre-rename sync failure and post-rename directory-sync uncertainty.
+- **File-lock recovery:** regression coverage now includes a live reaper claim that must not be stolen, two concurrent processes reclaiming one abandoned lock without overlapping critical sections, and a stale release callback that must not remove a replacement owner. Existing stale PID/reused PID and crashed-reaper tests remain. This is still path-based locking; do not claim it is race-free against a hostile process that can mutate the trusted lock parent directory.
+- **Firebase deployment:** startup now requires `AGENTRY_FIREBASE_PROJECT_ID` and `AGENTRY_FIREBASE_API_KEY` together when Firebase auth is configured. `npm run firebase:preflight` checks the pair without exposing the API key. `FIREBASE-DEPLOYMENT.md` documents the runtime contract and live verification steps. No Firebase Hosting/Functions config is added because this repository is an MCP service consuming Firebase Auth, not a Firebase-hosted application. Production-project verification remains pending until the actual deployment environment and authorized test identity are available.
+- **Full regression:** pending. The current branch head must first appear in the GitHub mirror; then require the existing Node 20/22 workflow to pass tests, syntax checks, npm audit, and package dry-run. GitLab CI remains intentionally unused.
+
+The first four P0 gates (sandbox worker, resource/network policy, race-free filesystem containment, and cross-tenant lifecycle review) remain subject to their own verification. Approval to target a separate Linux Docker/Podman worker with a pinned image is architectural direction, not evidence that the worker is implemented or safe to enable.
