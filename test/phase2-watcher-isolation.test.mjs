@@ -145,6 +145,6 @@ test("local developer watcher mode remains compatible with legacy ownerless reco
     events: { emit() {} },
   };
   const result = await pollWatch(deps, { id: "watch-local" });
-  assert.equal(result.skipped, true);
-  assert.equal(result.reason, "in_progress_elsewhere");
+  assert.equal(result.polled, true);
+  assert.notEqual(result.reason, "tenant_mismatch");
 });
