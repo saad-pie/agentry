@@ -132,7 +132,7 @@ test("tenant-scoped watcher polling rejects foreign and ownerless watch records"
   assert.ok(events.every(event => event.name === "watch.poll_denied"));
 });
 
-test("local developer watcher mode remains compatible with legacy ownerless records", async t => {
+test("local developer mode does not apply tenant ownership denial to legacy ownerless records", async t => {
   const { pollWatch } = await import("../src/handlers/watcher.polling.mjs");
   const { mkdtempSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -145,8 +145,11 @@ test("local developer watcher mode remains compatible with legacy ownerless reco
     events: { emit() {} },
   };
   const result = await pollWatch(deps, { id: "watch-local" });
-  assert.equal(result.polled, true);
-  assert.notEqual(result.reason, "tenant_mismatch");
+  assert.deepEqual(result, {
+    skipped: true,
+    reason: "invalid_service_target",
+    watch_id: "watch-local",
+  });
 });
 
 
