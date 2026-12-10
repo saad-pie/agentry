@@ -97,3 +97,53 @@ test("a watch cannot be polled concurrently by two scheduler ticks", async t => 
   resolveInvoke({ output: { candidates: [] } });
   await first;
 });
+
+
+test("tenant-scoped watcher polling rejects foreign and ownerless watch records", async t => {
+  const { pollWatch } = await import("../src/handlers/watcher.polling.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "agentry-watch-tenant-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const events = [];
+  const deps = {
+    graph: { dir },
+    config: { tenantId: "tenant-a", userId: "service-a" },
+    events: { emit: (name, data) => events.push({ name, data }) },
+  };
+  const foreign = await pollWatch(deps, {
+    id: "watch-foreign",
+    created_by_tenant_id: "tenant-b",
+  });
+  assert.deepEqual(foreign, {
+    skipped: true,
+    reason: "tenant_mismatch",
+    watch_id: "watch-foreign",
+  });
+  const ownerless = await pollWatch(deps, { id: "watch-legacy" });
+  assert.deepEqual(ownerless, {
+    skipped: true,
+    reason: "owner_tenant_missing",
+    watch_id: "watch-legacy",
+  });
+  assert.equal(events.length, 2);
+  assert.ok(events.every(event => event.name === "watch.poll_denied"));
+});
+
+test("local developer watcher mode remains compatible with legacy ownerless records", async t => {
+  const { pollWatch } = await import("../src/handlers/watcher.polling.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "agentry-watch-local-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const deps = {
+    graph: { dir },
+    config: { tenantId: "local", userId: "developer" },
+    events: { emit() {} },
+  };
+  const result = await pollWatch(deps, { id: "watch-local" });
+  assert.equal(result.skipped, true);
+  assert.equal(result.reason, "in_progress_elsewhere");
+});

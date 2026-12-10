@@ -311,10 +311,37 @@ export async function pollWatch(deps, watch) {
   if (!graph?.dir || typeof watch?.id !== "string" || !watch.id) {
     throw new Error("watcher.polling requires a graph directory and watch ID");
   }
+
+  // A scheduler must never execute a watch record loaded from another
+  // tenant's graph/runtime. Missing ownership is rejected in tenant-scoped
+  // runtimes; legacy ownerless watches remain usable only in local mode.
+  const runtimeTenant = typeof deps.config?.tenantId === "string"
+    ? deps.config.tenantId
+    : "local";
+  const ownerTenant = watch.created_by_tenant_id;
+  if (runtimeTenant !== "local" && ownerTenant !== runtimeTenant) {
+    deps.events?.emit("watch.poll_denied", {
+      watch_id: watch.id,
+      reason: ownerTenant ? "tenant_mismatch" : "owner_tenant_missing",
+      tenant: runtimeTenant,
+      owner_tenant: ownerTenant || null,
+    });
+    return { skipped: true, reason: ownerTenant ? "tenant_mismatch" : "owner_tenant_missing", watch_id: watch.id };
+  }
+  if (ownerTenant && ownerTenant !== runtimeTenant) {
+    deps.events?.emit("watch.poll_denied", {
+      watch_id: watch.id,
+      reason: "tenant_mismatch",
+      tenant: runtimeTenant,
+      owner_tenant: ownerTenant,
+    });
+    return { skipped: true, reason: "tenant_mismatch", watch_id: watch.id };
+  }
+
   const release = acquireOperationLock({
     dir: graph.dir,
     namespace: "watch-poll",
-    key: watch.id,
+    key: JSON.stringify([runtimeTenant, watch.id]),
   });
   if (!release) {
     return { skipped: true, reason: "in_progress_elsewhere", watch_id: watch.id };
