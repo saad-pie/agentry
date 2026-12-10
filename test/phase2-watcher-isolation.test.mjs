@@ -139,7 +139,7 @@ test("local developer watcher mode remains compatible with legacy ownerless reco
   const dir = mkdtempSync(join(tmpdir(), "agentry-watch-local-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const deps = {
-    graph: { dir },
+    graph: { dir, getCapability: () => null, putCapability() {}, retireCapability() {} },
     config: { tenantId: "local", userId: "developer" },
     events: { emit() {} },
   };
