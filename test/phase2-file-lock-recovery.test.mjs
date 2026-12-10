@@ -1,8 +1,10 @@
+import { spawn } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, utimesSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { withFileLockSync, acquireFileLockSync } from "../src/storage/file_lock.mjs";
 
 function withTempRoot(t) {
