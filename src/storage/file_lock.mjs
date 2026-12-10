@@ -80,7 +80,10 @@ function claimReaper(reaperPath, staleMs) {
   let oldStat = null;
   try { oldStat = statSync(reaperPath); } catch {}
   const age = oldStat ? Date.now() - Number(oldOwner?.at || oldStat.mtimeMs) : 0;
-  if (!oldStat || age <= staleMs || (oldOwner && processAlive(oldOwner))) return null;
+  // A newly-created reaper directory briefly has no owner.json while its creator writes and fsyncs it.
+  // Do not mistake that initialization window for a crashed, ownerless reaper when staleMs is tiny.
+  const minimumReaperAge = oldOwner ? staleMs : Math.max(staleMs, 1000);
+  if (!oldStat || age <= minimumReaperAge || (oldOwner && processAlive(oldOwner))) return null;
 
   const currentOwner = readOwner(ownerPath);
   let currentStat = null;
