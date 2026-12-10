@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createMcpServer } from "../src/mcp/server.mjs";
+import { createMcpServer, registerTool } from "../src/mcp/server.mjs";
 import { assertMcpBindPolicy, isAllowedMcpOrigin, isAuthorizedMcpRequest } from "../src/mcp/mcp_security.mjs";
 
 test("remote MCP binding requires an explicit authentication token", () => {
@@ -67,6 +67,33 @@ test("MCP enforces its per-client request rate limit", async () => {
     for (let index = 0; index < 601; index++) last = await fetch(base + "/health");
     assert.equal(last.status, 429);
     assert.equal(last.headers.get("retry-after"), "60");
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
+
+test("MCP can fail closed when a per-request principal is required", async () => {
+  let invoked = false;
+  const toolName = "p0.require-principal";
+  registerTool({ name: toolName, inputSchema: { type: "object", properties: {} } }, async () => {
+    invoked = true;
+    return { ok: true };
+  });
+  const server = createMcpServer({ requireAuthenticatedPrincipal: true });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = "http://127.0.0.1:" + server.address().port;
+  try {
+    const response = await fetch(base + "/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: toolName, arguments: {} } }),
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.error.code, -32001);
+    assert.match(payload.error.message, /authenticated principal required/);
+    assert.equal(invoked, false);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }

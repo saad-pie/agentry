@@ -60,7 +60,7 @@ function json(res, status, body, extraHeaders = {}) {
   res.end(s);
 }
 
-async function handleRpc(method, params, ctx) {
+async function handleRpc(method, params, ctx, requireAuthenticatedPrincipal = false) {
   switch (method) {
     case "initialize":
       return {
@@ -82,6 +82,11 @@ async function handleRpc(method, params, ctx) {
       return { tools };
     }
     case "tools/call": {
+      if (requireAuthenticatedPrincipal && !ctx?.principal) {
+        const error = new Error("authenticated principal required for MCP tool execution");
+        error.code = -32001;
+        throw error;
+      }
       const { name, arguments: args = {} } = params || {};
       const entry = TOOLS.get(name);
       if (!entry) {
@@ -110,7 +115,7 @@ async function handleRpc(method, params, ctx) {
   }
 }
 
-export function createMcpServer({ context = {}, authToken, authenticateRequest, allowedOrigins = [] } = {}) {
+export function createMcpServer({ context = {}, authToken, authenticateRequest, allowedOrigins = [], requireAuthenticatedPrincipal = false } = {}) {
   const sessions = new Set();
   const basePrincipal = context.principal ? normalizePrincipal(context.principal) : null;
   if (authToken && typeof authenticateRequest !== "function" && !basePrincipal) {
@@ -229,7 +234,7 @@ export function createMcpServer({ context = {}, authToken, authenticateRequest, 
           continue;
         }
         try {
-          const result = await handleRpc(method, params, requestContext);
+          const result = await handleRpc(method, params, requestContext, requireAuthenticatedPrincipal);
           if (result !== null) responses.push(rpcResult(id, result));
         } catch (e) {
           responses.push(rpcError(id, e.code ?? -32603, e.message ?? "internal error"));
@@ -273,6 +278,7 @@ export function startMcpServer({ port, host, context, authToken, authenticateReq
     authToken: token || undefined,
     authenticateRequest: requestAuthenticator,
     allowedOrigins: origins,
+    requireAuthenticatedPrincipal: process.env.AGENTRY_MCP_REQUIRE_PRINCIPAL === "1",
   });
 
   return new Promise((resolve, reject) => {
