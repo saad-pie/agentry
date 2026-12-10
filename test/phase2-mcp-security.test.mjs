@@ -94,6 +94,13 @@ test("MCP can fail closed when a per-request principal is required", async () =>
     assert.equal(payload.error.code, -32001);
     assert.match(payload.error.message, /authenticated principal required/);
     assert.equal(invoked, false);
+    const notification = await fetch(base + "/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "tools/call", params: { name: toolName, arguments: {} } }),
+    });
+    assert.equal(notification.status, 202);
+    assert.equal(invoked, false);
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }

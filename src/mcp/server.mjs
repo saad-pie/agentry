@@ -230,7 +230,7 @@ export function createMcpServer({ context = {}, authToken, authenticateRequest, 
         if (!req0 || typeof req0 !== "object") continue;
         const { id, method, params } = req0;
         if (id === undefined || id === null) {
-          try { await handleRpc(method, params, requestContext); } catch { /* notifications have no response */ }
+          try { await handleRpc(method, params, requestContext, requireAuthenticatedPrincipal); } catch { /* notifications have no response */ }
           continue;
         }
         try {
