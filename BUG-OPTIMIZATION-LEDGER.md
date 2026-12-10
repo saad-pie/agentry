@@ -1,4 +1,4 @@
-# Bug, Risk, and Optimization Ledger
+| BUG-012 | BUG | P0 | Auth bridge credential exposure | The deployed default-branch flow still sends Firebase identity material through a URL and the DSH bridge still has Firebase coupling. | Site feature branch now validates Firebase and signs a 60-second HMAC assertion; DSH feature branch verifies it, persists replay IDs, and issues an HttpOnly session cookie. | Implemented on feature branches; default branches remain unchanged; release verification and deployment pending |nd Optimization Ledger
 
 **Branch:** `fix/p0-firebase-kernel-auth`  
 **Baseline:** `8a871c21ed68113a3b5c2c75cd653404550ea1e1`  
