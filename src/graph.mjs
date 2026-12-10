@@ -48,9 +48,11 @@ export class CapabilityGraph {
    * @param {object} opts
    * @param {string} opts.dir       — directory for JSONL files
    */
-  constructor({ dir, sharedDir = null }) {
+  constructor({ dir, sharedDir = null, atomicWrite = atomicWriteFile }) {
     if (!dir) throw errors.internal("CapabilityGraph requires opts.dir");
     this.dir = dir;
+    if (typeof atomicWrite !== "function") throw errors.internal("CapabilityGraph atomicWrite must be a function");
+    this.atomicWrite = atomicWrite;
     this.#sharedGraph = sharedDir && resolve(sharedDir) !== resolve(dir) ? new CapabilityGraph({ dir: sharedDir }) : null;
     this.capsFile = join(dir, "capabilities.jsonl");
     this.tasksFile = join(dir, "tasks.jsonl");
@@ -245,7 +247,7 @@ export class CapabilityGraph {
       error.parse_errors = parse_errors;
       throw error;
     }
-    atomicWriteFile(this.capsFile, Array.from(byId.values()).join("\n") + "\n");
+    this.atomicWrite(this.capsFile, Array.from(byId.values()).join("\n") + "\n");
     this._cache = null;
     this._capsStat = null;
     // Bound archive retention
