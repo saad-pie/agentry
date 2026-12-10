@@ -126,3 +126,72 @@ test("a crashed stale-lock reaper claim is reclaimed safely", t => {
   assert.equal(existsSync(lockPath), false);
   assert.equal(existsSync(reaperPath), false);
 });
+
+
+test("a live reaper claim is never stolen while another process examines a stale lock", t => {
+  const root = withTempRoot(t);
+  const target = join(root, "resource");
+  const lockPath = target + ".lock";
+  const reaperPath = lockPath + ".reaper";
+  mkdirSync(lockPath);
+  mkdirSync(reaperPath);
+  writeFileSync(join(lockPath, "owner.json"), JSON.stringify({
+    pid: 2147483647, at: Date.now() - 10_000, token: "dead-main-owner",
+  }));
+  writeFileSync(join(reaperPath, "owner.json"), JSON.stringify({
+    pid: process.pid, at: Date.now() - 10_000, token: "live-reaper-owner",
+  }));
+  const old = new Date(Date.now() - 10_000);
+  utimesSync(lockPath, old, old);
+  utimesSync(reaperPath, old, old);
+
+  assert.throws(
+    () => withFileLockSync(target, () => assert.fail("stale lock must remain protected by the live reaper"), {
+      timeoutMs: 100, staleMs: 1,
+    }),
+    error => error.code === "LOCK_TIMEOUT",
+  );
+  assert.equal(existsSync(lockPath), true);
+  assert.equal(existsSync(reaperPath), true);
+  assert.equal(JSON.parse(readFileSync(join(reaperPath, "owner.json"), "utf8")).token, "live-reaper-owner");
+});
+
+test("concurrent processes reclaim one abandoned lock without overlapping critical sections", async t => {
+  const root = withTempRoot(t);
+  const target = join(root, "resource");
+  const lockPath = target + ".lock";
+  mkdirSync(lockPath);
+  writeFileSync(join(lockPath, "owner.json"), JSON.stringify({
+    pid: 2147483647, at: Date.now() - 10_000, token: "abandoned-owner",
+  }));
+  const output = join(root, "intervals.jsonl");
+  const moduleUrl = pathToFileURL(join(process.cwd(), "src/storage/file_lock.mjs")).href;
+  const childCode = `
+    const { withFileLockSync } = await import(${JSON.stringify(moduleUrl)});
+    const { appendFileSync } = await import("node:fs");
+    const start = Date.now();
+    withFileLockSync(process.env.TEST_LOCK_TARGET, () => {
+      const entered = Date.now();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120);
+      const ended = Date.now();
+      appendFileSync(process.env.TEST_LOCK_OUTPUT, JSON.stringify({ start, entered, ended }) + "\\n");
+    }, { timeoutMs: 3000, staleMs: 1 });
+  `;
+  const run = () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", childCode], {
+      env: { ...process.env, TEST_LOCK_TARGET: target, TEST_LOCK_OUTPUT: output },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", code => code === 0 ? resolve() : reject(new Error(stderr || "lock contender failed: " + code)));
+  });
+  await Promise.all([run(), run()]);
+  const intervals = readFileSync(output, "utf8").trim().split("\\n").map(line => JSON.parse(line));
+  assert.equal(intervals.length, 2);
+  intervals.sort((a, b) => a.entered - b.entered);
+  assert.ok(intervals[0].ended <= intervals[1].entered, "critical sections must not overlap");
+  assert.equal(existsSync(lockPath), false);
+});
