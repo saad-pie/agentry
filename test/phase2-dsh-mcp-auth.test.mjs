@@ -53,7 +53,8 @@ test("DSH MCP authenticator rejects replay, expiry, invalid grants, and bad sign
   const wildcard = signToken(secret, { allowed_services: ["*"] });
   await assert.rejects(auth({ headers: { authorization: "Bearer " + wildcard } }), /invalid DSH MCP identity assertion/);
 
-  const badSignature = token.slice(0, -1) + (token.endsWith("A") ? "B" : "A");
+  const [header, claims, signature] = token.split(".");
+  const badSignature = header + "." + claims + "." + (signature[0] === "A" ? "B" : "A") + signature.slice(1);
   await assert.rejects(auth({ headers: { authorization: "Bearer " + badSignature } }), /invalid DSH MCP identity assertion/);
 });
 
