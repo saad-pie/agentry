@@ -148,3 +148,30 @@ test("local developer watcher mode remains compatible with legacy ownerless reco
   assert.equal(result.polled, true);
   assert.notEqual(result.reason, "tenant_mismatch");
 });
+
+
+test("persisted watcher records cannot widen the discovery and notification service grant", async t => {
+  const { pollWatch } = await import("../src/handlers/watcher.polling.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "agentry-watch-target-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const events = [];
+  const result = await pollWatch({
+    graph: { dir, getCapability: id => ({ id }) },
+    config: { tenantId: "tenant-a", userId: "service-a" },
+    events: { emit: (name, data) => events.push({ name, data }) },
+  }, {
+    id: "watch-tampered",
+    created_by_tenant_id: "tenant-a",
+    source: "agentry.promote",
+    on_new: "notify.console",
+  });
+  assert.deepEqual(result, {
+    skipped: true,
+    reason: "invalid_service_target",
+    watch_id: "watch-tampered",
+  });
+  assert.equal(events[0].name, "watch.poll_denied");
+});
