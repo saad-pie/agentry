@@ -116,6 +116,6 @@ test("direct handler loading refuses generated code before module evaluation", a
   const marker = join(dir, "module-was-evaluated");
   writeFileSync(generated, `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "executed"); export default () => "unsafe";`);
   const { loadHandlerFromFile } = await import("../src/invokers/in_process_js.mjs");
-  await assert.rejects(loadHandlerFromFile("generated.direct", generated, { dir, tenantId: "tenant-a" }), /OS\/container sandbox/);
+  await assert.rejects(loadHandlerFromFile("generated.direct", generated), /OS\/container sandbox/);
   assert.equal(existsSync(marker), false);
 });
