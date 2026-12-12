@@ -50,6 +50,7 @@ export function loadConfig(overrides = {}) {
   return {
     dir: baseDir,
     tenantId: typeof overrides.tenantId === "string" ? overrides.tenantId : null,
+    userId: typeof overrides.userId === "string" ? overrides.userId : null,
 
     // Email (Gmail API, OAuth 2.0)
     gmail: {
