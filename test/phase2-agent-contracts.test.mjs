@@ -88,3 +88,15 @@ test("task DAG rejects oversized or non-JSON inputs", () => {
   assert.equal(result.ok, false);
   assert.match(result.errors[0].message, /64 KiB/);
 });
+
+test("task DAG rejects non-JSON values and prototype-sensitive keys", () => {
+  const agent = validateAgentSpec(validSpec()).value;
+  const nonJson = orderTaskPlan(agent, {
+    nodes: [{ id: "search", capability_id: "web.search", input: { callback() {} } }],
+  });
+  assert.equal(nonJson.ok, false);
+  const unsafeKey = JSON.parse('{"nodes":[{"id":"search","capability_id":"web.search","input":{"__proto__":{"polluted":true}}}]}');
+  const forbidden = orderTaskPlan(agent, unsafeKey);
+  assert.equal(forbidden.ok, false);
+  assert.match(forbidden.errors[0].message, /forbidden object key/);
+});

@@ -7,6 +7,33 @@ function isRecord(value) {
 
 function jsonInput(value) {
   if (!isRecord(value)) return { ok: false, reason: "input must be a JSON object" };
+  const seen = new Set();
+  function inspect(item, depth) {
+    if (depth > 20) return "input exceeds maximum nesting depth";
+    if (item === null || typeof item === "string" || typeof item === "boolean") return null;
+    if (typeof item === "number") return Number.isFinite(item) ? null : "input contains a non-finite number";
+    if (typeof item !== "object") return "input contains a non-JSON value";
+    if (seen.has(item)) return "input contains a circular reference";
+    seen.add(item);
+    if (Array.isArray(item)) {
+      for (const entry of item) {
+        const error = inspect(entry, depth + 1);
+        if (error) return error;
+      }
+    } else {
+      const proto = Object.getPrototypeOf(item);
+      if (proto !== Object.prototype && proto !== null) return "input contains a non-plain object";
+      for (const [key, entry] of Object.entries(item)) {
+        if (["__proto__", "prototype", "constructor"].includes(key)) return "input contains a forbidden object key";
+        const error = inspect(entry, depth + 1);
+        if (error) return error;
+      }
+    }
+    seen.delete(item);
+    return null;
+  }
+  const invalid = inspect(value, 0);
+  if (invalid) return { ok: false, reason: invalid };
   try {
     const encoded = JSON.stringify(value);
     if (encoded.length > 65536) return { ok: false, reason: "input exceeds 64 KiB" };
