@@ -148,7 +148,7 @@ export class TenantRuntimeRegistry {
       error.code = "INVALID_TENANT";
       throw error;
     }
-    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId)) {
+    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\u0000-\u001f\u007f]/.test(userId)) {
       const error = new Error("authenticated principal requires a valid non-empty user_id");
       error.code = "INVALID_USER";
       throw error;

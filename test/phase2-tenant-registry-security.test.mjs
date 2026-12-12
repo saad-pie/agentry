@@ -39,3 +39,40 @@ test("tenant registry stops a runtime whose boot fails", async t => {
   assert.equal(stopped, 1);
   registry.close();
 });
+
+
+test("forPrincipal creates stable, separate user runtimes and preserves verified identity", async t => {
+  const baseDir = mkdtempSync(join(tmpdir(), "agentry-principal-runtime-"));
+  t.after(() => rmSync(baseDir, { recursive: true, force: true }));
+  const registry = new TenantRuntimeRegistry({
+    baseDir,
+    startRuntime: false,
+    runtimeFactory: config => ({
+      config,
+      deps: {},
+      async boot() {},
+      start() {},
+      stop() {},
+      async invoke(capabilityId, input, context) {
+        return { ok: true, output: { capabilityId, user_id: context.user_id, tenant: context.tenant } };
+      },
+    }),
+  });
+  t.after(() => registry.close());
+
+  const principalA = { tenant_id: "agentry", user_id: "user-a", roles: ["member"], request_id: "req-a" };
+  const principalB = { tenant_id: "agentry", user_id: "user-b", roles: ["member"], request_id: "req-b" };
+  const a = await registry.forPrincipal(principalA);
+  const b = await registry.forPrincipal(principalB);
+  const aAgain = await registry.forPrincipal(principalA);
+
+  assert.notEqual(a.runtime, b.runtime);
+  assert.equal(a.runtime, aAgain.runtime);
+  assert.notEqual(a.runtime.config.dir, b.runtime.config.dir);
+  assert.equal(a.runtime.config.userId, "user-a");
+  assert.equal(b.runtime.config.userId, "user-b");
+
+  const result = await a.invoke("test.capability", {}, { by: "mcp.test" });
+  assert.equal(result.output.user_id, "user-a");
+  assert.equal(result.output.tenant, "agentry");
+});
