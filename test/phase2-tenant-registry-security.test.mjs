@@ -43,9 +43,11 @@ test("tenant registry stops a runtime whose boot fails", async t => {
 
 test("forPrincipal creates stable, separate user runtimes and preserves verified identity", async t => {
   const baseDir = mkdtempSync(join(tmpdir(), "agentry-principal-runtime-"));
-  t.after(() => rmSync(baseDir, { recursive: true, force: true }));
+  const sharedDir = mkdtempSync(join(tmpdir(), "agentry-shared-capabilities-"));
+  t.after(() => { rmSync(baseDir, { recursive: true, force: true }); rmSync(sharedDir, { recursive: true, force: true }); });
   const registry = new TenantRuntimeRegistry({
     baseDir,
+    sharedCapabilitiesDir: sharedDir,
     startRuntime: false,
     runtimeFactory: config => ({
       config,
@@ -71,6 +73,8 @@ test("forPrincipal creates stable, separate user runtimes and preserves verified
   assert.notEqual(a.runtime.config.dir, b.runtime.config.dir);
   assert.equal(a.runtime.config.userId, "user-a");
   assert.equal(b.runtime.config.userId, "user-b");
+  assert.equal(a.runtime.config.sharedCapabilitiesDir, sharedDir);
+  assert.equal(b.runtime.config.sharedCapabilitiesDir, sharedDir);
 
   const result = await a.invoke("test.capability", {}, { by: "mcp.test" });
   assert.equal(result.output.user_id, "user-a");
