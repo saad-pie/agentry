@@ -30,3 +30,11 @@ test("kernel tenant token map resolves each bearer to its own tenant", async () 
   assert.equal(resolveKernelTenant(undefined, {}), "local");
   assert.equal(resolveKernelTenant("Bearer service", { authToken: "service", defaultTenantId: "single-tenant" }), "single-tenant");
 });
+
+test("kernel tenant token configuration rejects ambiguous IDs and unsafe bearer values", async () => {
+  const { parseKernelTenantTokens } = await import("../src/kernel/security.mjs");
+  assert.throws(() => parseKernelTenantTokens(JSON.stringify({ " tenant-a": "0123456789abcdef" })), /invalid tenant or bearer token/);
+  assert.throws(() => parseKernelTenantTokens(JSON.stringify({ "tenant-a": "short" })), /invalid tenant or bearer token/);
+  assert.throws(() => parseKernelTenantTokens(JSON.stringify({ "tenant-a": "0123456789abcde\\n" })), /invalid tenant or bearer token/);
+  assert.throws(() => parseKernelTenantTokens(JSON.stringify({ "tenant-a": "0123456789abcdef".repeat(257) })), /invalid tenant or bearer token/);
+});
