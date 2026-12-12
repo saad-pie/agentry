@@ -35,6 +35,6 @@ test("kernel tenant token configuration rejects ambiguous IDs and unsafe bearer 
   const { parseKernelTenantTokens } = await import("../src/kernel/security.mjs");
   assert.throws(() => parseKernelTenantTokens(JSON.stringify({ " tenant-a": "0123456789abcdef" })), /invalid tenant or bearer token/);
   assert.throws(() => parseKernelTenantTokens(JSON.stringify({ "tenant-a": "" })), /invalid tenant or bearer token/);
-  assert.throws(() => parseKernelTenantTokens(JSON.stringify({ "tenant-a": "0123456789abcde\\n" })), /invalid tenant or bearer token/);
+  assert.throws(() => parseKernelTenantTokens(JSON.stringify({ "tenant-a": "0123456789abcde\n" })), /invalid tenant or bearer token/);
   assert.throws(() => parseKernelTenantTokens(JSON.stringify({ "tenant-a": "0123456789abcdef".repeat(257) })), /invalid tenant or bearer token/);
 });
