@@ -14,8 +14,11 @@ export function parseKernelTenantTokens(value) {
     throw new Error("AGENTRY_KERNEL_TENANT_TOKENS must be a JSON object mapping tenant IDs to bearer tokens");
   }
   const entries = Object.entries(parsed);
-  if (entries.some(([tenant, token]) => !tenant.trim() || tenant.length > 256 || /[\u0000-\u001f\u007f]/.test(tenant) || typeof token !== "string" || !token)) {
-    throw new Error("AGENTRY_KERNEL_TENANT_TOKENS contains an invalid tenant or token");
+  if (entries.some(([tenant, token]) => !tenant || tenant !== tenant.trim()
+    || tenant.length > 256 || /[\u0000-\u001f\u007f]/.test(tenant)
+    || typeof token !== "string" || token.length < 16 || token.length > 4096
+    || /[\u0000-\u001f\u007f]/.test(token))) {
+    throw new Error("AGENTRY_KERNEL_TENANT_TOKENS contains an invalid tenant or bearer token");
   }
   return Object.fromEntries(entries);
 }
