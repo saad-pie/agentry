@@ -36,6 +36,10 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
   assert.equal(invocation.args.includes("--share-net"), false);
   assert.equal(invocation.env.HOME, "/workspace");
   assert.equal(invocation.env.TMPDIR, "/tmp");
+  const limits = invocation.args.find(value => value.includes("ulimit -t 300"));
+  assert.ok(limits);
+  assert.ok(limits.includes("ulimit -v 2097152"));
+  assert.ok(limits.includes("ulimit -n 256"));
 });
 
 test("sandbox refuses working directories outside the session workspace", t => {
