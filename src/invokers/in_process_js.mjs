@@ -13,7 +13,7 @@ import { handlerIsolationError } from "./handler_policy.mjs";
 import { runGeneratedHandler } from "./handler_worker.mjs";
 
 /**
- * A handler is: async (input, ctx) â { output, cost? } | throws
+ * A handler is: async (input, ctx) → { output, cost? } | throws
  * The ctx has { config, graph, events, invoke, task_id, tenant, capability }.
  */
 const HANDLERS = new Map();
@@ -41,7 +41,7 @@ async function inProcessJsInvoker(cap, input, context) {
   const handlerId = cap.handler || cap.id;
   let fn = HANDLERS.get(handlerId);
 
-  // ââ BATCH 14: lazy handler load ââââââââââââââââââââââââââââââ
+  // ── BATCH 14: lazy handler load ──────────────────────────────
   // Synthesized handlers are written to disk by one process (the
   // discovery loop) but may be invoked by another (the MCP server).
   // The HANDLERS map is per-process, so a fresh process will miss
@@ -62,14 +62,14 @@ async function inProcessJsInvoker(cap, input, context) {
       mode: "run",
     });
   }
-  // ââ END BATCH 14 âââââââââââââââââââââââââââââââââââââââââââââ
+  // ── END BATCH 14 ─────────────────────────────────────────────
 
   if (!fn) {
     throw errors.invalidSpec(cap.id, `no handler registered for "${handlerId}"`);
   }
 
   // If the capability declares accepts, do a minimal shape check.
-  // We do NOT enforce JSON Schema yet â that comes when we have a schema kind.
+  // We do NOT enforce JSON Schema yet — that comes when we have a schema kind.
   if (cap.accepts && typeof cap.accepts === "object" && !Array.isArray(cap.accepts)) {
     for (const key of Object.keys(cap.accepts)) {
       const spec = cap.accepts[key];
@@ -80,7 +80,7 @@ async function inProcessJsInvoker(cap, input, context) {
     }
   }
 
-  // v0.15.28 â invoker-managed session preparation.
+  // v0.15.28 — invoker-managed session preparation.
   // Any capability that declares `requires` (npm / pip / post_install /
   // capability) has those deps installed before its handler function
   // runs. prepareSession is idempotent per (session, capId), so this
