@@ -250,16 +250,7 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
     if (!input || typeof input !== "object" || Array.isArray(input)) {
       throw workerError("HANDLER_RPC_INVALID", "generated handler capability input must be an object");
     }
-    let safeInput = input;
-    if (id === "agentry.os") {
-      const action = input.action;
-      const actions = new Set(["session.create", "fs.read", "fs.write", "fs.list", "shell.spawn", "shell.read", "shell.kill", "node.run", "python.run", "rust.run", "go.run", "java.run", "dotnet.run"]);
-      if (!actions.has(action)) {
-        throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested a disallowed operating-system action");
-      }
-      if (action === "session.create") safeInput = { ...input, id: sessionId };
-      else safeInput = { ...input, session: sessionId };
-    }
+    const safeInput = id === "agentry.os" ? normalizeWorkerOsInput(input, sessionId) : input;
     // Do not accept caller-supplied tenant, principal, task or role context
     // from generated code. The parent invocation owns these identity fields.
     return context.invoke(id, safeInput, {

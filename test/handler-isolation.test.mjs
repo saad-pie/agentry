@@ -74,3 +74,19 @@ test("worker capability grants are explicit and limited to the supported bridge"
     error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
 });
+
+test("worker OS RPC pins every operation to the current session", async () => {
+  const { normalizeWorkerOsInput } = await import("../src/invokers/handler_worker.mjs");
+  assert.deepEqual(
+    normalizeWorkerOsInput({ action: "node.run", session: "attacker-session", code: "1+1" }, "current-session"),
+    { action: "node.run", session: "current-session", code: "1+1" }
+  );
+  assert.deepEqual(
+    normalizeWorkerOsInput({ action: "session.create", id: "attacker-session" }, "current-session"),
+    { action: "session.create", id: "current-session" }
+  );
+  assert.throws(
+    () => normalizeWorkerOsInput({ action: "git.clone", url: "https://example.invalid" }, "current-session"),
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
+  );
+});
