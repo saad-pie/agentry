@@ -69,7 +69,7 @@ export async function pollWatch(deps, watch) {
 
   try {
     const result = await invoke(deps, watch.source, { query: watch.query, limit: 30 }, {
-      task_id: null, tenant: "local", by: "runtime",
+      task_id: null,  by: "runtime",
     });
     if (result.ok && Array.isArray(result.output?.candidates)) {
       candidates = result.output.candidates;
@@ -209,7 +209,7 @@ export async function pollWatch(deps, watch) {
         candidate_ids: fresh
           .map(f => f.candidate?.id || f.candidate?.url || null)
           .filter(Boolean),
-      }, { task_id: null, tenant: "local", by: "runtime" });
+      }, { task_id: null,  by: "runtime" });
       notified = 1;
       events.emit("watch.notified", {
         watch_id: watch.id,
