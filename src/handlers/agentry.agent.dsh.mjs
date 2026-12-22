@@ -325,35 +325,19 @@ export default async function agentryAgentDsh(input, ctx) {
     throw new Error("agentry.agent.dsh: session setup failed: " + e.message);
   }
 
-  // ── 2. Set env vars required by DSH bundles ──
-  // v0.48.2 — DSH's llm-deepseek bundle checks for DEEPSEEK_API_KEY at
-  // startup BEFORE atria config takes over model routing. Setting it to a
-  // dummy value satisfies the gate; atria handles actual model calls. This
-  // is the same workaround as the manual `DEEPSEEK_API_KEY=dummy dsh headless`
-  // test that worked earlier in the session.
+  // Provider credentials are passed only to the spawned process. Never persist
+  // them in the session environment or interpolate them into a shell command.
   const atriaKey = ATRIA_KEY || "antigravity-free";
-  const shq = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
-  try {
-    await ctx.invoke("agentry.os", { action: "session.env", session: ksess, key: "DEEPSEEK_API_KEY", value: "dummy-not-used" }, {  by: "agentry.agent.dsh" });
-    await ctx.invoke("agentry.os", { action: "session.env", session: ksess, key: "ATRIA_API_KEY", value: atriaKey }, {  by: "agentry.agent.dsh" });
-    events_out.emit("agent.dsh.env_set", { ksess, atria_key_present: atriaKey.length > 0 });
-  } catch (e) {
-    events_out.emit("agent.dsh.env_set_failed", { error: e.message });
-  }
+  const requestyKey = process.env.REQUESTYAI_API_KEY || "";
+  events_out.emit("agent.dsh.env_prepared", {
+    ksess, atria_key_present: atriaKey.length > 0, requesty_key_present: requestyKey.length > 0,
+  });
 
   // ── 3. Spawn dsh ──
   const args = ["--profile", DSH_PROFILE, "--json"];
   if (session_id) args.push("--session-id", String(session_id));
   args.push(_tierPrompt);
 
-  // v0.48.2 — inline env prefix on sh -c to guarantee propagation
-  const requestyKey = process.env.REQUESTYAI_API_KEY || "";
-  // v0.52.23 — env base + command tail hoisted; cmdStr assembled per-attempt
-  // inside the fallback loop so each groq attempt uses its own key.
-  const _envBase = "DEEPSEEK_API_KEY='dummy-not-used'"
-    + " ATRIA_API_KEY=" + shq(atriaKey)
-    + " REQUESTYAI_API_KEY=" + shq(requestyKey);
-  const _cmdTail = [shq(DSH_BIN), ...args.map(shq)].join(" ");
   // v0.48.3 — self-healing DSH profile. The headless profile's patch must
   // route agent-default-model to atria (unorouter). If it's been reset to
   // [] or default, DSH falls back to deepseek-official and AUTH fails
@@ -460,21 +444,25 @@ export default async function agentryAgentDsh(input, ctx) {
       continue;
     }
 
-    // Build per-attempt cmdStr (groq key differs per attempt)
     const _groqForAttempt = (_att.groqKey !== undefined)
       ? _att.groqKey
       : (process.env.GROQ_API_KEY || "");
-    const cmdStr = _envBase + " GROQ_API_KEY=" + shq(_groqForAttempt) + " " + _cmdTail;
+    const spawnEnv = {
+      DEEPSEEK_API_KEY: "dummy-not-used",
+      ATRIA_API_KEY: atriaKey,
+      REQUESTYAI_API_KEY: requestyKey,
+      GROQ_API_KEY: _groqForAttempt,
+    };
 
     events_out.emit("agent.dsh.spawn_started", {
-      ksess, attempt: _ai + 1, provider: _att.provider, prompt_len: prompt.length, cmd_len: cmdStr.length,
+      ksess, attempt: _ai + 1, provider: _att.provider, prompt_len: prompt.length, args_count: args.length,
     });
 
     let spawn;
     try {
       spawn = await ctx.invoke("agentry.os", {
-        action: "shell.spawn", session: ksess, cmd: "sh", args: ["-c", cmdStr], timeout_ms: timeout,
-      }, {  by: "agentry.agent.dsh" });
+        action: "shell.spawn", session: ksess, cmd: DSH_BIN, args, env: spawnEnv, timeout_ms: timeout,
+      }, { by: "agentry.agent.dsh" });
     } catch (e) {
       events_out.emit("agent.dsh.spawn_threw", { ksess, attempt: _ai + 1, error: e.message });
       _prev_stderr = "spawn threw: " + e.message;
