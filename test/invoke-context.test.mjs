@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inheritInvokeContext, isMemberCapabilityAllowed, principalAccessClass } from "../src/invoke.mjs";
+import { inheritInvokeContext, isMemberCapabilityAllowed, principalAccessClass, canonicalizeInvokeContext } from "../src/invoke.mjs";
 
 test("nested invocations cannot switch tenant or impersonate another principal", () => {
   const principal = { tenant_id: "tenant-a", user_id: "alice", roles: ["member"] };
@@ -43,4 +43,13 @@ test("unknown or malformed verified roles never inherit privileged access", () =
   assert.equal(principalAccessClass({ roles: ["guest"] }), "denied");
   assert.equal(principalAccessClass({ roles: [] }), "denied");
   assert.equal(principalAccessClass({}), "denied");
+});
+
+test("verified principal identity overrides caller-supplied tenant and user fields", () => {
+  const context = canonicalizeInvokeContext({
+    tenant: "tenant-b", user_id: "mallory",
+    principal: { tenant_id: "tenant-a", user_id: "alice", roles: ["member"] },
+  });
+  assert.equal(context.tenant, "tenant-a");
+  assert.equal(context.user_id, "alice");
 });

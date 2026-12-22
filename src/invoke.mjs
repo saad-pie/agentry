@@ -73,6 +73,17 @@ export function isMemberCapabilityAllowed(graph, principal, requestedCapabilityI
   return false;
 }
 
+export function canonicalizeInvokeContext(context = {}) {
+  if (!context.principal) {
+    return { ...context, tenant: context.tenant || "local" };
+  }
+  return {
+    ...context,
+    tenant: context.principal.tenant_id || "local",
+    user_id: context.principal.user_id || null,
+  };
+}
+
 export function inheritInvokeContext(parent = {}, requested = {}) {
   return {
     ...parent,
@@ -121,6 +132,7 @@ export function createScopedEventLog(eventLog, context = {}) {
 }
 
 export async function invoke(deps, capabilityId, input = {}, context = {}) {
+  context = canonicalizeInvokeContext(context);
   const { graph } = deps;
   const events = createScopedEventLog(deps.events, context);
   const startedAt = Date.now();
