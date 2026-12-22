@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, linkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readSeedSpec } from "../src/handlers/agentry.trial.mjs";
@@ -55,4 +55,13 @@ test("trial artifact paths map workspace paths and reject escapes", async () => 
   assert.equal(resolveTrialArtifactPath("/workspace/output/report.pdf", root), "/tmp/agentry-session/work/output/report.pdf");
   assert.throws(() => resolveTrialArtifactPath("../outside.pdf", root), error => error.code === "ARTIFACT_PATH_DENIED");
   assert.throws(() => resolveTrialArtifactPath("/etc/passwd", root), error => error.code === "ARTIFACT_PATH_DENIED");
+});
+
+test("trial seed reader rejects hardlinked seed files", t => {
+  const { root, outside } = fixture(t);
+  const target = join(outside, "target.json");
+  const link = join(root, "hardlink.json");
+  writeFileSync(target, JSON.stringify({ capability: { id: "linked" } }));
+  linkSync(target, link);
+  assert.throws(() => readSeedSpec(link, root), error => error.code === "SEED_FILE_INVALID");
 });
