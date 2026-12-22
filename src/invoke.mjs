@@ -2,14 +2,14 @@
 // The single invoke() function.
 // Every side-effect in agentry goes through here. No exceptions.
 //
-// invoke(capabilityId, input, context) → { ok: true, output, cost, ms } | { ok: false, error }
+// invoke(capabilityId, input, context) â { ok: true, output, cost, ms } | { ok: false, error }
 
 import { errors, ok, fail } from "./errors.mjs";
 import { recordRun } from "./graph/runs.mjs";
 
 /**
  * The Invoker registry. An invoker is a function:
- *   async (capability, input, context) → { output, cost } | throws AgentryError
+ *   async (capability, input, context) â { output, cost } | throws AgentryError
  *
  * A capability's `invoked_via` names an invoker. Invokers are registered here.
  * This registry is the ground truth for "how things actually get called."
@@ -27,7 +27,7 @@ export function listInvokers() {
 }
 
 /**
- * Invoke a capability. Never throws across the boundary — errors are data.
+ * Invoke a capability. Never throws across the boundary â errors are data.
  *
  * @param {object} deps
  * @param {CapabilityGraph} deps.graph
@@ -35,15 +35,47 @@ export function listInvokers() {
  * @param {object}          deps.config
  * @param {string} capabilityId
  * @param {object} input
- * @param {object} context     — { task_id?, tenant?, deadline_ms?, by? }
+ * @param {object} context     â { task_id?, tenant?, deadline_ms?, by? }
  * @returns {Promise<{ ok:boolean, output?:any, error?:AgentryError, cost?:object, ms:number }>}
  */
+export function isMemberCapabilityAllowed(graph, principal, requestedCapabilityId) {
+  const rootId = principal?.capability_id;
+  if (typeof rootId !== "string" || !rootId
+      || !Array.isArray(principal.allowed_services)
+      || !principal.allowed_services.includes(rootId)) return false;
+  const pending = [rootId];
+  const visited = new Set();
+  while (pending.length) {
+    const id = pending.pop();
+    if (id === requestedCapabilityId) return true;
+    if (visited.has(id)) continue;
+    if (visited.size >= 256) return false;
+    visited.add(id);
+    const dependencies = graph.getCapability(id)?.requires?.capability;
+    if (!Array.isArray(dependencies)) continue;
+    for (const dependency of dependencies) {
+      if (typeof dependency === "string" && dependency.length > 0
+          && dependency.length <= 256 && !visited.has(dependency)) pending.push(dependency);
+    }
+  }
+  return false;
+}
+
 export async function invoke(deps, capabilityId, input = {}, context = {}) {
   const { graph, events } = deps;
   const startedAt = Date.now();
 
   // 1. Resolve the capability
   const cap = graph.getCapability(capabilityId);
+  if (context.principal?.roles?.includes("member")
+      && !isMemberCapabilityAllowed(graph, context.principal, capabilityId)) {
+    const err = errors.forbidden(capabilityId, "member identity may invoke only its granted capability and declared dependency closure", {
+      tenant_id: context.principal.tenant_id || null,
+      user_id: context.principal.user_id || null,
+    });
+    events.emit("invoke.failed", { capability_id: capabilityId, code: err.code, task_id: context.task_id, auth_denied: true });
+    return { ...fail(err), ms: Date.now() - startedAt };
+  }
   if (!cap) {
     const err = errors.invalidCapability(capabilityId);
     events.emit("invoke.failed", { capability_id: capabilityId, code: err.code, task_id: context.task_id });
@@ -112,7 +144,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
 
   const ms = Date.now() - startedAt;
 
-  // 5. Record the run. No more per-invoke reliability rewrite — that
+  // 5. Record the run. No more per-invoke reliability rewrite â that
   //    moved to a periodic rollup over runs.jsonl (see graph/runs.mjs).
   //    Fixes capabilities.jsonl growing one line per invocation and
   //    gives us a real per-run history for RSI.
@@ -137,18 +169,30 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     events.emit("invoke.run_record_failed", { capability_id: capabilityId, error: e.message });
   }
 
-  // v0.60.0-phase2.1 — mark ephemeral on first success AND fire promote
+  // v0.60.0-phase2.1 â mark ephemeral on first success AND fire promote
   // immediately (fire-and-forget). Runtime tick stays as backstop.
   if (result.ok && cap.tier === "ephemeral" && !cap.first_succeeded_at) {
     try {
       graph.putCapability({ id: capabilityId, first_succeeded_at: Date.now() });
-      const _deps = deps;
-      const _capId = capabilityId;
-      const _events = events;
-      setImmediate(() => {
-        invoke(_deps, "agentry.promote", { capability_id: _capId }, { tenant: "local", by: "invoke.auto_promote" })
-          .catch(e => _events.emit("invoke.auto_promote_failed", { capability_id: _capId, error: String(e && e.message || "").slice(0, 200) }));
-      });
+      const roles = Array.isArray(context.principal?.roles) ? context.principal.roles : [];
+      const canPromote = !context.principal || roles.some(role => ["owner", "admin", "service"].includes(role));
+      if (canPromote) {
+        const _deps = deps;
+        const _capId = capabilityId;
+        const _events = events;
+        const promotionContext = {
+          tenant: context.tenant ?? context.principal?.tenant_id ?? "local",
+          principal: context.principal ?? null,
+          task_id: context.task_id ?? null,
+          by: "invoke.auto_promote",
+        };
+        setImmediate(() => {
+          invoke(_deps, "agentry.promote", { capability_id: _capId }, promotionContext)
+            .catch(e => _events.emit("invoke.auto_promote_failed", { capability_id: _capId, error: String(e && e.message || "").slice(0, 200) }));
+        });
+      } else {
+        events.emit("invoke.auto_promote_skipped", { capability_id: capabilityId, reason: "member_identity" });
+      }
     } catch (e) {
       events.emit("invoke.first_success_mark_failed", { capability_id: capabilityId, error: String(e.message || "").slice(0, 200) });
     }
@@ -173,7 +217,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
 
 /**
  * Record a failed invocation as a capability gap, if the failure is
- * gap-shaped. Best-effort — never breaks the invoke.
+ * gap-shaped. Best-effort â never breaks the invoke.
  */
 async function observeGap(deps, { capabilityId, error, context }) {
   if (!error) return;
