@@ -27,11 +27,41 @@
 // Callers that want to record a gap against the *inner* capability should
 // check err.phase in their catch block. agentry.trial does this.
 
+import { redactSensitiveText } from "../util/redact.mjs";
+
 const PREPARE_KEY = (capId) => `prepared:${capId}`;
 
 export function canInstallDshPlugin(principal) {
   return Array.isArray(principal?.roles)
     && principal.roles.some(role => ["owner", "admin", "service"].includes(role));
+}
+
+export function assertPackageInstallSucceeded(action, response, packages = []) {
+  if (!response?.ok) {
+    const error = new Error(action + " request failed: " + (response?.error?.message || "unknown error"));
+    error.code = response?.error?.code || "PACKAGE_INSTALL_FAILED";
+    error.cause = response?.error || undefined;
+    throw error;
+  }
+  const result = response.output?.result;
+  if (!result || result.exit_code !== 0) {
+    const stderr = redactSensitiveText(String(result?.stderr || response.output?.stderr || "")).slice(-2000);
+    const networkFailure = /ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|EAI_AGAIN|ECONNRESET|network is unreachable|fetch failed|npm ERR! network|temporary failure in name resolution/i.test(stderr);
+    const error = new Error(
+      action + " exited with code " + String(result?.exit_code ?? "unknown")
+      + (stderr ? ": " + stderr : "")
+    );
+    error.code = networkFailure ? "NETWORK_DISABLED" : "PACKAGE_INSTALL_FAILED";
+    error.details = {
+      action,
+      packages: Array.isArray(packages) ? packages.slice(0, 50) : [],
+      exit_code: result?.exit_code ?? null,
+      signal: result?.signal || null,
+      stderr,
+    };
+    throw error;
+  }
+  return result;
 }
 
 export async function prepareSession(deps, { capId, session, stack = [], requires_override = null }) {
@@ -136,12 +166,8 @@ export async function prepareSession(deps, { capId, session, stack = [], require
       { action: "node.install", session, packages: requires.npm },
       { by: "installer" }
     );
-    if (!res.ok) {
-      throw new Error(
-        `installer: node.install failed — ${res.error.code}: ${res.error.message}`
-      );
-    }
-    steps.push({ step: "node.install", ok: true, packages: requires.npm });
+    const installResult = assertPackageInstallSucceeded("node.install", res, requires.npm);
+    steps.push({ step: "node.install", ok: true, packages: requires.npm, exit_code: installResult.exit_code });
     events.emit("installer.npm_complete", { capId, session, packages: requires.npm });
   }
 
@@ -153,12 +179,8 @@ export async function prepareSession(deps, { capId, session, stack = [], require
       { action: "python.install", session, packages: requires.pip },
       { by: "installer" }
     );
-    if (!res.ok) {
-      throw new Error(
-        `installer: python.install failed — ${res.error.code}: ${res.error.message}`
-      );
-    }
-    steps.push({ step: "python.install", ok: true, packages: requires.pip });
+    const installResult = assertPackageInstallSucceeded("python.install", res, requires.pip);
+    steps.push({ step: "python.install", ok: true, packages: requires.pip, exit_code: installResult.exit_code });
     events.emit("installer.pip_complete", { capId, session, packages: requires.pip });
   }
 
