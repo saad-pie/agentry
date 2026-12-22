@@ -1,6 +1,6 @@
 // agentry/src/handlers/agentry.checkpoint.mjs
 //
-// Force an immediate save-to-GitHub of the state directory.
+// Force an immediate save of allow-listed runtime state to GitLab.
 //
 // Normally the entrypoint's autosave loop commits every 5 minutes.
 // This handler triggers a commit+push out of cycle, so events that
@@ -14,7 +14,7 @@
 // with whatever happened to be in the working tree — including
 // stale session locks, credentials, and health-check text. It was
 // the third mechanism (after the old autosave and npm i) that
-// could destroy a good capability record on GitHub.
+// could destroy a good capability record on the remote.
 //
 // Contract:
 //   input:  { reason?, paths? }
@@ -39,7 +39,7 @@ const DEFAULT_PATHS = [
 ];
 
 function git(args, opts = {}) {
-  const r = spawnSync("git", args, {
+  const r = spawnSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
     cwd: STATE_DIR,
     env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     timeout: opts.timeout || 30000,
@@ -56,17 +56,37 @@ function git(args, opts = {}) {
 
 // Reject anything that tries to escape the state directory. Accepts
 // only relative paths under STATE_DIR with no `..` segments.
-function safePaths(paths) {
+export function safeCheckpointPaths(paths) {
   if (!Array.isArray(paths) || paths.length === 0) return DEFAULT_PATHS;
   const out = [];
   for (const p of paths) {
-    const s = String(p);
-    if (!s || s.startsWith("/") || s.includes("..")) {
-      throw new Error(`checkpoint: refusing path outside state dir: ${s}`);
+    const value = String(p);
+    const allowed = value === "agentry/capabilities.jsonl"
+      || value === "agentry/events.jsonl"
+      || value === "agentry-synthesized"
+      || value.startsWith("agentry-synthesized/");
+    if (!value || value.startsWith("/") || value.split("/").some(part => part === "." || part === "..")
+        || value.includes(String.fromCharCode(92)) || !allowed) {
+      const error = new Error("checkpoint: refusing path outside the runtime-state allow-list");
+      error.code = "CHECKPOINT_PATH_DENIED";
+      throw error;
     }
-    out.push(s);
+    out.push(value);
   }
-  return out;
+  return Array.from(new Set(out));
+}
+
+export function isGitLabPushRemote(remote) {
+  const value = String(remote || "").trim();
+  if (!value) return false;
+  if (/^git@gitlab\.com:[^\s]+$/i.test(value)) return true;
+  try {
+    const parsed = new URL(value);
+    return parsed.hostname.toLowerCase() === "gitlab.com"
+      && ["https:", "ssh:"].includes(parsed.protocol);
+  } catch {
+    return false;
+  }
 }
 
 export default async function agentryCheckpoint(input, ctx) {
@@ -86,8 +106,19 @@ export default async function agentryCheckpoint(input, ctx) {
     };
   }
 
-  // Stage — allow-list only.
-  const stagePaths = safePaths(paths);
+  // Enforce GitLab as the only write destination. Check push URLs, not
+  // fetch URLs, because Git permits a separate remote.origin.pushurl.
+  const remote = git(["remote", "get-url", "--push", "--all", "origin"]);
+  const pushUrls = remote.exit_code === 0 ? remote.stdout.split("\n").map(value => value.trim()).filter(Boolean) : [];
+  if (!pushUrls.length || pushUrls.some(url => !isGitLabPushRemote(url))) {
+    ctx.events.emit("checkpoint.remote_denied", { reason, remote_configured: pushUrls.length > 0 });
+    const error = new Error("checkpoint: push remote must be configured exclusively to gitlab.com");
+    error.code = remote.exit_code === 0 ? "CHECKPOINT_REMOTE_DENIED" : "CHECKPOINT_REMOTE_UNAVAILABLE";
+    throw error;
+  }
+
+  // Stage — narrow allow-list only.
+  const stagePaths = safeCheckpointPaths(paths);
   const add = git(["add", "--", ...stagePaths]);
   if (add.exit_code !== 0) {
     throw new Error(`checkpoint: git add failed — ${add.stderr.slice(0, 200)}`);
