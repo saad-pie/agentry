@@ -26,3 +26,12 @@ test("member cannot create a system-wide background watch", async () => {
     error => error.code === "PERMISSION_DENIED"
   );
 });
+
+test("persisted watch hydration rejects legacy or non-system watch records", async () => {
+  const { isPersistedWatchAuthorized } = await import("../src/handlers/watcher.polling.mjs");
+  assert.equal(isPersistedWatchAuthorized({ kind: "watch_instance", tenant_id: "local", created_by_system: true }), true);
+  assert.equal(isPersistedWatchAuthorized({ kind: "watch_instance", tenant_id: "local", created_by_roles: ["owner"] }), true);
+  assert.equal(isPersistedWatchAuthorized({ kind: "watch_instance", tenant_id: "local", created_by_roles: ["member"] }), false);
+  assert.equal(isPersistedWatchAuthorized({ kind: "watch_instance", tenant_id: "tenant-a", created_by_roles: ["owner"] }), false);
+  assert.equal(isPersistedWatchAuthorized({ kind: "watch_instance", tenant_id: "local" }), false);
+});

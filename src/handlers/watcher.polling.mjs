@@ -6,6 +6,13 @@ const watches = new Map();
 export function getWatches() { return watches; }
 export function clearWatches() { watches.clear(); }
 
+export function isPersistedWatchAuthorized(watch) {
+  if (!watch || watch.kind !== "watch_instance" || watch.tenant_id !== "local") return false;
+  if (watch.created_by_system === true) return true;
+  return Array.isArray(watch.created_by_roles)
+    && watch.created_by_roles.some(role => ["owner", "admin", "service"].includes(role));
+}
+
 export function canCreateBackgroundWatch(principal, context = {}) {
   if (!principal) return context.tenant == null || context.tenant === "local";
   return Array.isArray(principal.roles)
@@ -48,6 +55,9 @@ export default async function watcherPolling(input, ctx) {
     seen_ids: [], last_poll_at: null, last_error: null,
     created_by: ctx.principal?.user_id || ctx.task_id || "agentry.runtime",
     created_by_tenant_id: ctx.principal?.tenant_id || "local",
+    created_by_user_id: ctx.principal?.user_id || null,
+    created_by_roles: Array.isArray(ctx.principal?.roles) ? ctx.principal.roles : [],
+    created_by_system: !ctx.principal,
     tenant_id: "local",
     reason: reason || "unspecified",
     created_at: Date.now(), updated_at: Date.now(),

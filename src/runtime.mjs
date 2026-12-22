@@ -102,10 +102,26 @@ export class Runtime {
     this.events.emit("runtime.boot.seeded", seedResult);
 
     watcher.clearWatches();
+    let rejectedWatches = 0;
     for (const cap of this.graph.capabilities().values()) {
-      if (cap.kind === "watch_instance") watcher.getWatches().set(cap.id, cap);
+      if (cap.kind !== "watch_instance") continue;
+      if (!watcher.isPersistedWatchAuthorized(cap)) {
+        rejectedWatches++;
+        try {
+          this.graph.retireCapability(cap.id, "watch requires verified system authorization metadata");
+          this.events.emit("runtime.boot.watch_retired_unauthorized", { watch_id: cap.id });
+        } catch (error) {
+          this.events.emit("runtime.boot.watch_retire_failed", {
+            watch_id: cap.id, error: String(error?.message || error).slice(0, 200),
+          });
+        }
+        continue;
+      }
+      watcher.getWatches().set(cap.id, cap);
     }
-    this.events.emit("runtime.boot.watches_loaded", { count: watcher.getWatches().size });
+    this.events.emit("runtime.boot.watches_loaded", {
+      count: watcher.getWatches().size, rejected: rejectedWatches,
+    });
 
     // v0.16.1 — periodic reliability rollup over runs.jsonl.
     startRollupTimer(
