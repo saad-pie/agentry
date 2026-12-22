@@ -262,7 +262,8 @@ export function fsList(sessions, { session, path = "." }) {
         name,
         type: stat.isSymbolicLink() ? "link" : stat.isDirectory() ? "dir" : stat.isFile() ? "file" : "other",
         size: stat.isFile() && stat.nlink === 1 ? stat.size : null,
-        path: (path === "." ? "" : path.replace(/\\/$/, "") + "/") + name,
+        mtime: stat.isSymbolicLink() ? null : stat.mtimeMs,
+        path: (path === "." ? "" : path.replace(//$/, "") + "/") + name,
       };
     });
     return { entries };
