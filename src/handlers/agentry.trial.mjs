@@ -70,7 +70,7 @@ export function readSeedSpec(seedPath, seedRootPath = SEEDS_DIR) {
     throw error;
   }
   const linkStat = lstatSync(absolute);
-  if (linkStat.isSymbolicLink() || !linkStat.isFile() || linkStat.size > MAX_SEED_BYTES) {
+  if (linkStat.isSymbolicLink() || !linkStat.isFile() || linkStat.nlink > 1 || linkStat.size > MAX_SEED_BYTES) {
     const error = new Error("seed must be a regular file no larger than 256 KiB");
     error.code = "SEED_FILE_INVALID";
     throw error;
@@ -90,7 +90,7 @@ export function readSeedSpec(seedPath, seedRootPath = SEEDS_DIR) {
   const fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const opened = fstatSync(fd);
-    if (!opened.isFile() || opened.size > MAX_SEED_BYTES) {
+    if (!opened.isFile() || opened.nlink > 1 || opened.size > MAX_SEED_BYTES) {
       const error = new Error("seed changed or is not a regular bounded file");
       error.code = "SEED_FILE_INVALID";
       throw error;

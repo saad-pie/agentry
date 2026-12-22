@@ -312,7 +312,7 @@ function stageHandler(handlerPath, stageDir, stageDirFd) {
     if (cause?.code === "ENOENT") throw workerError("FILE_NOT_FOUND", "generated handler file was not found", cause);
     throw workerError("FILE_READ_FAILED", "generated handler file could not be inspected", cause);
   }
-  if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.size > MAX_HANDLER_BYTES) {
+  if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.nlink > 1 || sourceStat.size > MAX_HANDLER_BYTES) {
     throw workerError("HANDLER_FILE_INVALID", "generated handler must be a regular file no larger than 1 MiB");
   }
   const handlersRootStat = lstatSync(HANDLERS_DIR);
@@ -333,7 +333,7 @@ function stageHandler(handlerPath, stageDir, stageDirFd) {
   try {
     sourceFd = openSync(sourceReal, constants.O_RDONLY | constants.O_NOFOLLOW);
     const opened = fstatSync(sourceFd);
-    if (!opened.isFile() || opened.size > MAX_HANDLER_BYTES
+    if (!opened.isFile() || opened.nlink > 1 || opened.size > MAX_HANDLER_BYTES
         || opened.dev !== sourceStat.dev || opened.ino !== sourceStat.ino) {
       throw workerError("HANDLER_FILE_INVALID", "generated handler changed or is not the inspected regular file");
     }
