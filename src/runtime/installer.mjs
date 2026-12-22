@@ -46,7 +46,7 @@ export function assertKernelCommandSucceeded(action, response, details = [], fai
   const result = response.output?.result;
   if (!result || result.exit_code !== 0) {
     const stderr = redactSensitiveText(String(result?.stderr || response.output?.stderr || "")).slice(-2000);
-    const networkFailure = /ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|EAI_AGAIN|ECONNRESET|network is unreachable|fetch failed|npm ERR! network|temporary failure in name resolution/i.test(stderr);
+    const networkFailure = /ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|EAI_AGAIN|ECONNRESET|network is unreachable|fetch failed|npm ERR! network|temporary failure in name resolution|could not resolve host|failed to connect|name or service not known|unable to access.*network/i.test(stderr);
     const error = new Error(
       action + " exited with code " + String(result?.exit_code ?? "unknown")
       + (stderr ? ": " + stderr : "")

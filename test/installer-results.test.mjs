@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertPackageInstallSucceeded } from "../src/runtime/installer.mjs";
+import { assertPackageInstallSucceeded, assertKernelCommandSucceeded } from "../src/runtime/installer.mjs";
 
 test("package installer does not treat nonzero exit codes as success", () => {
   assert.equal(assertPackageInstallSucceeded("node.install", {
@@ -23,5 +23,11 @@ test("package installer does not treat nonzero exit codes as success", () => {
       ok: false, error: { code: "UPSTREAM_TIMEOUT", message: "timeout" },
     }, ["pkg"]),
     error => error.code === "UPSTREAM_TIMEOUT"
+  );
+  assert.throws(
+    () => assertKernelCommandSucceeded("git.clone", {
+      ok: true, output: { result: { exit_code: 128, stderr: "fatal: unable to access: Could not resolve host: github.com" } },
+    }, ["https://github.com/example/repo"], "GIT_CLONE_FAILED"),
+    error => error.code === "NETWORK_DISABLED"
   );
 });
