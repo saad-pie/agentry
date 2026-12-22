@@ -10,24 +10,26 @@
 //   - The graph owns exactly six fields on a node: id, kind, version,
 //     discovered_at, updated_at, retired_at. Every other field belongs to
 //     the caller and is preserved verbatim. This is what makes capabilities
-//     open-ended — a gap node can carry `hits`, a watch node can carry
+//     open-ended â a gap node can carry `hits`, a watch node can carry
 //     `seen_ids`, and the graph doesn't need to know about either.
 
-import { appendFileSync, readFileSync, writeFileSync, existsSync, mkdirSync, statSync, copyFileSync, readdirSync, unlinkSync } from "node:fs";
+import { lstatSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { errors } from "./errors.mjs";
+import { withFileLockSync } from "./storage/file_lock.mjs";
+import { appendPrivateFile, ensurePrivateDirectory, readPrivateFile, writePrivateFile } from "./util/private_file.mjs";
+import { randomBytes } from "node:crypto";
 
 export class CapabilityGraph {
   /**
    * @param {object} opts
-   * @param {string} opts.dir       — directory for JSONL files
+   * @param {string} opts.dir       â directory for JSONL files
    */
   constructor({ dir }) {
     if (!dir) throw errors.internal("CapabilityGraph requires opts.dir");
-    this.dir = dir;
-    this.capsFile = join(dir, "capabilities.jsonl");
-    this.tasksFile = join(dir, "tasks.jsonl");
-    mkdirSync(dir, { recursive: true });
+    this.dir = ensurePrivateDirectory(dir);
+    this.capsFile = join(this.dir, "capabilities.jsonl");
+    this.tasksFile = join(this.dir, "tasks.jsonl");
     this._cache = null;
   }
 
@@ -45,7 +47,7 @@ export class CapabilityGraph {
 
   // ---------- low-level: append + read ----------
   _append(file, obj) {
-    appendFileSync(file, JSON.stringify(obj) + "\n");
+    withFileLockSync(file, () => appendPrivateFile(file, JSON.stringify(obj) + "\n", { rootDirectory: this.dir }));
     if (this._cache?.caps && obj.id && file === this.capsFile) {
       const existing = this._cache.caps.get(obj.id);
       if (obj.retired_at) this._cache.caps.delete(obj.id);
@@ -56,8 +58,12 @@ export class CapabilityGraph {
   }
 
   _readAll(file) {
-    if (!existsSync(file)) return [];
-    const raw = readFileSync(file, "utf8");
+    let raw;
+    try { raw = readPrivateFile(file, { rootDirectory: this.dir, maxBytes: 512 * 1024 * 1024 }); }
+    catch (error) {
+      if (error.code === "FILE_NOT_FOUND") return [];
+      throw error;
+    }
     const out = [];
     for (const line of raw.split("\n")) {
       if (!line) continue;
@@ -151,7 +157,7 @@ export class CapabilityGraph {
   }
 
   /**
-   * v0.56.31 — compact capabilities.jsonl by folding to last-line-per-id.
+   * v0.56.31 â compact capabilities.jsonl by folding to last-line-per-id.
    * The graph is append-only, so a single capability with 50 lifetime writes
    * produces 50 lines. Fold-on-read only uses the last line per id, so
    * compaction to N lines (one per id) is semantically identical.
@@ -161,44 +167,57 @@ export class CapabilityGraph {
    * to bound disk usage.
    *
    * Returns { compacted, size_mb_before, before_lines, after_lines, parse_errors, archive }.
-   * Safe to call on any size — skips below 10 MB.
+   * Safe to call on any size â skips below 10 MB.
    */
   compact({ thresholdMb = 10, keepArchives = 1 } = {}) {
-    const st = existsSync(this.capsFile) ? statSync(this.capsFile) : null;
-    if (!st) return { compacted: false, reason: "no_file" };
-    const size_mb = st.size / 1024 / 1024;
-    if (size_mb < thresholdMb) return { compacted: false, reason: "under_threshold", size_mb: Number(size_mb.toFixed(2)) };
-    const archive = join(this.dir, "capabilities.pre-compact-" + Date.now() + ".jsonl");
-    copyFileSync(this.capsFile, archive);
-    const lines = readFileSync(this.capsFile, "utf8").split("\n").filter(Boolean);
-    const byId = new Map();
-    let parse_errors = 0;
-    for (const line of lines) {
-      try {
-        const o = JSON.parse(line);
-        if (o.id) byId.set(o.id, line);
-      } catch { parse_errors++; }
-    }
-    writeFileSync(this.capsFile, Array.from(byId.values()).join("\n") + "\n");
-    this._cache = null;
-    // Bound archive retention
-    try {
+    return withFileLockSync(this.capsFile, () => {
+      let stat;
+      try { stat = lstatSync(this.capsFile); }
+      catch (error) {
+        if (error?.code === "ENOENT") return { compacted: false, reason: "no_file" };
+        throw error;
+      }
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink > 1) {
+        const error = new Error("capability graph ledger must be a regular unlinked file");
+        error.code = "GRAPH_STORAGE_INVALID";
+        throw error;
+      }
+      const size_mb = stat.size / 1024 / 1024;
+      const threshold = Math.max(0, Number(thresholdMb) || 10);
+      if (size_mb < threshold) {
+        return { compacted: false, reason: "under_threshold", size_mb: Number(size_mb.toFixed(2)) };
+      }
+      const raw = readPrivateFile(this.capsFile, { rootDirectory: this.dir, maxBytes: 512 * 1024 * 1024 });
+      const lines = raw.split("\n").filter(Boolean);
+      const byId = new Map();
+      let parse_errors = 0;
+      for (const line of lines) {
+        try {
+          const item = JSON.parse(line);
+          if (item.id) byId.set(item.id, line);
+        } catch { parse_errors++; }
+      }
+      const archive = join(this.dir, "capabilities.pre-compact-" + Date.now() + "-" + randomBytes(4).toString("hex") + ".jsonl");
+      writePrivateFile(archive, raw, { rootDirectory: this.dir });
+      writePrivateFile(this.capsFile, Array.from(byId.values()).join("\n") + "\n", { rootDirectory: this.dir });
+      this._cache = null;
+      const keep = Math.max(0, Math.min(100, Math.floor(Number(keepArchives) || 0)));
       const all = readdirSync(this.dir)
-        .filter(f => f.startsWith("capabilities.pre-compact-"))
+        .filter(file => /^capabilities\.pre-compact-[0-9]+-[a-f0-9]+\.jsonl$/.test(file))
         .sort();
-      while (all.length > keepArchives) {
+      while (all.length > keep) {
         const oldest = all.shift();
         try { unlinkSync(join(this.dir, oldest)); } catch {}
       }
-    } catch {}
-    return {
-      compacted: true,
-      size_mb_before: Number(size_mb.toFixed(2)),
-      before_lines: lines.length,
-      after_lines: byId.size,
-      parse_errors,
-      archive: archive.split("/").pop(),
-    };
+      return {
+        compacted: true,
+        size_mb_before: Number(size_mb.toFixed(2)),
+        before_lines: lines.length,
+        after_lines: byId.size,
+        parse_errors,
+        archive: archive.split("/").pop(),
+      };
+    });
   }
 
   /** Retire a capability. Data stays; it just stops being selected. */
@@ -218,7 +237,7 @@ export class CapabilityGraph {
 
   /**
    * Select capabilities matching a predicate, sorted by a scoring function.
-   * This is the ground floor of election — the caller supplies the scorer.
+   * This is the ground floor of election â the caller supplies the scorer.
    * Returning [] is valid (a gap).
    */
   select(predicate = () => true, score = () => 0, limit = Infinity) {
