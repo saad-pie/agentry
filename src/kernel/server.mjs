@@ -64,8 +64,8 @@ const ROUTES = {
     ok: true, kernel: "agentry-kernel", version: "0.13.2",
     root: ROOT, uptime_s: Math.round(process.uptime()),
     sessions: tenantSessions.list().length,
-    shell_processes: Array.from(shell.processes.values()).filter(p => p.tenant_id === tenantSessions.tenant_id).length,
-    long_running_procs: Array.from(procs.procs.values()).filter(p => p.tenant_id === tenantSessions.tenant_id).length,
+    shell_processes: Array.from(shell.processes.values()).filter(p => p.tenant_id === tenantSessions.tenant_id && p.user_id === tenantSessions.user_id).length,
+    long_running_procs: Array.from(procs.procs.values()).filter(p => p.tenant_id === tenantSessions.tenant_id && p.user_id === tenantSessions.user_id).length,
   }),
 
   "POST /session/create": async (b, tenantSessions) => tenantSessions.create(b),

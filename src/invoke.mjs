@@ -87,6 +87,8 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       invoke: (otherCapId, otherInput, otherCtx = {}) =>
         invoke(deps, otherCapId, otherInput, {
           ...otherCtx,
+          tenant: otherCtx.tenant ?? context.tenant,
+          principal: otherCtx.principal ?? context.principal,
           task_id: otherCtx.task_id ?? context.task_id,
         }),
     });
