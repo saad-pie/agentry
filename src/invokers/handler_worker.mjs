@@ -464,8 +464,18 @@ export async function runGeneratedHandler({
     });
 
     let stderr = "";
-    child.stdout?.on("data", () => {});
+    let workerLogBytes = 0;
+    let workerLogOverflow = null;
+    const trackWorkerLog = chunk => {
+      workerLogBytes += chunk.length;
+      if (workerLogBytes > MAX_OUTPUT_BYTES) {
+        workerLogOverflow = workerError("HANDLER_OUTPUT_LIMIT", "generated-handler worker exceeded its stdout/stderr limit");
+        child.kill("SIGKILL");
+      }
+    };
+    child.stdout?.on("data", trackWorkerLog);
     child.stderr?.on("data", chunk => {
+      trackWorkerLog(chunk);
       stderr = (stderr + chunk.toString("utf8")).slice(-16_384);
     });
     protocol = createInterface({ input: child.stdio[3] });
@@ -490,8 +500,9 @@ export async function runGeneratedHandler({
         }
       });
       child.once("close", code => {
-        if (hasProtocolResult) resolve(protocolResult);
+        if (workerLogOverflow) reject(workerLogOverflow);
         else if (protocolFailure) reject(workerError(protocolFailure.code || "HANDLER_EXECUTION_FAILED", redactSensitiveText(String(protocolFailure.message || "generated handler failed"))));
+        else if (hasProtocolResult) resolve(protocolResult);
         else reject(workerError("HANDLER_WORKER_FAILED", "generated-handler worker exited without a result (exit " + code + ")"
           + (stderr ? ": " + redactSensitiveText(stderr).slice(0, 1000) : "")));
       });
