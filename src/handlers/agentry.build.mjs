@@ -1,5 +1,5 @@
 // agentry/src/handlers/agentry.build.mjs
-// v0.56.51 — fire-and-forget single-gap build.
+// v0.56.51 â fire-and-forget single-gap build.
 // Bypasses the discovery loop's 30s poll cycle. chat fires this for each
 // missing capability in its plan and returns immediately.
 
@@ -28,7 +28,7 @@ export default async function agentryBuild(input, ctx) {
       query: desc,
       sources: ["npm", "pypi", "crates", "gomod", "agentskills_code", "clawhub", "github", "dsh_plugins"],
       limit: 15,
-    }, { tenant: "local", by: "agentry.build" });
+    }, {  by: "agentry.build" });
     if (disc.ok && disc.output && disc.output.results) {
       for (const items of Object.values(disc.output.results)) {
         if (Array.isArray(items)) candidates.push(...items);
@@ -49,7 +49,7 @@ export default async function agentryBuild(input, ctx) {
   try {
     const prop = await ctx.invoke("agentry.proposal", {
       gap, candidates, notify: "notify.console", model_tier,
-    }, { tenant: "local", by: "agentry.build" });
+    }, {  by: "agentry.build" });
     if (prop.ok && prop.output && prop.output.proposal_id) proposalId = prop.output.proposal_id;
   } catch (e) {
     events.emit("build.proposal_failed", { gap_id: gapId, error: e.message });
@@ -65,7 +65,7 @@ export default async function agentryBuild(input, ctx) {
   try {
     const adopt = await ctx.invoke("agentry.adopt", {
       proposal_id: proposalId, id_override: capId,
-    }, { tenant: "local", by: "agentry.build" });
+    }, {  by: "agentry.build" });
     if (adopt.ok && adopt.output && Array.isArray(adopt.output.adopted) && adopt.output.adopted.length > 0) {
       adopted = adopt.output.adopted[0];
     }
@@ -74,7 +74,7 @@ export default async function agentryBuild(input, ctx) {
   }
 
   if (!adopted) {
-    // v0.56.56 — grab the last adoption failure reason so debug doesn't require
+    // v0.56.56 â grab the last adoption failure reason so debug doesn't require
     // grepping adoption.trial_failed separately.
     let _lastErr = null;
     let _lastPhase = null;
@@ -103,7 +103,7 @@ export default async function agentryBuild(input, ctx) {
         events.emit("chat.assistant_turn", {
           conversation_id: _originConvF,
           agent_id: null,
-          message: "[agentry] build failed: " + capId + " — could not adopt. Gap stays open; next discovery cycle will retry.",
+          message: "[agentry] build failed: " + capId + " â could not adopt. Gap stays open; next discovery cycle will retry.",
           task_id: null,
           state: "failed",
         });
@@ -119,14 +119,14 @@ export default async function agentryBuild(input, ctx) {
     ms: Date.now() - started,
   });
 
-  // v0.56.54 — notify the origin conversation (chat thread that requested the gap)
+  // v0.56.54 â notify the origin conversation (chat thread that requested the gap)
   const _originConv = gap.origin_conversation_id || null;
   if (_originConv) {
     try {
       events.emit("chat.assistant_turn", {
         conversation_id: _originConv,
         agent_id: null,
-        message: "[agentry] build succeeded: " + (adopted.capability_id || capId) + " — retry your request now.",
+        message: "[agentry] build succeeded: " + (adopted.capability_id || capId) + " â retry your request now.",
         task_id: null,
         state: "ready",
       });

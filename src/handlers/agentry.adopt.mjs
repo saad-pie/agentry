@@ -1,19 +1,19 @@
 // agentry/src/handlers/agentry.adopt.mjs
 // Grows the graph. This is the handler that makes the pitch real.
 //
-// v0.15.5 — before writing a capability node, run synthesize → trial.
+// v0.15.5 â before writing a capability node, run synthesize â trial.
 // Only write on trial pass. On trial fail, record a synthesis_attempt
 // node (retired immediately) so we can inspect what the LLM tried, keep
 // the gap open, and let discovery retry on the next tick.
 //
-// v0.32.0 — repair loop. When trial fails, invoke reason.deep in repair
+// v0.32.0 â repair loop. When trial fails, invoke reason.deep in repair
 // mode. If it returns rewrite_handler + patched code, sanity-check the
 // patched file, re-trial, and adopt on pass. New handler id (__r<ts>)
 // avoids the in_process_js HANDLERS cache: the map never reloads an id
 // that already has a fn, so keeping the original handler id would silently
 // run the ORIGINAL broken handler after a passing retrial.
 //
-// v0.32.1 — pass `failure` alongside `repair_context` in the repair
+// v0.32.1 â pass `failure` alongside `repair_context` in the repair
 // invoke. reason.deep's seed declares `failure` as required and the
 // invoker's accepts gate rejects calls that omit it, before the handler
 // (and its repair branch) ever runs. The failure string is honest: it
@@ -22,7 +22,7 @@
 //
 // Notify: routes through notify.fallback so a Gmail outage doesn't
 // swallow the adoption follow-up. On failure, notify.console writes
-// the full body to stdout — visible in the HF Space log.
+// the full body to stdout â visible in the HF Space log.
 //
 // Save-on-growth: after adoption writes a new capability and retires
 // the gap, force an out-of-cycle checkpoint to GitHub so growth
@@ -36,11 +36,11 @@ import { emitTrace, formatTraceEmail } from "./synthesize/outcomes.mjs";
 const DEFAULT_NOTIFY = "notify.email.gmail";
 const REASON_SEP = "::";
 
-// v0.15.5 — this is only used if synthesis is disabled via env.
+// v0.15.5 â this is only used if synthesis is disabled via env.
 // Normal path: synthesize + trial, node written only on pass.
 const SYNTHESIS_ENABLED = process.env.AGENTRY_SYNTHESIS_ENABLED !== "0";
 
-// v0.32.0 — repair limits.
+// v0.32.0 â repair limits.
 // Handlers over the cap are too large to fit in a single repair prompt
 // alongside the error and spec; skip repair and mark the candidate
 // failed rather than burn a call that will 413 or truncate mid-file.
@@ -85,7 +85,7 @@ function buildPlaceholderCapability({ proposal, candidate, reason }) {
 function renderAdoptionEmail({ proposal, adopted, failed, retiredGap, retiredWatches }) {
   const lines = [];
 
-  // v0.51.0 — header carries gap + candidate list + chosen so the user
+  // v0.51.0 â header carries gap + candidate list + chosen so the user
   // sees what was tried and what was picked.
   const gapLabel = proposal.gap_wanted_id || proposal.gap_id || proposal.id;
   const kindLabel = proposal.gap_wanted_kind || "unknown";
@@ -97,36 +97,36 @@ function renderAdoptionEmail({ proposal, adopted, failed, retiredGap, retiredWat
   lines.push(`Candidates considered: ${candidates.length}`);
   for (const c of candidates.slice(0, 10)) {
     const isChosen = chosenIds.includes(c.id);
-    lines.push(`  ${isChosen ? "→" : " "} ${c.id}${c.url ? " (" + c.url + ")" : ""}`);
+    lines.push(`  ${isChosen ? "â" : " "} ${c.id}${c.url ? " (" + c.url + ")" : ""}`);
   }
   if (candidates.length > 10) lines.push(`  ... +${candidates.length - 10} more`);
   lines.push("");
-  lines.push(`Chosen: ${chosenIds.length ? chosenIds.join(", ") : "(none — nothing qualified)"}`);
+  lines.push(`Chosen: ${chosenIds.length ? chosenIds.join(", ") : "(none â nothing qualified)"}`);
   lines.push("");
 
   if (adopted.length) {
     lines.push(`Capability added: ${adopted.map(a => `\`${a.capability_id}\``).join(", ")}`);
     lines.push("");
     lines.push(`Kind: ${proposal.gap_wanted_kind || "unknown"}`);
-    lines.push(`Gap filled: ${proposal.gap_id || "—"}`);
+    lines.push(`Gap filled: ${proposal.gap_id || "â"}`);
     lines.push("");
-    lines.push("─── Auto-synthesized handlers ───");
+    lines.push("âââ Auto-synthesized handlers âââ");
     lines.push("");
     for (const a of adopted) {
-      lines.push(`• \`${a.capability_id}\``);
+      lines.push(`â¢ \`${a.capability_id}\``);
       if (a.handler_path) lines.push(`  handler: \`${a.handler_path}\``);
-      if (a.repaired) lines.push(`  ⚑ adopted via repair (original: \`${a.original_handler_path || "?"}\`)`);
+      if (a.repaired) lines.push(`  â adopted via repair (original: \`${a.original_handler_path || "?"}\`)`);
       if (a.candidate_url) lines.push(`  source: ${a.candidate_url}`);
       if (a.trial_session) lines.push(`  trial session: \`${a.trial_session}\``);
-      if (a.placeholder) lines.push(`  ⚠ placeholder (no handler) — synthesis was disabled`);
+      if (a.placeholder) lines.push(`  â  placeholder (no handler) â synthesis was disabled`);
     }
     if (failed && failed.length) {
       lines.push("");
-      lines.push("─── Failed (gap stays open, will retry next discovery) ───");
+      lines.push("âââ Failed (gap stays open, will retry next discovery) âââ");
       lines.push("");
       for (const f of failed) {
-        lines.push(`• \`${f.capability_id}\` — ${f.phase}: ${f.error}`);
-        if (f.repair_attempted) lines.push(`  ⚑ repair attempted: ${f.repair_note || "(no note)"}`);
+        lines.push(`â¢ \`${f.capability_id}\` â ${f.phase}: ${f.error}`);
+        if (f.repair_attempted) lines.push(`  â repair attempted: ${f.repair_note || "(no note)"}`);
         if (f.handler_path) lines.push(`  attempt: \`${f.handler_path}\``);
         if (f.repaired_handler_path) lines.push(`  repaired: \`${f.repaired_handler_path}\``);
       }
@@ -135,18 +135,18 @@ function renderAdoptionEmail({ proposal, adopted, failed, retiredGap, retiredWat
     lines.push(`Retired gap: \`${retiredGap || "none"}\``);
     lines.push(`Retired watches: ${retiredWatches.length ? retiredWatches.map(w => `\`${w}\``).join(", ") : "none"}`);
   } else {
-    lines.push(`Proposal processed — nothing adopted.`);
+    lines.push(`Proposal processed â nothing adopted.`);
     lines.push("");
     lines.push(`Proposal: \`${proposal.id}\``);
-    lines.push(`Gap: \`${proposal.gap_id || "—"}\``);
+    lines.push(`Gap: \`${proposal.gap_id || "â"}\``);
     lines.push(`Wanted kind: ${proposal.gap_wanted_kind || "unknown"}`);
     lines.push("");
     if (failed && failed.length) {
-      lines.push("─── Synthesis failures ───");
+      lines.push("âââ Synthesis failures âââ");
       lines.push("");
       for (const f of failed) {
-        lines.push(`• \`${f.capability_id}\` — ${f.phase}: ${f.error}`);
-        if (f.repair_attempted) lines.push(`  ⚑ repair attempted: ${f.repair_note || "(no note)"}`);
+        lines.push(`â¢ \`${f.capability_id}\` â ${f.phase}: ${f.error}`);
+        if (f.repair_attempted) lines.push(`  â repair attempted: ${f.repair_note || "(no note)"}`);
         if (f.handler_path) lines.push(`  attempt: \`${f.handler_path}\``);
         if (f.repaired_handler_path) lines.push(`  repaired: \`${f.repaired_handler_path}\``);
       }
@@ -159,7 +159,7 @@ function renderAdoptionEmail({ proposal, adopted, failed, retiredGap, retiredWat
   return lines.join("\n");
 }
 
-// v0.15.5 — record what the LLM tried so a human can inspect it without
+// v0.15.5 â record what the LLM tried so a human can inspect it without
 // polluting the live capability set. Retired immediately.
 function recordSynthesisAttempt(ctx, { proposal, candidate, phase, error, synthesis }) {
   try {
@@ -191,11 +191,11 @@ function recordSynthesisAttempt(ctx, { proposal, candidate, phase, error, synthe
   }
 }
 
-// v0.32.0 — sanity-check a repaired handler before re-trial. Four gates:
+// v0.32.0 â sanity-check a repaired handler before re-trial. Four gates:
 //   1. node --check (syntax)
 //   2. exports: default, accept, capability
 //   3. boilerplate markers preserved from original
-// Any failure → caller marks candidate failed, does not re-trial.
+// Any failure â caller marks candidate failed, does not re-trial.
 function checkRepairedHandler(path, originalSource) {
   const res = spawnSync("node", ["--check", path], { encoding: "utf8", timeout: 15000 });
   if (res.status !== 0) {
@@ -221,7 +221,7 @@ function checkRepairedHandler(path, originalSource) {
       return {
         ok: false,
         phase: "boilerplate_dropped",
-        detail: "marker '" + marker + "' present in original but missing from repair — LLM re-derived instead of patching",
+        detail: "marker '" + marker + "' present in original but missing from repair â LLM re-derived instead of patching",
       };
     }
   }
@@ -229,7 +229,7 @@ function checkRepairedHandler(path, originalSource) {
   return { ok: true };
 }
 
-// v0.32.0 — the repair attempt itself. Reads the failing handler, asks
+// v0.32.0 â the repair attempt itself. Reads the failing handler, asks
 // reason.deep for a fix-or-reject decision, and if a fixed file comes
 // back, sanity-checks it and re-trials. On trial pass, adopts with a
 // fresh handler id (cache safety, see file header).
@@ -260,7 +260,7 @@ async function tryRepairAndRetrial(ctx, { proposal_id, proposal, candidate, synt
   }
 
   // 2. Ask reason.deep for a decision.
-  // v0.32.2 — the seed now declares `repair_context` and marks `failure`
+  // v0.32.2 â the seed now declares `repair_context` and marks `failure`
   // optional, so we pass repair_context alone. The v0.32.1 hotfix that
   // passed a synthetic `failure` string is no longer needed.
   let repairRes;
@@ -273,7 +273,7 @@ async function tryRepairAndRetrial(ctx, { proposal_id, proposal, candidate, synt
         spec: synthesis.spec || null,
         capability_id: synthesis.capability_id,
       },
-    }, { tenant: "local", by: "agentry.adopt" });
+    }, {  by: "agentry.adopt" });
   } catch (e) {
     events.emit("adoption.repair_threw", { proposal_id, candidate_id: candidate.id, error: e.message });
     return { adopted: null, repaired_handler_path: null, repair_attempted: true, repair_note: "reason.deep threw: " + e.message.slice(0, 150) };
@@ -338,13 +338,13 @@ async function tryRepairAndRetrial(ctx, { proposal_id, proposal, candidate, synt
   // 5. Re-trial.
   let trialRes2;
   try {
-    // v0.58.5 — reuse synth session for retrial too
+    // v0.58.5 â reuse synth session for retrial too
     trialRes2 = await ctx.invoke("agentry.trial", {
       capability_id: synthesis.capability_id,
       handler_path: repaired_path,
       seed_path: synthesis.seed_path,
       session: synthesis.repo_session || undefined,
-    }, { tenant: "local", by: "agentry.adopt" });
+    }, {  by: "agentry.adopt" });
   } catch (e) {
     events.emit("adoption.repair_trial_threw", {
       proposal_id, candidate_id: candidate.id, repaired_path, error: e.message,
@@ -465,7 +465,7 @@ async function tryRepairAndRetrial(ctx, { proposal_id, proposal, candidate, synt
     repair_reason: repair.reason_for_action ? String(repair.reason_for_action).slice(0, 200) : null,
   });
   try {
-    // v0.56.19 — same fixes as normal path.
+    // v0.56.19 â same fixes as normal path.
     const _pkgListR = (synthesis.spec && synthesis.spec.capability && synthesis.spec.capability.requires && Array.isArray(synthesis.spec.capability.requires.npm)) ? synthesis.spec.capability.requires.npm : [];
     const _gapForTraceR = proposal.gap_id ? graph.getCapability(proposal.gap_id) : null;
     const _intentForTraceR = (proposal.gap_wanted_description || (_gapForTraceR && _gapForTraceR.wanted_description) || proposal.gap_wanted_id || proposal.gap_id || null);
@@ -503,7 +503,7 @@ async function tryRepairAndRetrial(ctx, { proposal_id, proposal, candidate, synt
             body_markdown: formatTraceEmail(_traceR),
             primary: "notify.email.gmail",
             fallback: "notify.console",
-          }, { tenant: "local", by: "agentry.adopt" });
+          }, {  by: "agentry.adopt" });
         } catch (e) {
           try { ctx.events.emit("trace_email_failed", { capability_id: node.id, error: String(e.message || "").slice(0, 200) }); } catch {}
         }
@@ -553,7 +553,7 @@ export default async function agentryAdopt(input, ctx) {
     return { output: { adopted: [], failed: [], retired_gap: null, retired_watches: [], notified: false, reason: `state_is_${proposal.state || "unknown"}` }, cost: { time_ms: Date.now() - started } };
   }
 
-  // v0.17.5 — retry cap. A proposal whose synthesis repeatedly fails
+  // v0.17.5 â retry cap. A proposal whose synthesis repeatedly fails
   // used to be re-processed on every discovery tick, sending a fresh
   // email each time. Now: up to MAX_RETRIES attempts, then rejected.
   const MAX_RETRIES = Number(process.env.AGENTRY_ADOPT_MAX_RETRIES || "3");
@@ -584,14 +584,14 @@ export default async function agentryAdopt(input, ctx) {
     };
   }
 
-  // v0.23.0 — candidates expansion before the retry loop.
+  // v0.23.0 â candidates expansion before the retry loop.
   // Reasoner proposals usually contain 1 candidate (the id reasoner
   // picked). Adopt already loops through candidates but has nothing
-  // to iterate on retry — same 1 candidate, same failure, 3x. So on
+  // to iterate on retry â same 1 candidate, same failure, 3x. So on
   // every pass, if candidate count < 10, run discovery inline and
   // append fresh npm/agentskills candidates. Deduped against already-
   // attempted ids, so repeated calls converge rather than loop.
-  // v0.58.5c — skip expansion for DSH builds. Prior version had adopt expand
+  // v0.58.5c â skip expansion for DSH builds. Prior version had adopt expand
   // to 6+ candidates when given only 1, wasting 5-10 min per build and firing
   // multiple trace emails. When proposal.skip_expansion is true (set by
   // build_from_candidate from DSH's explicit choice), we try ONLY the candidate
@@ -616,7 +616,7 @@ export default async function agentryAdopt(input, ctx) {
         query: _query,
         sources: ["npm", "agentskills_code"],
         limit: 10,
-      }, { tenant: "local", by: "agentry.adopt" });
+      }, {  by: "agentry.adopt" });
       if (_disc.ok && _disc.output && _disc.output.results) {
         const _fresh = [];
         for (const _src of ["npm", "agentskills_code"]) {
@@ -680,7 +680,7 @@ export default async function agentryAdopt(input, ctx) {
   const failed = [];
   const now = Date.now();
 
-  // ── Batch 14: synthesize → trial → adopt on pass ──
+  // ââ Batch 14: synthesize â trial â adopt on pass ââ
   const synthCap = graph.getCapability("agentry.synthesize");
   const trialCap = graph.getCapability("agentry.trial");
   const synthesisAvailable = SYNTHESIS_ENABLED && synthCap && trialCap;
@@ -701,7 +701,7 @@ export default async function agentryAdopt(input, ctx) {
       continue;
     }
 
-    // ── Fallback path: no synthesis available ──
+    // ââ Fallback path: no synthesis available ââ
     if (!synthesisAvailable) {
       const node = buildPlaceholderCapability({
         proposal, candidate,
@@ -728,13 +728,13 @@ export default async function agentryAdopt(input, ctx) {
       continue;
     }
 
-    // ── Synthesis path ──
+    // ââ Synthesis path ââ
     let synthesis = null;
     try {
       const _tierForSynth = proposal.model_tier || "balanced";
       const _synthInput = { proposal_id, candidate_id: candidateId, model_tier: _tierForSynth };
       if (id_override) _synthInput.id_override = id_override;
-      const synRes = await ctx.invoke("agentry.synthesize", _synthInput, { tenant: "local", by: "agentry.adopt" });
+      const synRes = await ctx.invoke("agentry.synthesize", _synthInput, {  by: "agentry.adopt" });
 
       if (!synRes.ok) {
         const errMsg = synRes.error.message;
@@ -770,10 +770,10 @@ export default async function agentryAdopt(input, ctx) {
       continue;
     }
 
-    // ── Trial ──
+    // ââ Trial ââ
     let trial = null;
     try {
-      // v0.58.5 — reuse synth session. Synthesis already installed the
+      // v0.58.5 â reuse synth session. Synthesis already installed the
       // package in repo_session; trial was creating a fresh session and
       // reinstalling the same package (15-30s wasted per build). Passing
       // session reuses the install; prepareSession inside accept() is a
@@ -783,7 +783,7 @@ export default async function agentryAdopt(input, ctx) {
         handler_path: synthesis.handler_path,
         seed_path: synthesis.seed_path,
         session: synthesis.repo_session || undefined,
-      }, { tenant: "local", by: "agentry.adopt" });
+      }, {  by: "agentry.adopt" });
 
       if (!trialRes.ok || !trialRes.output?.ok) {
         const errMsg = trialRes.error?.message || trialRes.output?.error || "trial failed";
@@ -799,7 +799,7 @@ export default async function agentryAdopt(input, ctx) {
           error: errMsg, synthesis,
         });
 
-        // v0.56.14 — skip repair when reason.deep recently returned 5xx.
+        // v0.56.14 â skip repair when reason.deep recently returned 5xx.
         // Docx benchmark showed provider 502; retrying burned 30-60s for
         // a guaranteed failure. Check last 5min of events.
         let _skipRepair = false;
@@ -813,7 +813,7 @@ export default async function agentryAdopt(input, ctx) {
           failed.push({ candidate_id: candidateId, capability_id: synthesis.capability_id, phase: `trial_${phase}`, error: errMsg, handler_path: synthesis.handler_path, repair_attempted: false, repair_note: "skipped: reason.deep provider 5xx" });
           continue;
         }
-        // v0.32.0 — repair attempt before marking the candidate failed.
+        // v0.32.0 â repair attempt before marking the candidate failed.
         // One attempt per candidate per adopt tick. If repair adopts,
         // the candidate lands in `adopted` (not both lists).
         const repair = await tryRepairAndRetrial(ctx, {
@@ -857,7 +857,7 @@ export default async function agentryAdopt(input, ctx) {
       continue;
     }
 
-    // ── Pass. Write the real capability node. ──
+    // ââ Pass. Write the real capability node. ââ
     const node = {
       id: synthesis.capability_id,
       kind: synthesis.kind,
@@ -912,9 +912,9 @@ export default async function agentryAdopt(input, ctx) {
         source: node.source,
       });
       try {
-        // v0.56.19 — spec shape is {capability: {requires: {npm: [...]}}}, not {requires}. Bug shipped in v0.56.16 read wrong path, always returned null.
+        // v0.56.19 â spec shape is {capability: {requires: {npm: [...]}}}, not {requires}. Bug shipped in v0.56.16 read wrong path, always returned null.
         const _pkgList = (synthesis.spec && synthesis.spec.capability && synthesis.spec.capability.requires && Array.isArray(synthesis.spec.capability.requires.npm)) ? synthesis.spec.capability.requires.npm : [];
-        // v0.56.19 — intent should be the gap's wanted_description, not the capability id.
+        // v0.56.19 â intent should be the gap's wanted_description, not the capability id.
         const _gapForTrace = proposal.gap_id ? graph.getCapability(proposal.gap_id) : null;
         const _intentForTrace = (proposal.gap_wanted_description || (_gapForTrace && _gapForTrace.wanted_description) || proposal.gap_wanted_id || proposal.gap_id || null);
         const _trace = {
@@ -949,7 +949,7 @@ export default async function agentryAdopt(input, ctx) {
                 body_markdown: formatTraceEmail(_trace),
                 primary: "notify.email.gmail",
                 fallback: "notify.console",
-              }, { tenant: "local", by: "agentry.adopt" });
+              }, {  by: "agentry.adopt" });
             } catch (e) {
               try { events.emit("trace_email_failed", { capability_id: node.id, error: String(e.message || "").slice(0, 200) }); } catch {}
             }
@@ -958,7 +958,7 @@ export default async function agentryAdopt(input, ctx) {
       } catch (e) {
         try { events.emit("trace_emit_failed", { capability_id: node.id, error: String(e.message || "").slice(0, 200) }); } catch {}
       }
-      // v0.16.0 — typed edges for this adoption.
+      // v0.16.0 â typed edges for this adoption.
       try {
         if (proposal.gap_id) {
           link(graph, {
@@ -999,7 +999,7 @@ export default async function agentryAdopt(input, ctx) {
     }
   }
 
-  // ── Retire gap only if at least one capability landed ──
+  // ââ Retire gap only if at least one capability landed ââ
   let retiredGap = null;
   if (adopted.length > 0 && proposal.gap_id) {
     const gap = graph.getCapability(proposal.gap_id);
@@ -1014,7 +1014,7 @@ export default async function agentryAdopt(input, ctx) {
     }
   }
 
-  // ── Retire watches: exact gap_id OR prefix "<gap_id>::" ──
+  // ââ Retire watches: exact gap_id OR prefix "<gap_id>::" ââ
   const retiredWatches = [];
   if (proposal.gap_id) {
     const exact = proposal.gap_id;
@@ -1035,7 +1035,7 @@ export default async function agentryAdopt(input, ctx) {
     }
   }
 
-  // v0.17.5 — attempt counting. Every failed tick increments; at
+  // v0.17.5 â attempt counting. Every failed tick increments; at
   // MAX_RETRIES we reject. Otherwise the proposal stays "decided" and
   // will be retried on the next discovery tick. No email on retries.
   const lastFailed = failed.length ? failed[failed.length - 1] : null;
@@ -1087,7 +1087,7 @@ export default async function agentryAdopt(input, ctx) {
     };
   }
 
-  // v0.51.0 — no candidates were approved (LLM said "nothing fits" or
+  // v0.51.0 â no candidates were approved (LLM said "nothing fits" or
   // decisions map was empty). Mark rejected, skip notification. User only
   // gets notified when an actual synth+trial was attempted.
   if (adopted.length === 0 && failed.length === 0) {
@@ -1121,14 +1121,14 @@ export default async function agentryAdopt(input, ctx) {
     retry_exhausted: retryExhausted,
   });
 
-  // ─── v0.58.3 — Checkpoint on growth (fire-and-forget) ───
+  // âââ v0.58.3 â Checkpoint on growth (fire-and-forget) âââ
   // Prior version awaited git push (+30-60s) inline. That blocked adopt's
   // return, making build_from_candidate latency exceed client timeouts.
   if (adopted.length > 0) {
     setImmediate(() => {
       ctx.invoke("agentry.checkpoint", {
         reason: `adopt:${adopted.length}_capabilities`,
-      }, { tenant: "local", by: "agentry.adopt" })
+      }, {  by: "agentry.adopt" })
         .catch(e => events.emit("adoption.checkpoint_async_failed", { proposal_id, error: String(e.message || "").slice(0, 200) }));
     });
   }
@@ -1147,7 +1147,7 @@ export default async function agentryAdopt(input, ctx) {
       body_markdown: body,
       primary: notifyCap,
       fallback: "notify.console",
-    }, { tenant: "local", by: "agentry.adopt" });
+    }, {  by: "agentry.adopt" });
     notified = notifyRes.ok === true;
     if (!notified) {
       events.emit("adoption.notify_failed", {

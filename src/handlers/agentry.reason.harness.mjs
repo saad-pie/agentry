@@ -4,7 +4,7 @@
 //
 // Same input/output contract as agentry.reason. Different backend:
 // instead of asking a raw LLM one question, we submit a task to the
-// harness, which can search, fetch, read, iterate — then answer.
+// harness, which can search, fetch, read, iterate â then answer.
 //
 // Recursion is prevented by submitting to a dedicated workspace that
 // has no AGENTS.md. The harness session running there has no bridge
@@ -69,7 +69,7 @@ function buildTaskPrompt(input) {
   const lines = [];
   lines.push(systemPromptForHarness());
   lines.push("");
-  lines.push("────");
+  lines.push("ââââ");
   lines.push("");
   if (intent) lines.push(`USER INTENT: ${intent}`);
   if (workspace_id) lines.push(`CALLER WORKSPACE: ${workspace_id}`);
@@ -103,7 +103,7 @@ export default async function agentryReasonHarness(input, ctx) {
 
   const started = Date.now();
 
-  // v0.56.42 — replaced legacy agent.dsh + agent.dsh_poll with a
+  // v0.56.42 â replaced legacy agent.dsh + agent.dsh_poll with a
   // direct synchronous call to agentry.agent.dsh (headless). Legacy path
   // silently returned "done" with no real output. Headless returns
   // final/messages/tool_calls synchronously.
@@ -111,11 +111,11 @@ export default async function agentryReasonHarness(input, ctx) {
   const result = await ctx.invoke("agentry.agent.dsh", {
     prompt,
     timeout_ms: MAX_WAIT_MS,
-  }, { tenant: "local", by: "agentry.reason.harness" });
+  }, {  by: "agentry.reason.harness" });
 
   if (!result.ok) {
     throw new Error(
-      `agentry.reason.harness: headless call failed — ${result.error.code}: ${result.error.message}`
+      `agentry.reason.harness: headless call failed â ${result.error.code}: ${result.error.message}`
     );
   }
 
@@ -197,7 +197,7 @@ export default async function agentryReasonHarness(input, ctx) {
       gap_recorded: gap_id,
       note: gap_id
         ? "A capability gap was recorded. A proposal will be generated in the background and emailed for approval."
-        : "No gap recorded — this looks like a retry or in-session fix.",
+        : "No gap recorded â this looks like a retry or in-session fix.",
       model_used: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`,
       harness_task_id: taskId,
     },

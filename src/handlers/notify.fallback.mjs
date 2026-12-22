@@ -4,7 +4,7 @@
 //
 // Tries the primary notify capability first. If it fails (missing
 // credentials, network error, upstream down), falls back to the
-// console, which writes to stdout — visible in the HF Space log.
+// console, which writes to stdout â visible in the HF Space log.
 //
 // Use this for any notify path that must not silently fail.
 //
@@ -27,7 +27,7 @@ export default async function notifyFallback(input, ctx) {
   if (!body_markdown) throw new Error("notify.fallback requires body_markdown");
 
   if (typeof ctx.invoke !== "function") {
-    throw new Error("notify.fallback requires ctx.invoke — was it invoked through the runtime?");
+    throw new Error("notify.fallback requires ctx.invoke â was it invoked through the runtime?");
   }
 
   // Try primary.
@@ -37,7 +37,7 @@ export default async function notifyFallback(input, ctx) {
 
   try {
     const res = await ctx.invoke(primary, { subject, body_markdown, priority }, {
-      tenant: "local", by: "notify.fallback",
+       by: "notify.fallback",
     });
     if (res.ok) {
       primaryOk = true;
@@ -71,7 +71,7 @@ export default async function notifyFallback(input, ctx) {
         subject: fallbackSubject,
         body_markdown: fallbackBody,
         priority,
-      }, { tenant: "local", by: "notify.fallback" });
+      }, {  by: "notify.fallback" });
 
       if (!res.ok) {
         throw new Error(`${res.error.code}: ${res.error.message}`);
@@ -101,7 +101,7 @@ export default async function notifyFallback(input, ctx) {
     }
   }
 
-  // Primary succeeded — done.
+  // Primary succeeded â done.
   return {
     output: {
       delivered_at: Date.now(),

@@ -1,11 +1,11 @@
 // agentry/src/handlers/bua.screenshot.mjs
 //
 // Seed handler: render a page in headless Chromium and return a PNG.
-// Self-contained — declares its deps in REQUIRES and calls
+// Self-contained â declares its deps in REQUIRES and calls
 // prepareSession() at the top of run() so any caller in any session
 // gets a working install on first use.
 //
-// v0.16.3 — restored. The file had been overwritten by a synthesized
+// v0.16.3 â restored. The file had been overwritten by a synthesized
 // bua.browser handler at some point, which made bua.screenshot fail
 // with ERR_MODULE_NOT_FOUND on playwright.
 
@@ -95,7 +95,7 @@ async function run(input, ctx, opts = {}) {
   await prepareSession(ctx, { capId: CAP_ID, session });
 
   await ctx.invoke("agentry.os", { action: "session.create", id: session },
-    { tenant: "local", by: CAP_ID });
+    {  by: CAP_ID });
 
   const env = {
     BUA_URL: input.url === undefined || input.url === null ? "" : String(input.url),
@@ -110,16 +110,16 @@ async function run(input, ctx, opts = {}) {
     code: KERNEL_SCRIPT,
     env,
     timeout_ms,
-  }, { tenant: "local", by: CAP_ID });
+  }, {  by: CAP_ID });
 
   if (!res.ok) {
-    throw new Error(CAP_ID + ": kernel call failed — " + res.error.code + ": " + res.error.message);
+    throw new Error(CAP_ID + ": kernel call failed â " + res.error.code + ": " + res.error.message);
   }
 
   const r = res.output.result || res.output;
   const exitCode = r.exit_code ?? r.exitCode ?? 0;
   if (exitCode !== 0) {
-    throw new Error(CAP_ID + ": kernel exited " + exitCode + " — " + String(r.stderr || "").slice(0, 300));
+    throw new Error(CAP_ID + ": kernel exited " + exitCode + " â " + String(r.stderr || "").slice(0, 300));
   }
 
   const stdout = String(r.stdout || "");

@@ -1,5 +1,5 @@
 // agentry/src/handlers/agentry.ensure.mjs
-// v0.36.0 — the vision loop, exposed as a capability.
+// v0.36.0 â the vision loop, exposed as a capability.
 //
 // Ports the mcp/tools.mjs ensure_capability logic into a capability any
 // handler can invoke. When a task step needs a capability that doesn't
@@ -12,7 +12,7 @@
 // is needed; here we already know what.
 //
 // Behavior:
-//   1. checkAvailable — graph lookup + handler_file existence check
+//   1. checkAvailable â graph lookup + handler_file existence check
 //   2. If missing: recordGap with wanted_id=capability_id
 //   3. Poll graph until capability appears or timeout elapses
 //   4. Return { available, capability_id, kind, handler_file, gap_id, waited_ms, reason }
@@ -42,7 +42,7 @@ export default async function agentryEnsure(input, ctx) {
   const events = ctx.events;
   const started = Date.now();
 
-  // ── 1. Immediate check ──
+  // ââ 1. Immediate check ââ
   let cap = checkAvailable(graph, capability_id);
   if (cap) {
     events.emit("ensure.already_available", { capability_id });
@@ -56,7 +56,7 @@ export default async function agentryEnsure(input, ctx) {
     };
   }
 
-  // ── 2. Record gap if not already open ──
+  // ââ 2. Record gap if not already open ââ
   const gapKey = "gap:" + capability_id;
   let gapId = null;
   const existingGap = graph.getCapability(gapKey);
@@ -83,11 +83,11 @@ export default async function agentryEnsure(input, ctx) {
     }
   }
 
-  // ── 2.4 v0.56.7 — mechanical funnel ──
-  // Try discover → proposal → adopt BEFORE DSH. Mechanical runs the full
+  // ââ 2.4 v0.56.7 â mechanical funnel ââ
+  // Try discover â proposal â adopt BEFORE DSH. Mechanical runs the full
   // synth+trial pipeline with the npm/pypi/skills adapters. If a candidate
   // is adoptable, DSH never gets called. This is the fix for "DSH is the
-  // head" — it's the last resort, not the first responder.
+  // head" â it's the last resort, not the first responder.
   //
   // Bounded: mechanical gets min(90s, 60% of remaining budget). If it fails
   // or runs out, DSH gets whatever's left. Total is still timeout_ms.
@@ -108,7 +108,7 @@ export default async function agentryEnsure(input, ctx) {
           query: _intent,
           sources: ["npm", "pypi", "crates", "gomod", "agentskills_code", "clawhub", "github", "dsh_plugins"],
           limit: 10,
-        }, { tenant: "local", by: "agentry.ensure", task_id: ctx.task_id });
+        }, {  by: "agentry.ensure", task_id: ctx.task_id });
         const _candidates = [];
         if (_disc.ok && _disc.output && _disc.output.results) {
           for (const _src of ["npm", "pypi", "agentskills_code", "clawhub"]) {
@@ -133,7 +133,7 @@ export default async function agentryEnsure(input, ctx) {
               gap: _gapObj,
               candidates: _candidates,
               notify: "notify.console",
-            }, { tenant: "local", by: "agentry.ensure", task_id: ctx.task_id });
+            }, {  by: "agentry.ensure", task_id: ctx.task_id });
             if (!_prop.ok || !_prop.output || !_prop.output.proposal_id) {
               _mechReason = "proposal_failed:" + String(_prop.error && _prop.error.code || "no_proposal");
             } else if (Date.now() >= _mechDeadline) {
@@ -141,15 +141,15 @@ export default async function agentryEnsure(input, ctx) {
             } else {
               const _propNode = graph.getCapability(_prop.output.proposal_id);
               let _recommendedId = (_propNode && _propNode.analysis && _propNode.analysis.recommended_id) || null;
-              // v0.56.15 — LLM sometimes says "no recommendation" even when a
+              // v0.56.15 â LLM sometimes says "no recommendation" even when a
               // synthesizable candidate exists (LLM nondeterminism: vb1 picked
               // evidence-dev_csv, vb2 returned null for identical candidates).
               // Fall back to top candidate by prefix rank so mechanical gets a chance.
               const _llmPick = _recommendedId;
               if (_propNode && Array.isArray(_propNode.candidates) && _propNode.candidates.length > 0) {
-                // v0.56.17 — token-aware fallback. Prefix-only sorting was
-                // a no-op (all npm get 100, `100-100=0` → stable sort preserves
-                // original order → first candidate wins). csv_to_parquet got
+                // v0.56.17 â token-aware fallback. Prefix-only sorting was
+                // a no-op (all npm get 100, `100-100=0` â stable sort preserves
+                // original order â first candidate wins). csv_to_parquet got
                 // papaparse (CSV reader) instead of parquetjs (parquet writer).
                 // Score by intent tokens in candidate id+name+description.
                 const _intentTokens = (String(capability_id || "") + " " + String(_intent || ""))
@@ -225,7 +225,7 @@ export default async function agentryEnsure(input, ctx) {
                 const _adopt = await ctx.invoke("agentry.adopt", {
                   proposal_id: _prop.output.proposal_id,
                   id_override: capability_id,
-                }, { tenant: "local", by: "agentry.ensure", task_id: ctx.task_id });
+                }, {  by: "agentry.ensure", task_id: ctx.task_id });
                 if (_adopt.ok && _adopt.output && Array.isArray(_adopt.output.adopted) && _adopt.output.adopted.length > 0) {
                   cap = checkAvailable(graph, capability_id);
                   if (cap) {
@@ -272,11 +272,11 @@ export default async function agentryEnsure(input, ctx) {
     });
   }
 
-  // ── 2.5 v0.52.26 — DSH fast path ──
+  // ââ 2.5 v0.52.26 â DSH fast path ââ
   // v0.52.26 FIX: prior version referenced `timeoutMs` here, but timeoutMs
   // is declared in step 3 below. TDZ ReferenceError. Now compute an
   // independent dshTimeoutMs from the raw input param.
-  // v0.52.27 — cap raised from 60000 to 180000. The 60s cap cut DSH off
+  // v0.52.27 â cap raised from 60000 to 180000. The 60s cap cut DSH off
   // mid-work on md_to_pdf (60148ms elapsed, no final emitted, treated as
   // clean exit). The successful png_to_jpg probe took ~90s with 300s outer.
   // 180s gives DSH room for install + test + iterate without killing valid
@@ -293,7 +293,7 @@ export default async function agentryEnsure(input, ctx) {
         wanted_kind: wanted_kind || "tool",
         wanted_description: wanted_description || null,
         timeout_ms: _dshTimeoutMs,
-      }, { tenant: "local", by: "agentry.ensure", task_id: ctx.task_id });
+      }, {  by: "agentry.ensure", task_id: ctx.task_id });
       if (dshSynth.ok && dshSynth.output?.verified) {
         cap = checkAvailable(graph, capability_id);
         if (cap) {
@@ -323,7 +323,7 @@ export default async function agentryEnsure(input, ctx) {
     }
   }
 
-  // ── 3. Poll ──
+  // ââ 3. Poll ââ
   const pollMs = 2000;
   const timeoutMs = _totalMs;
   const deadline = _ensureDeadline;
@@ -344,7 +344,7 @@ export default async function agentryEnsure(input, ctx) {
     }
   }
 
-  // ── 4. Timeout ──
+  // ââ 4. Timeout ââ
   let proposalId = null;
   if (gapId) {
     for (const node of graph.capabilities().values()) {

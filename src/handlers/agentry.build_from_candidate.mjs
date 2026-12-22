@@ -1,5 +1,5 @@
 // agentry/src/handlers/agentry.build_from_candidate.mjs
-// v0.58.1 — build from a DSH-chosen candidate. No ranking. DSH already picked.
+// v0.58.1 â build from a DSH-chosen candidate. No ranking. DSH already picked.
 
 export default async function agentryBuildFromCandidate(input, ctx) {
   const { gap_id, candidate, wanted_kind } = input || {};
@@ -32,7 +32,7 @@ export default async function agentryBuildFromCandidate(input, ctx) {
   if (!gap) return { output: { ok: false, reason: "gap_not_found" }, cost: { time_ms: Date.now() - started } };
   if (gap.retired_at) return { output: { ok: false, reason: "gap_retired" }, cost: { time_ms: Date.now() - started } };
 
-  // v0.58.4b — pre-check after gap lookup (gap is now defined). If the
+  // v0.58.4b â pre-check after gap lookup (gap is now defined). If the
   // capability already exists with a passed trial and a live handler, do
   // NOT rebuild. Makes build idempotent.
   {
@@ -59,7 +59,7 @@ export default async function agentryBuildFromCandidate(input, ctx) {
     }
   }
 
-  // v0.58.5c — lock the gap. Discovery loop was racing: user's build succeeded
+  // v0.58.5c â lock the gap. Discovery loop was racing: user's build succeeded
   // in 87s, gap hadn't retired yet, discovery tick fired SECOND build on same
   // gap, added 80s more, total 200s+ timeout. Lock prevents the second build.
   try {
@@ -87,7 +87,7 @@ export default async function agentryBuildFromCandidate(input, ctx) {
     candidates: [candidate],
     decisions: { [candidate.id]: { decision: "approved", at: Date.now(), auto: true, source: "dsh_build" } },
     auto_approved: true,
-    // v0.58.5c — tell adopt to try ONLY this one candidate. No expansion,
+    // v0.58.5c â tell adopt to try ONLY this one candidate. No expansion,
     // no multi-candidate retries. If it fails, return; DSH picks differently.
     skip_expansion: true,
     created_at: Date.now(),
@@ -102,7 +102,7 @@ export default async function agentryBuildFromCandidate(input, ctx) {
     const adopt = await ctx.invoke("agentry.adopt", {
       proposal_id: proposalId,
       id_override: gapCapId,
-    }, { tenant: "local", by: "build_from_candidate" });
+    }, {  by: "build_from_candidate" });
     if (adopt.ok && adopt.output && Array.isArray(adopt.output.adopted) && adopt.output.adopted.length > 0) {
       adopted = adopt.output.adopted[0];
     }
@@ -132,7 +132,7 @@ export default async function agentryBuildFromCandidate(input, ctx) {
     ms: Date.now() - started,
   });
 
-  // v0.58.4 — force-retire the gap after success. adopt.mjs already tries
+  // v0.58.4 â force-retire the gap after success. adopt.mjs already tries
   // this, but if its graph cache was stale the retire call silently no-ops
   // and the gap stays open. Background discovery loop then re-proposes,
   // re-synthesizes with a different spec, overwrites the working cap, trial
@@ -149,7 +149,7 @@ export default async function agentryBuildFromCandidate(input, ctx) {
     events.emit("build.gap_force_retire_failed", { gap_id, error: String(e.message || "").slice(0, 200) });
   }
 
-  // v0.58.2 — checkpoint async. Prior version blocked build return on git push
+  // v0.58.2 â checkpoint async. Prior version blocked build return on git push
   // (+60s) making total latency exceed curl timeouts even when synth succeeded.
   setImmediate(() => {
     ctx.invoke("agentry.checkpoint", { reason: "build_from_candidate:" + (adopted.capability_id || gapCapId) })

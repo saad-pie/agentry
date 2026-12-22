@@ -1,5 +1,5 @@
 // agentry/src/handlers/agentry.agent.dsh.mjs
-// v0.40.0 — DSH headless execution with full trace.
+// v0.40.0 â DSH headless execution with full trace.
 //
 // Replaces the old submit-and-poll pattern (agent.dsh) with a direct
 // subprocess call to `dsh headless --json <prompt>`. The old pattern
@@ -13,11 +13,11 @@
 //   - full events_raw preserved for UI rendering (chat stream, tool cards)
 //   - returns { ok, exit_code, final, messages, tool_calls, events_raw, usage, stderr }
 //
-// The "final" field is the assistant's final text — what callers usually want.
-// events_raw is the full trace — what a UI renders.
+// The "final" field is the assistant's final text â what callers usually want.
+// events_raw is the full trace â what a UI renders.
 //
 // Model: unorouter/qwen3.8-27b:free by default (free, no TPM wall,
-// tool-call capable — see agentry's config.llm.providers.unorouter).
+// tool-call capable â see agentry's config.llm.providers.unorouter).
 
 const DEFAULT_TIMEOUT_MS = 180000;
 const DSH_BIN = process.env.DSH_BIN || "/tmp/home/.npm/_npx/b86ed90107c62dab/node_modules/.bin/dsh";
@@ -82,7 +82,7 @@ function structure(events) {
           call.status = ev.status || null;
           call.result = ev.result || null;
         } else {
-          // result without matching call — record anyway for completeness
+          // result without matching call â record anyway for completeness
           tool_calls.push({
             callId: ev.callId || null,
             tool: null, input: null,
@@ -130,7 +130,7 @@ function structure(events) {
   };
 }
 
-// v0.52.23 — fallback chain with per-key groq attempts + profile builder
+// v0.52.23 â fallback chain with per-key groq attempts + profile builder
 function _buildFallbackChain() {
   const chain = [
     { provider: "requesty",  model: process.env.DSH_HEADLESS_REQUESTY_MODEL  || "nemotron-3-ultra-550b-a55b" },
@@ -152,15 +152,15 @@ function _buildFallbackChain() {
 }
 const DSH_FALLBACK_CHAIN = _buildFallbackChain();
 
-// v0.60.0-phase2.3.1 — tier-aware chain resolution. Prefixes tier models
+// v0.60.0-phase2.3.1 â tier-aware chain resolution. Prefixes tier models
 // in front of the default chain. Deduped by (provider, model).
 function _tierFirstChain(tierChain) {
   if (!Array.isArray(tierChain) || tierChain.length === 0) return DSH_FALLBACK_CHAIN;
-  // v0.60.0-phase2.3.3 — DSH only has adapters for a fixed provider set.
+  // v0.60.0-phase2.3.3 â DSH only has adapters for a fixed provider set.
   // Providers like coarena/crowllm work for agentry's llm.openai_compat
   // (direct HTTPS) but NOT for the DSH subprocess (NO_ADAPTER error).
   // Filter them out here so agent.dsh never routes a tier model DSH can't call.
-  // v0.60.0-phase2.3.4 — empirical DSH-supported providers from the
+  // v0.60.0-phase2.3.4 â empirical DSH-supported providers from the
   // headless cordis.patch.yml that agent.dsh writes: requesty, unorouter,
   // groq. Everything else returns NO_ADAPTER (coarena, crowllm, orcarouter,
   // google, anyrouter, ollama).
@@ -175,7 +175,7 @@ function _tierFirstChain(tierChain) {
     out.push(m);
   }
   for (const m of DSH_FALLBACK_CHAIN) {
-    // v0.60.0-phase2.3.4 — filter the append loop too. Prior version
+    // v0.60.0-phase2.3.4 â filter the append loop too. Prior version
     // appended DSH_FALLBACK_CHAIN entries unfiltered, so unorouter
     // (not in _DSH_SUPPORTED) still got routed and failed NO_ADAPTER.
     if (!_DSH_SUPPORTED.has(m.provider)) continue;
@@ -191,7 +191,7 @@ function _tierFirstChain(tierChain) {
   return out;
 }
 
-// v0.52.24 — defaultMaxTokens raised from 2048 to 8192. Prior value was
+// v0.52.24 â defaultMaxTokens raised from 2048 to 8192. Prior value was
 // DSH's default chat response budget; way too small for agentic reasoning
 // where each turn produces thinking + tool_calls. Symptom: model hits
 // reason:"max-tokens" mid-thought, exits with empty final, chain stalls.
@@ -245,7 +245,7 @@ function _buildHeadlessPatch(provider, model) {
 
 function _isFallbackableStderr(stderr, exit_code = null, final_text = null) {
   const s = String(stderr || "");
-  // v0.60.0-phase2.3.3 — broader empty-final fallback. Prior version only
+  // v0.60.0-phase2.3.3 â broader empty-final fallback. Prior version only
   // fell back on non-zero exit + empty final. Silent model refusal
   // (reasoning_content returned, content empty, exit_code 0) stopped the
   // chain. Now: any empty final triggers fallback, regardless of exit_code.
@@ -294,18 +294,18 @@ export default async function agentryAgentDsh(input, ctx) {
 
   events_out.emit("agent.dsh.started", { ksess, prompt_len: prompt.length, timeout_ms: timeout });
 
-  // ── 1. Create kernel session ──
-  // v0.48.0 — check .ok AND verify with session.get. Prior version ignored
+  // ââ 1. Create kernel session ââ
+  // v0.48.0 â check .ok AND verify with session.get. Prior version ignored
   // the result and proceeded to spawn in a session that never existed,
   // producing "INTERNAL: unknown session: <ksess>" on shell.spawn.
   try {
     const createRes = await ctx.invoke("agentry.os", { action: "session.create", id: ksess },
-      { tenant: "local", by: "agentry.agent.dsh" });
+      {  by: "agentry.agent.dsh" });
     if (!createRes.ok) {
       throw new Error("session.create returned ok=false: " + (createRes.error?.message || "unknown"));
     }
     const verifyRes = await ctx.invoke("agentry.os", { action: "session.get", session: ksess },
-      { tenant: "local", by: "agentry.agent.dsh" });
+      {  by: "agentry.agent.dsh" });
     if (!verifyRes.ok) {
       throw new Error("session.create succeeded but session.get failed: " + (verifyRes.error?.message || "unknown"));
     }
@@ -315,8 +315,8 @@ export default async function agentryAgentDsh(input, ctx) {
     throw new Error("agentry.agent.dsh: session setup failed: " + e.message);
   }
 
-  // ── 2. Set env vars required by DSH bundles ──
-  // v0.48.2 — DSH's llm-deepseek bundle checks for DEEPSEEK_API_KEY at
+  // ââ 2. Set env vars required by DSH bundles ââ
+  // v0.48.2 â DSH's llm-deepseek bundle checks for DEEPSEEK_API_KEY at
   // startup BEFORE atria config takes over model routing. Setting it to a
   // dummy value satisfies the gate; atria handles actual model calls. This
   // is the same workaround as the manual `DEEPSEEK_API_KEY=dummy dsh headless`
@@ -324,27 +324,27 @@ export default async function agentryAgentDsh(input, ctx) {
   const atriaKey = ATRIA_KEY || "antigravity-free";
   const shq = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
   try {
-    await ctx.invoke("agentry.os", { action: "session.env", session: ksess, key: "DEEPSEEK_API_KEY", value: "dummy-not-used" }, { tenant: "local", by: "agentry.agent.dsh" });
-    await ctx.invoke("agentry.os", { action: "session.env", session: ksess, key: "ATRIA_API_KEY", value: atriaKey }, { tenant: "local", by: "agentry.agent.dsh" });
+    await ctx.invoke("agentry.os", { action: "session.env", session: ksess, key: "DEEPSEEK_API_KEY", value: "dummy-not-used" }, {  by: "agentry.agent.dsh" });
+    await ctx.invoke("agentry.os", { action: "session.env", session: ksess, key: "ATRIA_API_KEY", value: atriaKey }, {  by: "agentry.agent.dsh" });
     events_out.emit("agent.dsh.env_set", { ksess, atria_key_present: atriaKey.length > 0 });
   } catch (e) {
     events_out.emit("agent.dsh.env_set_failed", { error: e.message });
   }
 
-  // ── 3. Spawn dsh ──
+  // ââ 3. Spawn dsh ââ
   const args = ["--profile", DSH_PROFILE, "--json"];
   if (session_id) args.push("--session-id", String(session_id));
   args.push(_tierPrompt);
 
-  // v0.48.2 — inline env prefix on sh -c to guarantee propagation
+  // v0.48.2 â inline env prefix on sh -c to guarantee propagation
   const requestyKey = process.env.REQUESTYAI_API_KEY || "";
-  // v0.52.23 — env base + command tail hoisted; cmdStr assembled per-attempt
+  // v0.52.23 â env base + command tail hoisted; cmdStr assembled per-attempt
   // inside the fallback loop so each groq attempt uses its own key.
   const _envBase = "DEEPSEEK_API_KEY='dummy-not-used'"
     + " ATRIA_API_KEY=" + shq(atriaKey)
     + " REQUESTYAI_API_KEY=" + shq(requestyKey);
   const _cmdTail = [shq(DSH_BIN), ...args.map(shq)].join(" ");
-  // v0.48.3 — self-healing DSH profile. The headless profile's patch must
+  // v0.48.3 â self-healing DSH profile. The headless profile's patch must
   // route agent-default-model to atria (unorouter). If it's been reset to
   // [] or default, DSH falls back to deepseek-official and AUTH fails
   // against the dummy key. Verify + fix on every invocation.
@@ -387,7 +387,7 @@ export default async function agentryAgentDsh(input, ctx) {
     let needsFix = true;
     try {
       const current = fs.readFileSync(HEADLESS_PATCH_PATH, "utf8");
-      // v0.48.6 — require EXACT provider + model strings. Prior version just
+      // v0.48.6 â require EXACT provider + model strings. Prior version just
       // matched "atria" substring and skipped even when the profile had
       // qwen3.8-27b (no suffix, which 404s on atria's routing).
       if (current.includes("provider: requesty") && current.includes("model: nemotron-3-ultra-550b-a55b")) {
@@ -403,10 +403,10 @@ export default async function agentryAgentDsh(input, ctx) {
     events_out.emit("agent.dsh.profile_heal_failed", { error: e.message });
   }
 
-  // v0.52.23 — fallback loop. Each attempt writes its own profile (per-
+  // v0.52.23 â fallback loop. Each attempt writes its own profile (per-
   // provider/model) and its own cmdStr (per-attempt groq key). Only
   // provider-level failures (402 billing, 401 auth, 429 quota) trigger
-  // fallback — task failures fall through to the final result.
+  // fallback â task failures fall through to the final result.
   let _final_stdout = "";
   let _final_stderr = "";
   let _final_exit_code = null;
@@ -422,7 +422,7 @@ export default async function agentryAgentDsh(input, ctx) {
       previous_error: _prev_stderr.slice(-300),
     });
 
-    // v0.56.20 — skip write when unchanged. Saves 200-400ms per synthesis
+    // v0.56.20 â skip write when unchanged. Saves 200-400ms per synthesis
     // when the profile already matches the attempt. Fallback chain often
     // re-writes identical profiles on every call.
     try {
@@ -460,7 +460,7 @@ export default async function agentryAgentDsh(input, ctx) {
     try {
       spawn = await ctx.invoke("agentry.os", {
         action: "shell.spawn", session: ksess, cmd: "sh", args: ["-c", cmdStr], timeout_ms: timeout,
-      }, { tenant: "local", by: "agentry.agent.dsh" });
+      }, {  by: "agentry.agent.dsh" });
     } catch (e) {
       events_out.emit("agent.dsh.spawn_threw", { ksess, attempt: _ai + 1, error: e.message });
       _prev_stderr = "spawn threw: " + e.message;
@@ -486,7 +486,7 @@ export default async function agentryAgentDsh(input, ctx) {
       try {
         chunk = await ctx.invoke("agentry.os", {
           action: "shell.read", session: ksess, pid, wait_ms: 25000,
-        }, { tenant: "local", by: "agentry.agent.dsh" });
+        }, {  by: "agentry.agent.dsh" });
       } catch (e) {
         events_out.emit("agent.dsh.read_failed", { pid, attempt: _ai + 1, error: e.message });
         break;
@@ -509,7 +509,7 @@ export default async function agentryAgentDsh(input, ctx) {
       });
       try {
         await ctx.invoke("agentry.os", { action: "shell.kill", session: ksess, pid },
-          { tenant: "local", by: "agentry.agent.dsh" });
+          {  by: "agentry.agent.dsh" });
       } catch (e) {
         events_out.emit("agent.dsh.kill_after_timeout_failed", { pid, error: e.message });
       }
@@ -542,12 +542,12 @@ export default async function agentryAgentDsh(input, ctx) {
   const exit_code = _final_exit_code;
   const read_loop_timed_out = _final_timed_out;
 
-  // ── 5. Parse + structure ──
+  // ââ 5. Parse + structure ââ
   const events = parseEvents(stdout);
   const structured = structure(events);
 
   const elapsed = Date.now() - started;
-  // v0.52.18 — if we timed out at wrapper level BUT a final event was
+  // v0.52.18 â if we timed out at wrapper level BUT a final event was
   // captured, treat as success. Prior logic required exit_code === 0,
   // which is null on timeout, so valid answers were discarded.
   const has_final = structured.final_text !== null && String(structured.final_text || "").trim().length > 0;
@@ -563,7 +563,7 @@ export default async function agentryAgentDsh(input, ctx) {
     ms: elapsed,
   });
 
-  // v0.48.1 — enumerate files created during this call from THREE sources:
+  // v0.48.1 â enumerate files created during this call from THREE sources:
   //   1. explicit paths in tool_calls[].input (write tool file_path, bash
   //      command string parsed for /tmp/... paths)
   //   2. DSH's session cwd (kernel session workdir)

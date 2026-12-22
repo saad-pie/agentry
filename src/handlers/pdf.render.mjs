@@ -1,4 +1,4 @@
-// agentry — hand-written PDF renderer using Python reportlab.
+// agentry â hand-written PDF renderer using Python reportlab.
 // Pure Python, no phantomjs, no npm deps. Anchors the demo.
 // v0.22.2
 
@@ -72,12 +72,12 @@ async function run(input, ctx, opts = {}) {
     session,
     code: pyScript(md, title, outPath),
     timeout_ms: 60000,
-  }, { tenant: "local", by: CAP_ID });
+  }, {  by: CAP_ID });
 
-  if (!r.ok) throw new Error(CAP_ID + ": python.run failed — " + r.error.code + ": " + r.error.message);
+  if (!r.ok) throw new Error(CAP_ID + ": python.run failed â " + r.error.code + ": " + r.error.message);
   const res = r.output.result || r.output;
   const exit = res.exit_code ?? 0;
-  if (exit !== 0) throw new Error(CAP_ID + ": python exit " + exit + " — " + String(res.stderr || "").slice(0, 400));
+  if (exit !== 0) throw new Error(CAP_ID + ": python exit " + exit + " â " + String(res.stderr || "").slice(0, 400));
 
   let st;
   try { st = statSync(outPath); } catch (e) { throw new Error(CAP_ID + ": pdf not found at " + outPath); }

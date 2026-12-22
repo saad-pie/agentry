@@ -23,8 +23,8 @@ function buildModelChain(input) {
   if (input?.model && typeof input.model === "string" && input.model.length > 0) {
     chain.push({ provider: null, model: input.model, source: "harness" });
   }
-  // v0.56.45 — AnyRouter primary (3 models), groq/google fallback
-  // v0.60.0-phase2.1 — Coarena last (fallback). Failure text may echo
+  // v0.56.45 â AnyRouter primary (3 models), groq/google fallback
+  // v0.60.0-phase2.1 â Coarena last (fallback). Failure text may echo
   // user prompt; only reach when everything else failed.
   chain.push(
     { provider: "orcarouter", model: "tencent/hy4-preview-free", source: "primary" },
@@ -166,7 +166,7 @@ export default async function agentryReason(input, ctx) {
         temperature: 0.1,
         max_tokens: 3000,
         accept_from: null,
-      }, { tenant: "local", by: "agentry.reason" });
+      }, {  by: "agentry.reason" });
 
       if (!llmRes.ok) {
         attempts.push({
@@ -299,7 +299,7 @@ export default async function agentryReason(input, ctx) {
     try {
       await ctx.invoke("agentry.checkpoint", {
         reason: "reason:gap_recorded:" + gap_id,
-      }, { tenant: "local", by: "agentry.reason" });
+      }, {  by: "agentry.reason" });
     } catch (e) {
       ctx.events.emit("reason.checkpoint_failed", { gap_id, error: e.message });
     }
