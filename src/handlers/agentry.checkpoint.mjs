@@ -38,11 +38,11 @@ const DEFAULT_PATHS = [
   "agentry-synthesized",
 ];
 
-function safeGitText(value) {
+export function safeGitText(value) {
   return String(value || "")
-    .replace(/https?:\\/\\/[^/\\s@]+@/gi, "https://[redacted]@")
-    .replace(/(token|password|secret|api[_-]?key)=([^\\s&]+)/gi, "$1=[redacted]")
-    .replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]")
+    .replace(/https?:\/\/[^/\s@]+@/gi, "https://[redacted]@")
+    .replace(/(token|password|secret|api[_-]?key)=([^\s&]+)/gi, "$1=[redacted]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
     .slice(0, 200);
 }
 
