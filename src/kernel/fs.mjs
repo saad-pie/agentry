@@ -160,6 +160,57 @@ export function fsWrite(sessions, { session, path, content, encoding = "utf8" })
   }
 }
 
+export function fsMkdir(sessions, { session, path }) {
+  const resolved = resolveSessionPath(sessions, session, path);
+  const fd = openSessionDirectory(resolved.root, resolved.parts, { create: true });
+  try { fsyncSync(fd); return { created: true }; }
+  finally { closeSync(fd); }
+}
+
+export function fsStat(sessions, { session, path }) {
+  const resolved = resolveSessionPath(sessions, session, path);
+  if (!resolved.parts.length) {
+    const fd = openSessionDirectory(resolved.root, []);
+    try { return { type: "dir", size: null, mtime: fstatSync(fd).mtimeMs }; }
+    finally { closeSync(fd); }
+  }
+  const filename = resolved.parts.pop();
+  const parentFd = openSessionDirectory(resolved.root, resolved.parts);
+  try {
+    const target = procChild(parentFd, filename);
+    let stat;
+    try { stat = lstatSync(target); }
+    catch (error) { throw mapPathError(error, "file stat"); }
+    if (stat.isSymbolicLink()) throw fsError("SYMLINK_NOT_ALLOWED", "symbolic-link paths are not allowed");
+    if (stat.isDirectory()) {
+      const fd = openSync(target, DIRECTORY_FLAGS);
+      try {
+        const opened = fstatSync(fd);
+        if (!opened.isDirectory() || opened.dev !== stat.dev || opened.ino !== stat.ino) {
+          throw fsError("FILE_CHANGED", "directory changed during secure open");
+        }
+        return { type: "dir", size: null, mtime: opened.mtimeMs };
+      } finally { closeSync(fd); }
+    }
+    if (stat.isFile()) {
+      if (stat.nlink > 1) throw fsError("HARDLINK_NOT_ALLOWED", "hardlinked session files are not allowed");
+      const fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const opened = fstatSync(fd);
+        if (!opened.isFile() || opened.nlink > 1 || opened.dev !== stat.dev || opened.ino !== stat.ino) {
+          throw fsError("FILE_CHANGED", "file changed during secure stat");
+        }
+        return { type: "file", size: opened.size, mtime: opened.mtimeMs };
+      } finally { closeSync(fd); }
+    }
+    throw fsError("PATH_COMPONENT_INVALID", "path is not a regular file or directory");
+  } catch (error) {
+    throw mapPathError(error, "file stat");
+  } finally {
+    closeSync(parentFd);
+  }
+}
+
 export function fsList(sessions, { session, path = "." }) {
   const resolved = resolveSessionPath(sessions, session, path);
   const dirFd = openSessionDirectory(resolved.root, resolved.parts);
