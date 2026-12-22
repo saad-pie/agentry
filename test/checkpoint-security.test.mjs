@@ -21,5 +21,5 @@ test("checkpoint path allow-list rejects traversal and metadata paths", () => {
 test("checkpoint Git diagnostics redact credentials and bearer tokens", () => {
   const safe = safeGitText("failed https://user:password@gitlab.com/group/repo token=abc Bearer xyz");
   assert.doesNotMatch(safe, /password|token=abc|Bearer xyz/);
-  assert.match(safe, /https:\/\/[redacted]@gitlab.com/);
+  assert.ok(safe.includes("https://[redacted]@gitlab.com"));
 });
