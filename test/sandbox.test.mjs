@@ -25,6 +25,7 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
     cwd: root,
     env: { LANG: "C.UTF-8" },
     sessionRoot: root,
+    preserveFds: 1,
   });
   assert.equal(invocation.command, fake);
   assert.ok(invocation.args.includes("--unshare-all"));

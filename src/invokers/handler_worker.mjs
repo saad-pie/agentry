@@ -293,6 +293,7 @@ export async function runGeneratedHandler({
       cwd: sessionRecord.root,
       env: { LANG: "C.UTF-8" },
       stdio: ["pipe", "pipe", "pipe", "pipe"],
+      preserveFds: 1,
     });
 
     let stderr = "";

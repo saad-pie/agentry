@@ -66,7 +66,7 @@ function mapPath(value, root) {
   return value;
 }
 
-export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionRoot }) {
+export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionRoot, preserveFds = 0 }) {
   if (typeof cmd !== "string" || !cmd || !Array.isArray(args) || args.some(v => typeof v !== "string")) {
     throw sandboxError("VALIDATION_FAILED", "sandbox command and arguments are invalid");
   }
@@ -79,9 +79,10 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
 
   const bwrap = runtimePath();
   const argv = [
-    "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL", "--preserve-fds", "1",
+    "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
     "--dir", "/etc",
   ];
+  if (Number.isInteger(preserveFds) && preserveFds > 0) argv.push("--preserve-fds", String(preserveFds));
   for (const dir of SYSTEM_DIRS) {
     if (existsSync(dir)) argv.push("--ro-bind", dir, dir);
   }
@@ -143,8 +144,8 @@ export function ensureSandboxReady(sessionRoot) {
 
 export function spawnSandboxed(cmd, args, options = {}) {
   ensureSandboxReady(options.sessionRoot);
-  const invocation = buildSandboxInvocation({ cmd, args, cwd: options.cwd, env: options.env, sessionRoot: options.sessionRoot });
-  const { sessionRoot, env, ...spawnOptions } = options;
+  const invocation = buildSandboxInvocation({ cmd, args, cwd: options.cwd, env: options.env, sessionRoot: options.sessionRoot, preserveFds: options.preserveFds || 0 });
+  const { sessionRoot, env, preserveFds, ...spawnOptions } = options;
   return spawn(invocation.command, invocation.args, { ...spawnOptions, cwd: undefined, env: invocation.env });
 }
 
