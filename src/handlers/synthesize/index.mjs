@@ -3,17 +3,18 @@
 // The teaching handler. Given an approved candidate, produce a working
 // handler for the gap it fills.
 //
-// v0.15.29 — fill-in-the-blanks synthesis.
-// v0.17.4 — npm candidate support (readNpmPackage).
-// v0.17.5 — prompt says session starts empty.
-// v0.17.6 — ESM rule (wrong, corrected in v0.17.9).
-// v0.17.7 — cross-section spec consistency validator.
-// v0.17.8 — cross-step state via globalThis.
-// v0.17.9 — correct module-loading rule: dynamic import only.
-// v0.53.4 — moved from agentry.synthesize.mjs. That file is now a re-export.
+// v0.15.29 â fill-in-the-blanks synthesis.
+// v0.17.4 â npm candidate support (readNpmPackage).
+// v0.17.5 â prompt says session starts empty.
+// v0.17.6 â ESM rule (wrong, corrected in v0.17.9).
+// v0.17.7 â cross-section spec consistency validator.
+// v0.17.8 â cross-step state via globalThis.
+// v0.17.9 â correct module-loading rule: dynamic import only.
+// v0.53.4 â moved from agentry.synthesize.mjs. That file is now a re-export.
 
-import { writeFileSync, mkdirSync } from "node:fs";
+import { Buffer } from "node:buffer";
 import { join } from "node:path";
+import { ensurePrivateDirectory, writePrivateFile } from "../../util/private_file.mjs";
 import { getShape } from "../_shapes.mjs";
 import {
   HANDLERS_DIR, SEEDS_DIR, MODEL_CHAIN,
@@ -177,10 +178,10 @@ export default async function agentrySynthesize(input, ctx) {
       throw new Error("agentry.synthesize: skill candidate " + candidate.id + " has empty SKILL.md body (" + _why + "). Refusing to fabricate.");
     }
   }
-  // v0.31.10 — hard-fail when readCrate flagged the candidate as unusable.
+  // v0.31.10 â hard-fail when readCrate flagged the candidate as unusable.
   // Belt: readCrate sets rejected_reason. Suspenders: this catches anything
   // else with a blockers array. Emits candidate_rejected so the pipeline
-  // records the specific reason, then throws — candidate marked failed,
+  // records the specific reason, then throws â candidate marked failed,
   // gap re-opens, next candidate tried.
   if (facts && facts.rejected_reason) {
     events.emit("synthesize.candidate_rejected", {
@@ -189,10 +190,10 @@ export default async function agentrySynthesize(input, ctx) {
       blockers: facts.blockers || [facts.rejected_reason],
       categories: facts.categories || [],
     });
-    throw new Error("agentry.synthesize: candidate " + candidate.id + " rejected — " + String(facts.error || facts.rejected_reason).slice(0, 400));
+    throw new Error("agentry.synthesize: candidate " + candidate.id + " rejected â " + String(facts.error || facts.rejected_reason).slice(0, 400));
   }
 
-  // v0.56.44 — single-file langs (rust, go) use 1-step shape
+  // v0.56.44 â single-file langs (rust, go) use 1-step shape
   const _isSingleFileSource = candidate.source === "gomod" || candidate.source === "crates"
     || (facts && facts.source_kind === "go_module")
     || (facts && facts.source_kind === "rust_crate");
@@ -281,10 +282,10 @@ export default async function agentrySynthesize(input, ctx) {
   }
   if (spec.error) {
     events.emit("synthesize.refused", { proposal_id, candidate_id, reason: spec.error });
-    throw new Error("agentry.synthesize: LLM declined — " + spec.error);
+    throw new Error("agentry.synthesize: LLM declined â " + spec.error);
   }
 
-  // v0.19.3 — detect spec type early so validation branches correctly.
+  // v0.19.3 â detect spec type early so validation branches correctly.
   // A skill_wrapper spec has no glue (that is plan-only). Before this,
   // every skill spec failed the "missing capability.id or glue" check.
   const isSkillWrapper = spec.type === "skill_wrapper";
@@ -293,25 +294,25 @@ export default async function agentrySynthesize(input, ctx) {
     throw new Error("agentry.synthesize: spec missing capability.id");
   }
 
-  // v0.23.1 — namespace capability.id by candidate.
+  // v0.23.1 â namespace capability.id by candidate.
   // Reasoner's gap.wanted_id is the same across all candidates in a
   // proposal. When adopt expands candidates (npm:*, agentskills:*),
   // the LLM returns the same capability.id for each, causing handler
   // path collisions and silent overwrites. Derive from candidate.id
   // so every candidate writes a distinct handler file.
   {
-    // v0.31.4 — source-aware namespacing. Prior version stripped the
+    // v0.31.4 â source-aware namespacing. Prior version stripped the
     // source prefix, so `crates:topdf` and `npm:topdf` both became
-    // `topdf` — same graph node, and a trial failure for one retired
+    // `topdf` â same graph node, and a trial failure for one retired
     // the other. Now the source prefix is preserved:
     //   crates:topdf   -> crates_topdf
     //   npm:topdf      -> npm_topdf
     //   pypi:img2pdf   -> pypi_img2pdf
     //   pdf-lib-table  -> pdf-lib-table  (no source, unchanged)
-    // v0.56.13 — id_override wins. When ensure() calls us via mechanical path,
+    // v0.56.13 â id_override wins. When ensure() calls us via mechanical path,
     // it passes the caller's wanted_id so the adopted capability can be found
     // by checkAvailable(). Without this, mechanical produces npm_sharp while
-    // the caller polled for test.png_resize_vb1 — timeout guaranteed.
+    // the caller polled for test.png_resize_vb1 â timeout guaranteed.
     if (id_override && typeof id_override === "string" && id_override.trim()) {
       const _cleanOverride = id_override.trim().replace(/^gap:/, "").replace(/[^a-zA-Z0-9_.-]/g, "_").slice(0, 80);
       if (_cleanOverride && spec.capability.id !== _cleanOverride) {
@@ -454,7 +455,7 @@ export default async function agentrySynthesize(input, ctx) {
     }
   }
 
-  // v0.19.4 — glue is optional. Plan specs have it; skill_wrapper
+  // v0.19.4 â glue is optional. Plan specs have it; skill_wrapper
   // specs do not. Using spec.glue.pre_invoke directly threw a
   // "Cannot read properties of undefined" on every skill spec.
   const composedDeclared = new Set(
@@ -478,14 +479,14 @@ export default async function agentrySynthesize(input, ctx) {
     );
   }
 
-  mkdirSync(HANDLERS_DIR, { recursive: true });
-  mkdirSync(SEEDS_DIR, { recursive: true });
+  ensurePrivateDirectory(HANDLERS_DIR);
+  ensurePrivateDirectory(SEEDS_DIR);
 
   const handlerPath = join(HANDLERS_DIR, spec.capability.id + ".mjs");
   const seedPath = join(SEEDS_DIR, spec.capability.id + ".json");
 
-  // v0.56.54 — fast-fail if accept_spec.input is missing required accepts keys.
-  // Without this, trial runs with empty env vars → "Missing INPUT_PATH" after
+  // v0.56.54 â fast-fail if accept_spec.input is missing required accepts keys.
+  // Without this, trial runs with empty env vars â "Missing INPUT_PATH" after
   // 30s of synthesis. Better to fail in 1s and try the next candidate.
   if (!isSkillWrapper) {
     const _accepts = spec.capability.accepts || {};
@@ -501,20 +502,20 @@ export default async function agentrySynthesize(input, ctx) {
         capability_id: spec.capability.id,
         missing_input_keys: _missingIn,
       });
-      throw new Error("agentry.synthesize: accept_spec.input missing required keys: " + _missingIn.join(", ") + " — trial would fail");
+      throw new Error("agentry.synthesize: accept_spec.input missing required keys: " + _missingIn.join(", ") + " â trial would fail");
     }
   }
 
   autoFixtures(spec);
   const renderedHandler = isSkillWrapper ? renderSkillHandler(spec) : renderHandler(spec);
-  writeFileSync(handlerPath, renderedHandler);
+  writePrivateFile(handlerPath, renderedHandler, { rootDirectory: HANDLERS_DIR });
 
-  // v0.24.0 — pre-flight validation. Catch syntax errors before
+  // v0.24.0 â pre-flight validation. Catch syntax errors before
   // declaring synthesize_completed. Prior versions let broken handlers
   // reach trial, where the error surfaced 60s later as "kernel exited 1".
   {
     const lang = spec.kernel_language === "python" ? "python" : "node";
-    // v0.56.47 — extract ONLY the KERNEL_SCRIPT string. Every rendered .mjs
+    // v0.56.47 â extract ONLY the KERNEL_SCRIPT string. Every rendered .mjs
     // contains "await import(...)" and "const CAP_ID = ..." boilerplate, so
     // running the language-mismatch regexes on the whole file rejected 100%
     // of Python capabilities. Extract just the plan code.
@@ -547,9 +548,9 @@ export default async function agentrySynthesize(input, ctx) {
     }
   }
 
-  writeFileSync(seedPath, JSON.stringify(renderSeed(spec, handlerPath), null, 2));
+  writePrivateFile(seedPath, JSON.stringify(renderSeed(spec, handlerPath), null, 2), { rootDirectory: SEEDS_DIR });
 
-  // v0.58.5b — mark the synth session as prepared for this capId so trial's
+  // v0.58.5b â mark the synth session as prepared for this capId so trial's
   // prepareSession skips reinstall. Prior version saved ~0s because the
   // PREPARE_KEY was never set; trial reinstalled the same package every time.
   try {
@@ -566,7 +567,7 @@ export default async function agentrySynthesize(input, ctx) {
     events.emit("synthesize.prepare_mark_failed", { capability_id: spec.capability.id, error: String(e.message || "").slice(0, 200) });
   }
 
-  // v0.56.33 — native skill write. For skill_wrapper specs, also drop the
+  // v0.56.33 â native skill write. For skill_wrapper specs, also drop the
   // SKILL.md into DSH's agents-skills directory. DSH discovers it live (file
   // watcher, no restart) and users get /skillname in the UI. Same skill, two
   // invocation paths: agentry via ctx.invoke, or DSH UI via /skillname.
@@ -576,7 +577,7 @@ export default async function agentrySynthesize(input, ctx) {
         ? join(process.env.DSH_AGENTS_HOME, "skills")
         : join(process.env.HOME || "/tmp/home", ".agents", "skills");
       const _skillDir = join(_agentsDir, String(spec.capability.id).replace(/[^a-zA-Z0-9_.-]/g, "_"));
-      mkdirSync(_skillDir, { recursive: true });
+      ensurePrivateDirectory(_agentsDir);
       const _fm = spec.skill.frontmatter || {};
       const _frontmatter = [
         "---",
@@ -585,7 +586,7 @@ export default async function agentrySynthesize(input, ctx) {
         "---",
         "",
       ].join("\n");
-      writeFileSync(join(_skillDir, "SKILL.md"), _frontmatter + String(spec.skill.body));
+      writePrivateFile(join(_skillDir, "SKILL.md"), _frontmatter + String(spec.skill.body), { rootDirectory: _agentsDir });
       events.emit("synthesize.skill_md_written", {
         capability_id: spec.capability.id,
         path: join(_skillDir, "SKILL.md"),
