@@ -297,6 +297,9 @@ test("worker event payloads redact secrets and bound nested data", async () => {
   assert.equal(safe.nested.password, "[redacted]");
   assert.equal(safe.nested.note, "ordinary");
   assert.equal(safe.message.includes("abc.def.ghi"), false);
+  const prototypePayload = sanitizeWorkerEventPayload(JSON.parse("{\"__proto__\":{\"polluted\":true},\"ok\":1}"));
+  assert.equal(Object.getPrototypeOf(prototypePayload), null);
+  assert.equal(Object.hasOwn(prototypePayload, "__proto__"), true);
   assert.equal(sanitizeWorkerEventPayload({ deep: { deeper: { value: { x: { y: { z: 1 } } } } } }).deep.deeper.value.x.y.z, "[depth-limited]");
 });
 

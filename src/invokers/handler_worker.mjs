@@ -213,9 +213,10 @@ export function sanitizeWorkerEventPayload(value, depth = 0) {
   if (value === null || typeof value === "boolean" || typeof value === "number") return value;
   if (Array.isArray(value)) return value.slice(0, 64).map(item => sanitizeWorkerEventPayload(item, depth + 1));
   if (value && typeof value === "object") {
-    const output = {};
+    const output = Object.create(null);
     for (const [key, item] of Object.entries(value).slice(0, 64)) {
-      output[key] = /(?:secret|token|password|authorization|api[_-]?key|private[_-]?key)/i.test(key)
+      const safeKey = key.slice(0, 128);
+      output[safeKey] = /(?:secret|token|password|authorization|api[_-]?key|private[_-]?key)/i.test(safeKey)
         ? "[redacted]"
         : sanitizeWorkerEventPayload(item, depth + 1);
     }
