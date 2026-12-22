@@ -7,10 +7,9 @@
 // (HTTP, MCP, browser, shell) ultimately either calls out to another process
 // or delegates here. This is the floor.
 
-import { pathToFileURL } from "node:url";
-import { resolve } from "node:path";
 import { errors } from "../errors.mjs";
 import { registerInvoker } from "../invoke.mjs";
+import { handlerIsolationError } from "./handler_policy.mjs";
 
 /**
  * A handler is: async (input, ctx) → { output, cost? } | throws
@@ -28,19 +27,12 @@ export function listHandlers() {
 }
 
 /**
- * Dynamically load a handler module from disk.
- * Used by discovery: when a new capability arrives that is a JS module,
- * we load it and register its handler under the capability's id.
+ * Generated handler modules are untrusted code. They must never be imported
+ * into the Agentry application process. A dedicated isolated executor is
+ * required before a handler_file can be run.
  */
 export async function loadHandlerFromFile(id, filePath) {
-  const abs = resolve(filePath);
-  const mod = await import(pathToFileURL(abs).href + `?v=${Date.now()}`);
-  const fn = mod.default || mod.handler;
-  if (typeof fn !== "function") {
-    throw errors.invalidSpec(id, `module ${filePath} must export default or named 'handler'`);
-  }
-  registerHandler(id, fn);
-  return id;
+  throw handlerIsolationError(id, filePath);
 }
 
 // ---- the invoker function itself ----
@@ -56,26 +48,13 @@ async function inProcessJsInvoker(cap, input, context) {
   // `handler_file` pointer, load it on first miss and cache it.
   // After the first invoke, this is a plain map lookup.
   if (!fn && typeof cap.handler_file === "string" && cap.handler_file.length > 0) {
-    try {
-      await loadHandlerFromFile(handlerId, cap.handler_file);
-      fn = HANDLERS.get(handlerId);
-      context.events?.emit("invoker.lazy_loaded_handler", {
-        capability_id: cap.id,
-        handler_id: handlerId,
-        handler_file: cap.handler_file,
-      });
-    } catch (e) {
-      context.events?.emit("invoker.lazy_load_failed", {
-        capability_id: cap.id,
-        handler_id: handlerId,
-        handler_file: cap.handler_file,
-        error: e.message,
-      });
-      throw errors.invalidSpec(
-        cap.id,
-        `handler_file load failed for "${handlerId}" (${cap.handler_file}): ${e.message}`
-      );
-    }
+    const error = handlerIsolationError(cap.id, cap.handler_file);
+    context.events?.emit("invoker.handler_isolation_required", {
+      capability_id: cap.id,
+      handler_id: handlerId,
+      error_code: error.code,
+    });
+    throw error;
   }
   // ── END BATCH 14 ─────────────────────────────────────────────
 

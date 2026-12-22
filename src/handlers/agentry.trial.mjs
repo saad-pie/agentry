@@ -30,6 +30,18 @@ export default async function agentryTrial(input, ctx) {
   if (!handler_path) throw new Error("agentry.trial requires handler_path");
   if (typeof ctx.invoke !== "function") throw new Error("agentry.trial requires ctx.invoke");
 
+  // Never import synthesized code into the trusted Agentry process. Trials
+  // stay fail-closed until the isolated handler executor is installed.
+  if (typeof ctx.executeIsolatedHandler !== "function") {
+    const error = new Error("HANDLER_ISOLATION_UNAVAILABLE: generated handler trials require the isolated executor");
+    error.code = "HANDLER_ISOLATION_UNAVAILABLE";
+    ctx.events?.emit("trial.isolation_unavailable", { capability_id, handler_path, error_code: error.code });
+    return {
+      output: { ok: false, phase: "isolation", error_code: error.code, error: error.message },
+      cost: { time_ms: 0 },
+    };
+  }
+
   const started = Date.now();
   const { graph, events } = ctx;
   const trialSession = session || `trial_${capability_id.replace(/[^a-z0-9_.-]/gi, "_")}_${Date.now().toString(36)}`;
