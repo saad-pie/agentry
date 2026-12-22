@@ -51,6 +51,8 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
   assert.equal(invocation.env.TMPDIR, "/tmp");
   const limits = invocation.args.find(value => value.includes("ulimit -t 300"));
   assert.ok(limits);
+  assert.ok(limits.includes("umask 077"));
+  assert.ok(limits.includes("ulimit -c 0"));
   assert.ok(limits.includes("ulimit -v 2097152"));
   assert.ok(limits.includes("ulimit -u 128"));
   assert.ok(limits.includes("ulimit -n 256"));
