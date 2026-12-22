@@ -52,10 +52,24 @@ test("worker capability grants are explicit and limited to the supported bridge"
     }),
     error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
+  assert.deepEqual(
+    Array.from(validateWorkerCapabilityGrants({
+      id: "plan.composed", kind: "tool",
+      requires: { capability: ["agentry.os", "helper.fetch", "helper.parse"] },
+    })).sort(),
+    ["agentry.os", "helper.fetch", "helper.parse"]
+  );
   assert.throws(
     () => validateWorkerCapabilityGrants({
-      id: "plan.external", kind: "tool",
-      requires: { capability: ["agentry.os", "discovery.web_search"] },
+      id: "plan.missing-os", kind: "tool",
+      requires: { capability: ["helper.fetch"] },
+    }),
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
+  );
+  assert.throws(
+    () => validateWorkerCapabilityGrants({
+      id: "plan.invalid-grant", kind: "tool",
+      requires: { capability: ["agentry.os", 42] },
     }),
     error => error.code === "HANDLER_CAPABILITY_DENIED"
   );

@@ -8,7 +8,7 @@ import {
 import { createInterface } from "node:readline";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
-import { pathToFileURL, fileURLToPath } from "node:url";
+import { fileURLToPath } from "node:url";
 import { spawnSandboxed } from "../kernel/sandbox.mjs";
 import { SessionStore } from "../kernel/sessions.mjs";
 import { HANDLERS_DIR } from "../handlers/synthesize/config.mjs";
@@ -86,17 +86,18 @@ input.on("line", line => {
 });
 `;
 
-const WORKER_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat"]);
-
 export function validateWorkerCapabilityGrants(capability) {
-  const declared = Array.isArray(capability?.requires?.capability) ? capability.requires.capability : [];
-  const unsupported = declared.filter(id => !WORKER_CAPABILITIES.has(id));
-  if (unsupported.length) {
-    throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requests unsupported capabilities: " + unsupported.slice(0, 8).join(", "));
+  const declared = capability?.requires?.capability;
+  if (!Array.isArray(declared) || declared.length > 64
+      || declared.some(id => typeof id !== "string" || !id.trim() || id.length > 256)) {
+    throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler capability grants must be a bounded list of capability IDs");
   }
   const allowed = new Set(declared);
-  if (capability?.kind === "agent_skill" && (!allowed.has("agentry.os") || !allowed.has("llm.openai_compat"))) {
-    throw workerError("HANDLER_CAPABILITY_DENIED", "agent_skill requires explicit agentry.os and llm.openai_compat grants");
+  if (!allowed.has("agentry.os")) {
+    throw workerError("HANDLER_CAPABILITY_DENIED", "generated handlers require an explicit agentry.os grant");
+  }
+  if (capability?.kind === "agent_skill" && !allowed.has("llm.openai_compat")) {
+    throw workerError("HANDLER_CAPABILITY_DENIED", "agent_skill requires an explicit llm.openai_compat grant");
   }
   return allowed;
 }
@@ -272,33 +273,6 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
   }
 
   throw workerError("HANDLER_RPC_DENIED", "unknown generated-handler RPC method");
-}
-
-function stageTrustedSkillRunner(sessionRoot) {
-  const sourcePath = fileURLToPath(new URL("../runtime/skill_runner.mjs", import.meta.url));
-  const sourceStat = lstatSync(sourcePath);
-  if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.size > MAX_HANDLER_BYTES) {
-    throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner is not a regular bounded file");
-  }
-  const sourceFd = openSync(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    if (!fstatSync(sourceFd).isFile()) throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner changed during staging");
-    const source = readFileSync(sourceFd);
-    const stageDir = join(sessionRoot, ".agentry-generated");
-    try { mkdirSync(stageDir, { mode: 0o700 }); }
-    catch (error) { if (error?.code !== "EEXIST") throw error; }
-    const stageStat = lstatSync(stageDir);
-    if (stageStat.isSymbolicLink() || !stageStat.isDirectory()) {
-      throw workerError("HANDLER_WORKSPACE_INVALID", "generated-handler workspace is not a real directory");
-    }
-    const stagedPath = join(stageDir, "skill-runner-" + randomBytes(12).toString("hex") + ".mjs");
-    const stagedFd = openSync(stagedPath, "wx", 0o600);
-    try { writeFileSync(stagedFd, source); }
-    finally { closeSync(stagedFd); }
-    return stagedPath;
-  } finally {
-    closeSync(sourceFd);
-  }
 }
 
 export async function runGeneratedHandler({
