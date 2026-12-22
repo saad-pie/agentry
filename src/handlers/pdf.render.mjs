@@ -79,7 +79,7 @@ async function run(input, ctx, opts = {}) {
   const r = await ctx.invoke("agentry.os", {
     action: "python.run",
     session,
-    code: pyScript(md, title, outPath),
+    code: pyScript(md, title, normalizedPath),
     timeout_ms: 60000,
   }, {  by: CAP_ID });
 
