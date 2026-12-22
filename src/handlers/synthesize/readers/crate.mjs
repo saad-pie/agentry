@@ -17,10 +17,11 @@ export async function readCrate(candidate, deps) {
 
   try {
     const script = [
-      "import json, urllib.request",
+      "import json, urllib.request, urllib.parse",
+      "CRATE_NAME = " + JSON.stringify(crateName),
       "out = {}",
       "try:",
-      "    req = urllib.request.Request('https://crates.io/api/v1/crates/" + crateName + "', headers={'User-Agent':'agentry/0.31'})",
+      "    req = urllib.request.Request('https://crates.io/api/v1/crates/' + urllib.parse.quote(CRATE_NAME, safe=''), headers={'User-Agent':'agentry/0.31'})",
       "    with urllib.request.urlopen(req, timeout=15) as r:",
       "        d = json.load(r)",
       "    c = d.get('crate', {})",

@@ -41,9 +41,10 @@ export async function readPyPiPackage(candidate, deps) {
 
   try {
     const metaScript = [
-      "import json, urllib.request",
+      "import json, urllib.request, urllib.parse",
+      "PKG_NAME = " + JSON.stringify(pkgName),
       "try:",
-      "    req = urllib.request.Request('https://pypi.org/pypi/" + pkgName + "/json', headers={'User-Agent':'agentry/0.24'})",
+      "    req = urllib.request.Request('https://pypi.org/pypi/' + urllib.parse.quote(PKG_NAME, safe='') + '/json', headers={'User-Agent':'agentry/0.24'})",
       "    with urllib.request.urlopen(req, timeout=15) as r:",
       "        d = json.load(r)",
       "    info = d.get('info', {})",

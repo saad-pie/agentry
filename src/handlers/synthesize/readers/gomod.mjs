@@ -17,17 +17,18 @@ export async function readGoModule(candidate, deps) {
 
   try {
     const script = [
-      "import json, urllib.request",
+      "import json, urllib.request, urllib.parse",
+      "MOD_PATH = " + JSON.stringify(modPath),
       "out = {}",
       "try:",
-      "    req = urllib.request.Request('https://proxy.golang.org/" + modPath + "/@latest', headers={'User-Agent':'agentry/0.31'})",
+      "    req = urllib.request.Request('https://proxy.golang.org/' + urllib.parse.quote(MOD_PATH, safe='/!') + '/@latest', headers={'User-Agent':'agentry/0.31'})",
       "    with urllib.request.urlopen(req, timeout=15) as r:",
       "        d = json.load(r)",
       "    out['version'] = d.get('Version', '')",
       "except Exception as e:",
       "    out['proxy_error'] = str(e)",
-      "if 'github.com' in '" + modPath + "':",
-      "    parts = '" + modPath + "'.rstrip('/').split('github.com/')[-1].split('/')",
+      "if 'github.com' in MOD_PATH:",
+      "    parts = MOD_PATH.rstrip('/').split('github.com/')[-1].split('/')",
       "    if len(parts) >= 2:",
       "        for branch in ['main', 'master']:",
       "            url = 'https://raw.githubusercontent.com/' + parts[0] + '/' + parts[1] + '/' + branch + '/README.md'",
@@ -57,7 +58,7 @@ export async function readGoModule(candidate, deps) {
   // Fetch the pkg.go.dev page and extract function/type signatures.
   if (!facts.readme) {
     try {
-      const docUrl = "https://pkg.go.dev/" + modPath;
+      const docUrl = "https://pkg.go.dev/" + encodeURIComponent(modPath).replace(/%2F/gi, "/");
       const docRes = await fetch(docUrl, {
         headers: { "user-agent": "agentry/0.56" },
         signal: AbortSignal.timeout(15000),
