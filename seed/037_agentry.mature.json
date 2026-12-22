@@ -8,7 +8,8 @@
     "capability_id": "string",
     "rubric": "string",
     "probe_input": { "type": "object", "optional": true },
-    "model_tier": { "type": "string", "optional": true }
+    "model_tier": { "type": "string", "optional": true },
+    "session": { "type": "string", "optional": true }
   },
   "produces": {
     "matured": "boolean",
@@ -17,6 +18,6 @@
     "v1_quality": "object",
     "v2_quality": "object"
   },
-  "requires": { "npm": [], "pip": [], "post_install": null, "capability": [] },
+  "requires": { "npm": [], "pip": [], "post_install": null, "capability": ["agentry.os"] },
   "source": "hand-written:maturation"
 }
