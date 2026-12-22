@@ -65,7 +65,8 @@ export function safeCheckpointPaths(paths) {
       || value === "agentry/events.jsonl"
       || value === "agentry-synthesized"
       || value.startsWith("agentry-synthesized/");
-    if (!value || value.startsWith("/") || value.split("/").some(part => part === "." || part === "..")
+    const parts = value.split("/");
+    if (!value || value.startsWith("/") || parts.some(part => !part || part === "." || part === ".." || part === ".git")
         || value.includes(String.fromCharCode(92)) || !allowed) {
       const error = new Error("checkpoint: refusing path outside the runtime-state allow-list");
       error.code = "CHECKPOINT_PATH_DENIED";
