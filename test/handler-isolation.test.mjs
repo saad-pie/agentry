@@ -77,10 +77,10 @@ test("worker capability grants are explicit and limited to the supported bridge"
   assert.throws(
     () => validateWorkerCapabilityGrants({
       id: "plan.privileged", kind: "tool",
-      requires: { capability: ["agentry.os", "helper.admin"] },
+      requires: { capability: ["agentry.os", "agentry.admin"] },
     }, { getCapability: id => ({
       id, kind: "tool", invoked_via: "invoker.in_process_js",
-      handler_file: "/app/src/handlers/generated/helper.admin.mjs",
+      handler_file: "/app/src/handlers/generated/admin.mjs",
     }) }),
     error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
