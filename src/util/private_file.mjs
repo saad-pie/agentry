@@ -40,6 +40,11 @@ export function ensurePrivateDirectory(directory) {
 
 function assertExistingPrivateDirectory(directory) {
   const absolute = resolve(directory);
+  if (absolute === sep) {
+    const error = new Error("filesystem root cannot be used as private storage");
+    error.code = "STORAGE_PATH_INVALID";
+    throw error;
+  }
   let current = sep;
   for (const part of absolute.split(sep).filter(Boolean)) {
     current = join(current, part);
@@ -73,15 +78,16 @@ export function readPrivateFile(filePath, {
       throw error;
     }
   }
-  assertExistingPrivateDirectory(dirname(target));
+  const parent = dirname(target);
   if (root) {
-    const parentRel = relative(root, dirname(target));
+    const parentRel = relative(root, parent);
     if (parentRel === ".." || parentRel.startsWith(".." + sep) || isAbsoluteRelative(parentRel)) {
       const error = new Error("private file parent escapes its configured storage directory");
       error.code = "STORAGE_PATH_DENIED";
       throw error;
     }
   }
+  assertExistingPrivateDirectory(parent);
   if (!Number.isInteger(constants.O_NOFOLLOW)) {
     const error = new Error("filesystem does not support O_NOFOLLOW for private file reads");
     error.code = "STORAGE_NOFOLLOW_UNAVAILABLE";
@@ -90,14 +96,14 @@ export function readPrivateFile(filePath, {
   let fd;
   try {
     const linkStat = lstatSync(target);
-    if (linkStat.isSymbolicLink() || !linkStat.isFile() || linkStat.size > maxBytes) {
+    if (linkStat.isSymbolicLink() || !linkStat.isFile() || linkStat.nlink > 1 || linkStat.size > maxBytes) {
       const error = new Error("private file must be a regular bounded non-symlink file");
       error.code = "FILE_READ_FAILED";
       throw error;
     }
     fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
     const opened = fstatSync(fd);
-    if (!opened.isFile() || opened.size > maxBytes) {
+    if (!opened.isFile() || opened.nlink > 1 || opened.size > maxBytes) {
       const error = new Error("private file changed or exceeds its size limit");
       error.code = "FILE_READ_FAILED";
       throw error;
