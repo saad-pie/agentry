@@ -15,6 +15,7 @@ import { ProcStore } from "./procs.mjs";
 import { createDshMcpAuthenticator } from "../mcp/dsh_auth.mjs";
 import { createRequestLimiter } from "../request_limiter.mjs";
 import { createRateLimiter } from "../rate_limiter.mjs";
+import { canPrincipalUseKernel } from "./authorization.mjs";
 
 
 const PORT = Number(process.env.AGENTRY_KERNEL_PORT || 7864);
@@ -127,11 +128,7 @@ const server = createServer(async (req, res) => {
     return send(res, 401, { error: { code: "UNAUTHORIZED", message: "valid DSH identity assertion required" } });
   }
   const tenantId = principal.tenant_id;
-  const privileged = principal.roles.some(role => ["owner", "admin", "service"].includes(role));
-  const grantedMember = principal.roles.includes("member")
-    && typeof principal.capability_id === "string"
-    && principal.allowed_services.includes(principal.capability_id);
-  if (!privileged && !grantedMember) {
+  if (!canPrincipalUseKernel(principal)) {
     return send(res, 403, { error: { code: "FORBIDDEN", message: "principal role or capability grant cannot access the kernel API" } });
   }
   const clientKey = JSON.stringify([
