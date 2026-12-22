@@ -195,10 +195,10 @@ export class Runtime {
   invoke(capabilityId, input, context = {}) {
     return invoke(this.deps, capabilityId, input, context);
   }
-  createWatch(spec) {
-    return this.invoke("watcher.polling", spec, { tenant: "local", by: "runtime" });
+  createWatch(spec, context = {}) {
+    return this.invoke("watcher.polling", spec, { ...context, by: "runtime" });
   }
-  notify(spec, channel = "notify.console") {
-    return this.invoke(channel, spec, { tenant: "local", by: "runtime" });
+  notify(spec, channel = "notify.console", context = {}) {
+    return this.invoke(channel, spec, { ...context, by: "runtime" });
   }
 }
