@@ -297,5 +297,5 @@ test("worker event payloads redact secrets and bound nested data", async () => {
   assert.equal(safe.nested.password, "[redacted]");
   assert.equal(safe.nested.note, "ordinary");
   assert.equal(safe.message.includes("abc.def.ghi"), false);
-  assert.equal(sanitizeWorkerEventPayload({ deep: { deeper: { value: { x: { y: { z: 1 } } } } } }).deep.deeper.value.x.y, "[depth-limited]");
+  assert.equal(sanitizeWorkerEventPayload({ deep: { deeper: { value: { x: { y: { z: 1 } } } } } }).deep.deeper.value.x.y.z, "[depth-limited]");
 });
