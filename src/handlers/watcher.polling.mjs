@@ -6,6 +6,12 @@ const watches = new Map();
 export function getWatches() { return watches; }
 export function clearWatches() { watches.clear(); }
 
+export function canCreateBackgroundWatch(principal, context = {}) {
+  if (!principal) return context.tenant == null || context.tenant === "local";
+  return Array.isArray(principal.roles)
+    && principal.roles.some(role => ["owner", "admin", "service"].includes(role));
+}
+
 const REASON_SEP = "::";
 
 // reason format: "<gap.id>::<source>" (new)
@@ -21,6 +27,11 @@ function extractGapId(reason) {
 
 export default async function watcherPolling(input, ctx) {
   const { source, query, interval_ms, dedupe_key, on_new, reason } = input || {};
+  if (!canCreateBackgroundWatch(ctx.principal, ctx)) {
+    const error = new Error("background watches are system-wide; owner, admin or service authorization is required");
+    error.code = "PERMISSION_DENIED";
+    throw error;
+  }
   if (!source) throw new Error("watcher.polling requires source (a discovery capability id)");
   if (!query) throw new Error("watcher.polling requires query");
   if (!interval_ms || interval_ms < 1000) throw new Error("watcher.polling requires interval_ms >= 1000");
@@ -35,7 +46,9 @@ export default async function watcherPolling(input, ctx) {
     id, kind: "watch_instance",
     source, query, interval_ms, dedupe_key, on_new,
     seen_ids: [], last_poll_at: null, last_error: null,
-    created_by: ctx.task_id || "agentry.runtime",
+    created_by: ctx.principal?.user_id || ctx.task_id || "agentry.runtime",
+    created_by_tenant_id: ctx.principal?.tenant_id || "local",
+    tenant_id: "local",
     reason: reason || "unspecified",
     created_at: Date.now(), updated_at: Date.now(),
   };
@@ -69,7 +82,7 @@ export async function pollWatch(deps, watch) {
 
   try {
     const result = await invoke(deps, watch.source, { query: watch.query, limit: 30 }, {
-      task_id: null,  by: "runtime",
+      tenant: "local", task_id: null, by: "runtime",
     });
     if (result.ok && Array.isArray(result.output?.candidates)) {
       candidates = result.output.candidates;
