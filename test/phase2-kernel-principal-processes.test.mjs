@@ -93,3 +93,32 @@ test("shell processes are isolated by tenant and user", async t => {
   assert.equal(shell.list(alice, { session: "default" }).processes.length, 1);
   assert.equal(shell.list(bob, { session: "default" }).processes.length, 0);
 });
+
+test("kernel process stores terminate owned process trees during graceful shutdown", async t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-kernel-shutdown-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sessions = new SessionStore({ root });
+  const owner = sessions.forPrincipal({ tenant_id: "tenant-a", user_id: "owner" });
+  owner.create({ id: "default" });
+  const shell = new ShellStore();
+  const shellProc = shell.spawn(owner, {
+    session: "default",
+    cmd: process.execPath,
+    args: ["-e", "setTimeout(() => {}, 30000)"],
+    timeout_ms: 30000,
+  });
+  const procs = new ProcStore();
+  const longProc = procs.start(owner, {
+    session: "default",
+    cmd: process.execPath,
+    args: ["-e", "setTimeout(() => {}, 30000)"],
+  });
+  const [shellResult, procResult] = await Promise.all([
+    shell.shutdown({ graceMs: 100 }),
+    procs.shutdown({ graceMs: 100 }),
+  ]);
+  assert.equal(shellResult.remaining, 0);
+  assert.equal(procResult.remaining, 0);
+  assert.equal(shell.read(owner, { session: "default", pid: shellProc.pid }).done, true);
+  assert.ok(["exited", "errored"].includes(procs.status(owner, { session: "default", proc_id: longProc.proc_id }).state));
+});

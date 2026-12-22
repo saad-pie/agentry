@@ -193,5 +193,23 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
-process.on("SIGTERM", () => { server.close(() => process.exit(0)); });
-process.on("SIGINT",  () => { server.close(() => process.exit(0)); });
+let shutdownPromise;
+async function shutdown(signal) {
+  if (shutdownPromise) return shutdownPromise;
+  shutdownPromise = (async () => {
+    console.log("[kernel] graceful shutdown requested:", signal);
+    await new Promise(resolve => server.close(resolve));
+    const [shellResult, procResult] = await Promise.all([
+      shell.shutdown(),
+      procs.shutdown(),
+    ]);
+    console.log("[kernel] shutdown process cleanup:", JSON.stringify({
+      shell: shellResult,
+      long_running: procResult,
+    }));
+    process.exit(0);
+  })();
+  return shutdownPromise;
+}
+process.on("SIGTERM", () => { void shutdown("SIGTERM"); });
+process.on("SIGINT", () => { void shutdown("SIGINT"); });

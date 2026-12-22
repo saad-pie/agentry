@@ -224,6 +224,26 @@ export class ShellStore {
     };
   }
 
+  async shutdown({ graceMs = 1500 } = {}) {
+    const active = Array.from(this.processes.values()).filter(rec => !rec.done);
+    for (const rec of active) {
+      if (rec.timeout) clearTimeout(rec.timeout);
+      signalProcessTree(rec.child, "SIGTERM");
+    }
+    const deadline = Date.now() + Math.max(100, Math.min(10_000, Number(graceMs) || 1500));
+    while (active.some(rec => !rec.done) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    for (const rec of active) {
+      if (!rec.done) signalProcessTree(rec.child, "SIGKILL");
+    }
+    const killDeadline = Date.now() + 500;
+    while (active.some(rec => !rec.done) && Date.now() < killDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    return { terminated: active.filter(rec => rec.done).length, remaining: active.filter(rec => !rec.done).length };
+  }
+
   reap(now = Date.now()) {
     // Kill any process alive longer than 10 minutes. Called periodically
     // by the server to bound total resource use.

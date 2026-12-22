@@ -33,6 +33,28 @@ export class ProcStore {
       .map(p => sessionOwnershipKey({ session: p.session, tenant_id: p.tenant_id, user_id: p.user_id })));
   }
 
+  async shutdown({ graceMs = 1500 } = {}) {
+    const active = Array.from(this.procs.values()).filter(rec => !["exited", "errored", "restart_limit_reached"].includes(rec.state));
+    for (const rec of active) {
+      rec.restart = "no";
+      if (rec.restartTimer) clearTimeout(rec.restartTimer);
+      rec.restartTimer = null;
+      rec.state = "stopping";
+      if (rec.child) signalProcessTree(rec.child, "SIGTERM");
+    }
+    const deadline = Date.now() + Math.max(100, Math.min(10_000, Number(graceMs) || 1500));
+    const finished = rec => ["exited", "errored", "restart_limit_reached"].includes(rec.state);
+    while (active.some(rec => !finished(rec)) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    for (const rec of active) if (!finished(rec) && rec.child) signalProcessTree(rec.child, "SIGKILL");
+    const killDeadline = Date.now() + 500;
+    while (active.some(rec => !finished(rec)) && Date.now() < killDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    return { terminated: active.filter(finished).length, remaining: active.filter(rec => !finished(rec)).length };
+  }
+
   reap(now = Date.now()) {
     const limitMs = 10 * 60 * 1000;
     for (const rec of this.procs.values()) {
