@@ -10,7 +10,7 @@
 import { errors } from "../errors.mjs";
 import { registerInvoker } from "../invoke.mjs";
 import { handlerIsolationError } from "./handler_policy.mjs";
-import { runGeneratedHandler, validateWorkerRequirements } from "./handler_worker.mjs";
+import { runGeneratedHandler, validateWorkerRequirements, resolveGeneratedSessionId } from "./handler_worker.mjs";
 
 /**
  * A handler is: async (input, ctx) → { output, cost? } | throws
@@ -92,7 +92,7 @@ async function inProcessJsInvoker(cap, input, context) {
   if (generatedHandler) {
     try {
       validateWorkerRequirements(cap, context.graph);
-      const prepSession = input?.session || (cap.id + "-default");
+      const prepSession = resolveGeneratedSessionId(input?.session, cap.id);
       const { prepareSession } = await import("../runtime/installer.mjs");
       await prepareSession(
         { graph: context.graph, events: context.events, invoke: context.invoke, principal: context.principal },

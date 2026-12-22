@@ -166,3 +166,15 @@ test("worker grants include transitive declared dependencies but reject host ins
     error => error.code === "COMPOSED_DEPENDENCY_MISSING"
   );
 });
+
+test("generated worker session ids are validated before workspace access", async () => {
+  const { resolveGeneratedSessionId } = await import("../src/invokers/handler_worker.mjs");
+  assert.equal(resolveGeneratedSessionId(undefined, "skill.one"), "skill.one-default");
+  assert.equal(resolveGeneratedSessionId("session_123", "skill.one"), "session_123");
+  for (const value of ["/tmp/escape", "../other", "bad session", "x".repeat(129), {}]) {
+    assert.throws(
+      () => resolveGeneratedSessionId(value, "skill.one"),
+      error => error.code === "INVALID_REQUEST"
+    );
+  }
+});
