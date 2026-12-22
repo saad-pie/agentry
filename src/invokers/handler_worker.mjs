@@ -86,6 +86,21 @@ input.on("line", line => {
 });
 `;
 
+const WORKER_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat"]);
+
+export function validateWorkerCapabilityGrants(capability) {
+  const declared = Array.isArray(capability?.requires?.capability) ? capability.requires.capability : [];
+  const unsupported = declared.filter(id => !WORKER_CAPABILITIES.has(id));
+  if (unsupported.length) {
+    throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requests unsupported capabilities: " + unsupported.slice(0, 8).join(", "));
+  }
+  const allowed = new Set(declared);
+  if (capability?.kind === "agent_skill" && (!allowed.has("agentry.os") || !allowed.has("llm.openai_compat"))) {
+    throw workerError("HANDLER_CAPABILITY_DENIED", "agent_skill requires explicit agentry.os and llm.openai_compat grants");
+  }
+  return allowed;
+}
+
 function workerError(code, message, cause) {
   const error = new Error(message);
   error.code = code;
@@ -260,16 +275,7 @@ export async function runGeneratedHandler({
     const workspacePath = "/workspace/.agentry-generated/" + basename(stagedPath);
     const workspaceSkillRunner = stagedSkillRunner ? "/workspace/.agentry-generated/" + basename(stagedSkillRunner) : null;
 
-    const declared = Array.isArray(capability.requires?.capability) ? capability.requires.capability : [];
-    const supported = new Set(["agentry.os", "llm.openai_compat"]);
-    const unsupported = declared.filter(id => !supported.has(id));
-    if (unsupported.length) {
-      throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requests unsupported capabilities: " + unsupported.slice(0, 8).join(", "));
-    }
-    const allowed = new Set(declared);
-    if (capability.kind === "agent_skill" && (!allowed.has("agentry.os") || !allowed.has("llm.openai_compat"))) {
-      throw workerError("HANDLER_CAPABILITY_DENIED", "agent_skill requires explicit agentry.os and llm.openai_compat grants");
-    }
+    const allowed = validateWorkerCapabilityGrants(capability);
 
     const publicCapability = {
       id: capability.id,

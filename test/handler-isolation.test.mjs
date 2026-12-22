@@ -28,3 +28,28 @@ test("isolated worker validates capability and execution mode before touching fi
     error => error.code === "VALIDATION_FAILED"
   );
 });
+
+test("worker capability grants are explicit and limited to the supported bridge", async () => {
+  const { validateWorkerCapabilityGrants } = await import("../src/invokers/handler_worker.mjs");
+  assert.deepEqual(
+    Array.from(validateWorkerCapabilityGrants({
+      id: "skill.one", kind: "agent_skill",
+      requires: { capability: ["agentry.os", "llm.openai_compat"] },
+    })).sort(),
+    ["agentry.os", "llm.openai_compat"]
+  );
+  assert.throws(
+    () => validateWorkerCapabilityGrants({
+      id: "skill.two", kind: "agent_skill",
+      requires: { capability: ["agentry.os", "agentry.promote", "llm.openai_compat"] },
+    }),
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
+  );
+  assert.throws(
+    () => validateWorkerCapabilityGrants({
+      id: "skill.three", kind: "agent_skill",
+      requires: { capability: ["agentry.os"] },
+    }),
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
+  );
+});
