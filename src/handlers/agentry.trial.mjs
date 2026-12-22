@@ -17,7 +17,7 @@
 // Does NOT copy the handler into src/handlers. The handler lives at
 // handler_file; the runtime lazy-loads it via the in_process_js patch.
 //
-// v0.15.25 â composition pre-check.
+// v0.15.25 Ã¢ÂÂ composition pre-check.
 
 import { constants, readFileSync, openSync, closeSync, fstatSync, lstatSync, realpathSync } from "node:fs";
 import { getGeneratedHandlerSessionRoot, getGeneratedHandlerTempRoot, runGeneratedHandler } from "../invokers/handler_worker.mjs";
@@ -27,13 +27,13 @@ import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
 
 const MAX_SEED_BYTES = 256 * 1024;
 
-function readSeedSpec(seedPath) {
+export function readSeedSpec(seedPath, seedRootPath = SEEDS_DIR) {
   if (typeof seedPath !== "string" || !isAbsolute(seedPath)) {
     const error = new Error("seed path must be an absolute path inside the configured seeds directory");
     error.code = "SEED_PATH_INVALID";
     throw error;
   }
-  const seedRoot = realpathSync(SEEDS_DIR);
+  const seedRoot = realpathSync(seedRootPath);
   const absolute = resolve(seedPath);
   const relativePath = relative(seedRoot, absolute);
   if (!relativePath || relativePath === ".." || relativePath.startsWith(".." + sep) || isAbsolute(relativePath)) {
@@ -91,7 +91,7 @@ export default async function agentryTrial(input, ctx) {
 
   events.emit("trial.started", { capability_id, handler_path, session: trialSession });
 
-  // ââ 1. Trial node (needed for prepareSession to read `requires`) ââ
+  // Ã¢ÂÂÃ¢ÂÂ 1. Trial node (needed for prepareSession to read `requires`) Ã¢ÂÂÃ¢ÂÂ
   let seedSpec = null;
   if (seed_path) {
     try { seedSpec = readSeedSpec(seed_path); }
@@ -114,7 +114,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // v0.60.0-phase2.3.2 â preserve existing handler_file. Prior version
+  // v0.60.0-phase2.3.2 Ã¢ÂÂ preserve existing handler_file. Prior version
   // overwrote it with handler_path, which during promote points to the
   // STAGED file (deleted after promote commits). Cap became unusable.
   const _existingForTrial = graph.getCapability(capability_id);
@@ -151,9 +151,9 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
-  // ââ 1b. Composition pre-check ââ
+  // Ã¢ÂÂÃ¢ÂÂ 1b. Composition pre-check Ã¢ÂÂÃ¢ÂÂ
   // If this capability declares composed dependencies, verify they all
-  // exist in the graph. Missing inner â record the gap against the inner
+  // exist in the graph. Missing inner Ã¢ÂÂ record the gap against the inner
   // id and fail this trial with a phase adopt can name.
   const composed = Array.isArray(trialNode.requires?.capability)
     ? trialNode.requires.capability
@@ -199,7 +199,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ââ 2. Prepare session ââ
+  // Ã¢ÂÂÃ¢ÂÂ 2. Prepare session Ã¢ÂÂÃ¢ÂÂ
   try {
     const { prepareSession } = await import("../runtime/installer.mjs");
     const prep = await prepareSession(ctx, { capId: capability_id, session: trialSession });
@@ -267,7 +267,7 @@ export default async function agentryTrial(input, ctx) {
   const trialWorkspaceRoot = getGeneratedHandlerSessionRoot(trialSession, ctx);
   const trialTempRoot = getGeneratedHandlerTempRoot(trialSession, ctx);
 
-  // ââ 4.5 v0.56.18 â magic-byte verification ââ
+  // Ã¢ÂÂÃ¢ÂÂ 4.5 v0.56.18 Ã¢ÂÂ magic-byte verification Ã¢ÂÂÃ¢ÂÂ
   {
     const _MAGIC = {
       pdf: "25504446", png: "89504e470d0a1a0a", jpg: "ffd8ff", jpeg: "ffd8ff",
@@ -337,7 +337,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ââ 5. Pass. Clear the trial marker. ââ
+  // Ã¢ÂÂÃ¢ÂÂ 5. Pass. Clear the trial marker. Ã¢ÂÂÃ¢ÂÂ
   try {
     graph.putCapability({
       id: capability_id,
