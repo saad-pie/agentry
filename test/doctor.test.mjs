@@ -83,6 +83,7 @@ test("doctor skips Linux runtime probes on non-Linux platforms", async () => {
   try {
     const result = await runDoctor({ root, nodeVersion: "22.0.0", platform: "win32" });
     assert.equal(result.checks.find(x => x.name === "sandbox-runtime").status, "skipped");
+    assert.equal(result.checks.find(x => x.name === "sandbox-namespace").status, "skipped");
     assert.equal(result.checks.find(x => x.name === "secure-filesystem-flags").status, "skipped");
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -95,6 +96,34 @@ test("doctor rejects a relative Bubblewrap executable override", async () => {
     const result = await runDoctor({ root, nodeVersion: "22.0.0", platform: "linux", bwrapPath: "bwrap" });
     assert.equal(result.ok, false);
     assert.match(result.checks.find(x => x.name === "sandbox-runtime").detail, /CONFIG_INVALID/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("doctor reports a namespace denial even when Bubblewrap is installed", async () => {
+  const root = await fixture();
+  try {
+    const result = await runDoctor({
+      root, nodeVersion: "22.0.0", platform: "linux", bwrapPath: "/usr/bin/true",
+      namespaceProbe: () => ({ status: 1, stderr: "unshare: Operation not permitted" }),
+    });
+    assert.equal(result.checks.find(x => x.name === "sandbox-runtime").status, "passed");
+    assert.equal(result.checks.find(x => x.name === "sandbox-namespace").status, "warning");
+    assert.match(result.checks.find(x => x.name === "sandbox-namespace").detail, /Operation not permitted/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("doctor reports successful Bubblewrap namespace preflight", async () => {
+  const root = await fixture();
+  try {
+    const result = await runDoctor({
+      root, nodeVersion: "22.0.0", platform: "linux", bwrapPath: "/usr/bin/true",
+      namespaceProbe: () => ({ status: 0, stderr: "" }),
+    });
+    assert.equal(result.checks.find(x => x.name === "sandbox-namespace").status, "passed");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
