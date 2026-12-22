@@ -30,7 +30,10 @@ function checkAvailable(graph, capabilityId) {
   if (cap.retired_at) return null;
   if (typeof cap.handler_file === "string" && cap.handler_file.length > 0) {
     try { statPrivateFile(cap.handler_file, { rootDirectory: HANDLERS_DIR, maxBytes: 1024 * 1024 }); }
-    catch { return null; }
+    catch (error) {
+      if (["ENOENT", "FILE_NOT_FOUND", "FILE_READ_FAILED", "STORAGE_PATH_DENIED", "STORAGE_PATH_INVALID"].includes(error.code)) return null;
+      throw error;
+    }
   }
   return cap;
 }
