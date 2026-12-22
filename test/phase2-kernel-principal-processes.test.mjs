@@ -129,3 +129,11 @@ test("kernel process stores terminate owned process trees during graceful shutdo
   assert.equal(shell.read(owner, { session: "default", pid: shellProc.pid }).done, true);
   assert.ok(["exited", "errored"].includes(procs.status(owner, { session: "default", proc_id: longProc.proc_id }).state));
 });
+
+test("member kernel authorization requires both tenant and user identity", async () => {
+  const { canPrincipalUseKernel } = await import("../src/kernel/authorization.mjs");
+  const base = { roles: ["member"], capability_id: "cap.root", allowed_services: ["cap.root"] };
+  assert.equal(canPrincipalUseKernel({ ...base, tenant_id: "tenant-a", user_id: "alice" }), true);
+  assert.equal(canPrincipalUseKernel({ ...base, tenant_id: "tenant-a" }), false);
+  assert.equal(canPrincipalUseKernel({ ...base, user_id: "alice" }), false);
+});
