@@ -1,0 +1,336 @@
+// Execute generated handlers in a Bubblewrap workspace. Only explicitly
+// declared capability calls cross the RPC boundary; app state and secrets
+// are never mounted into the worker.
+import {
+  constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync,
+  readFileSync, realpathSync, unlinkSync, writeFileSync,
+} from "node:fs";
+import { createInterface } from "node:readline";
+import { randomBytes } from "node:crypto";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { spawnSandboxed } from "../kernel/sandbox.mjs";
+import { SessionStore } from "../kernel/sessions.mjs";
+import { HANDLERS_DIR } from "../handlers/synthesize/config.mjs";
+import { redactSensitiveText } from "../kernel/child_env.mjs";
+
+const MAX_HANDLER_BYTES = 1024 * 1024;
+const MAX_RPC_BYTES = 256 * 1024;
+const MAX_OUTPUT_BYTES = 1024 * 1024;
+const WORKER_TIMEOUT_MS = 180_000;
+const WORKER_SOURCE = String.raw`
+import { writeSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+const pending = new Map();
+let nextId = 0;
+function send(value) {
+  writeSync(3, Buffer.from(JSON.stringify(value) + "\\n", "utf8"));
+}
+function rpc(method, payload) {
+  const id = ++nextId;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    send({ type: "rpc", id, method, payload });
+  });
+}
+async function execute(message) {
+  try {
+    const mod = await import(pathToFileURL(message.handlerPath).href + "?worker=" + Date.now());
+    const events = { emit: (name, payload) => rpc("event", { name, payload }) };
+    const ctx = {
+      capability: message.capability,
+      tenant: message.context.tenant,
+      task_id: message.context.task_id,
+      events,
+      invoke: (...args) => rpc("invoke", { args }),
+      runSkill: args => rpc("runSkill", { args }),
+    };
+    const result = message.mode === "accept"
+      ? await mod.accept(ctx, { session: message.session })
+      : await mod.default(message.input, ctx);
+    send({ type: "result", result });
+    process.exit(0);
+  } catch (error) {
+    send({ type: "failure", error: { code: error?.code || "HANDLER_EXECUTION_FAILED", message: String(error?.message || error).slice(0, 2000) } });
+    process.exit(1);
+  }
+}
+let started = false;
+const input = createInterface({ input: process.stdin });
+input.on("line", line => {
+  let message;
+  try { message = JSON.parse(line); } catch { process.exit(2); }
+  if (message.type === "start" && !started) {
+    started = true;
+    void execute(message);
+    return;
+  }
+  if (message.type === "rpc_result") {
+    const item = pending.get(message.id);
+    if (!item) return;
+    pending.delete(message.id);
+    if (message.error) item.reject(Object.assign(new Error(message.error.message), { code: message.error.code }));
+    else item.resolve(message.result);
+  }
+});
+`;
+
+function workerError(code, message, cause) {
+  const error = new Error(message);
+  error.code = code;
+  if (cause) error.cause = cause;
+  return error;
+}
+
+function resolveSession(sessionId, context) {
+  const root = process.env.AGENTRY_KERNEL_ROOT || "/tmp/home/.dsh/agentry-kernel";
+  const store = new SessionStore({ root });
+  let view;
+  if (context.principal) view = store.forPrincipal(context.principal);
+  else {
+    const tenant = typeof context.tenant === "string" && context.tenant ? context.tenant : "local";
+    if (tenant !== "local") {
+      throw workerError("HANDLER_PRINCIPAL_REQUIRED", "authenticated generated handlers require a verified tenant and user principal");
+    }
+    view = store.forTenant("local");
+  }
+  let session = view.get(sessionId);
+  if (!session) session = view.create({ id: sessionId }).session;
+  if (!session || typeof session.root !== "string") {
+    throw workerError("SESSION_NOT_FOUND", "generated handler workspace could not be resolved");
+  }
+  return session;
+}
+
+function stageHandler(handlerPath, sessionRoot) {
+  if (typeof handlerPath !== "string" || !isAbsolute(handlerPath)) {
+    throw workerError("HANDLER_PATH_INVALID", "generated handler path must be absolute");
+  }
+  const sourceStat = lstatSync(handlerPath);
+  if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.size > MAX_HANDLER_BYTES) {
+    throw workerError("HANDLER_FILE_INVALID", "generated handler must be a regular file no larger than 1 MiB");
+  }
+  const sourceReal = realpathSync(handlerPath);
+  const handlersRoot = realpathSync(HANDLERS_DIR);
+  const sourceRel = relative(handlersRoot, sourceReal);
+  if (sourceRel === ".." || sourceRel.startsWith(".." + sep) || isAbsolute(sourceRel)) {
+    throw workerError("HANDLER_PATH_DENIED", "generated handler must reside in the configured handlers directory");
+  }
+  if (!Number.isInteger(constants.O_NOFOLLOW)) {
+    throw workerError("STORAGE_NOFOLLOW_UNAVAILABLE", "filesystem does not support safe generated-handler reads");
+  }
+  let sourceFd;
+  try {
+    sourceFd = openSync(sourceReal, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const opened = fstatSync(sourceFd);
+    if (!opened.isFile() || opened.size > MAX_HANDLER_BYTES) {
+      throw workerError("HANDLER_FILE_INVALID", "generated handler changed or is not a regular file");
+    }
+    const source = readFileSync(sourceFd);
+    const stageDir = join(sessionRoot, ".agentry-generated");
+    try { mkdirSync(stageDir, { mode: 0o700 }); }
+    catch (error) { if (error?.code !== "EEXIST") throw error; }
+    const stageStat = lstatSync(stageDir);
+    if (stageStat.isSymbolicLink() || !stageStat.isDirectory()) {
+      throw workerError("HANDLER_WORKSPACE_INVALID", "generated-handler workspace is not a real directory");
+    }
+    const stagedPath = join(stageDir, randomBytes(16).toString("hex") + ".mjs");
+    const stagedFd = openSync(stagedPath, "wx", 0o600);
+    try { writeFileSync(stagedFd, source); }
+    finally { closeSync(stagedFd); }
+    return stagedPath;
+  } finally {
+    if (sourceFd !== undefined) closeSync(sourceFd);
+  }
+}
+
+function writeRpc(child, message) {
+  const encoded = JSON.stringify(message);
+  if (Buffer.byteLength(encoded) > MAX_RPC_BYTES) {
+    throw workerError("HANDLER_RPC_LIMIT", "generated-handler RPC message exceeds the size limit");
+  }
+  if (!child.stdin.writable) throw workerError("HANDLER_WORKER_CLOSED", "generated-handler worker input is closed");
+  child.stdin.write(encoded + "\n");
+}
+
+async function invokeFromWorker({ method, payload, child, capability, context, sessionId, allowed }) {
+  if (method === "event") {
+    const name = typeof payload?.name === "string" ? payload.name.slice(0, 100) : "unknown";
+    const safeName = name.replace(/[^a-zA-Z0-9_.-]/g, "_");
+    let data = payload?.payload;
+    try {
+      if (Buffer.byteLength(JSON.stringify(data ?? null)) > 16_384) data = { truncated: true };
+    } catch { data = { unavailable: true }; }
+    context.events?.emit("handler." + capability.id + "." + safeName, data);
+    return null;
+  }
+
+  const invokeAllowed = async (id, input = {}, otherContext = {}) => {
+    if (typeof id !== "string" || !allowed.has(id)) {
+      throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler is not granted capability: " + String(id));
+    }
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw workerError("HANDLER_RPC_INVALID", "generated handler capability input must be an object");
+    }
+    let safeInput = input;
+    if (id === "agentry.os") {
+      const action = input.action;
+      const actions = new Set(["session.create", "fs.read", "fs.write", "fs.list", "shell.spawn", "shell.read", "shell.kill", "node.run", "python.run"]);
+      if (!actions.has(action)) {
+        throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested a disallowed operating-system action");
+      }
+      if (action === "session.create") safeInput = { ...input, id: sessionId };
+      else safeInput = { ...input, session: sessionId };
+    }
+    return context.invoke(id, safeInput, {
+      ...otherContext,
+      tenant: context.tenant || context.principal?.tenant_id || "local",
+      principal: context.principal || null,
+      by: "generated-handler:" + capability.id,
+    });
+  };
+
+  if (method === "invoke") {
+    const args = payload?.args;
+    if (!Array.isArray(args) || args.length < 1 || args.length > 3) {
+      throw workerError("HANDLER_RPC_INVALID", "generated handler invoke arguments are invalid");
+    }
+    return invokeAllowed(args[0], args[1] || {}, args[2] || {});
+  }
+
+  if (method === "runSkill") {
+    if (capability.kind !== "agent_skill" || !allowed.has("agentry.os") || !allowed.has("llm.openai_compat")) {
+      throw workerError("HANDLER_CAPABILITY_DENIED", "skill execution requires agent_skill kind and explicit OS/LLM grants");
+    }
+    const { runSkill } = await import("../runtime/skill_runner.mjs");
+    const args = payload?.args || {};
+    const bridgeContext = {
+      invoke: invokeAllowed,
+      events: {
+        emit: (name, data) => context.events?.emit("handler." + capability.id + "." + String(name).replace(/[^a-zA-Z0-9_.-]/g, "_").slice(0, 100), data),
+      },
+    };
+    return runSkill({
+      ...args,
+      ctx: bridgeContext,
+      capId: capability.id,
+      session: sessionId,
+    });
+  }
+
+  throw workerError("HANDLER_RPC_DENIED", "unknown generated-handler RPC method");
+}
+
+export async function runGeneratedHandler({
+  capability, handlerPath, input = {}, context = {}, mode = "run", session,
+} = {}) {
+  if (!capability || typeof capability.id !== "string") {
+    throw workerError("VALIDATION_FAILED", "generated-handler capability is required");
+  }
+  if (!["run", "accept"].includes(mode)) throw workerError("VALIDATION_FAILED", "generated-handler mode is invalid");
+  const sessionId = session || (typeof input.session === "string" ? input.session : capability.id.replace(/[^A-Za-z0-9._-]/g, "_") + "-default");
+  const sessionRecord = resolveSession(sessionId, context);
+  const stagedPath = stageHandler(handlerPath || capability.handler_file, sessionRecord.root);
+  const workspacePath = "/workspace/.agentry-generated/" + stagedPath.split(/[\\/]/).pop();
+  const allowed = new Set(Array.isArray(capability.requires?.capability) ? capability.requires.capability : []);
+  const publicCapability = {
+    id: capability.id,
+    kind: capability.kind,
+    accepts: capability.accepts || {},
+    produces: capability.produces || {},
+    requires: capability.requires || {},
+  };
+  const child = spawnSandboxed(process.execPath, ["--input-type=module", "-e", WORKER_SOURCE], {
+    sessionRoot: sessionRecord.root,
+    cwd: sessionRecord.root,
+    env: { LANG: "C.UTF-8" },
+    stdio: ["pipe", "pipe", "pipe", "pipe"],
+  });
+
+  let stdout = "";
+  let stderr = "";
+  let protocolResult = null;
+  let protocolFailure = null;
+  const collect = (stream, target) => stream?.on("data", chunk => {
+    const value = chunk.toString("utf8");
+    if (target === "stdout") stdout = (stdout + value).slice(-16_384);
+    else stderr = (stderr + value).slice(-16_384);
+  });
+  collect(child.stdout, "stdout");
+  collect(child.stderr, "stderr");
+
+  const protocol = createInterface({ input: child.stdio[3] });
+  const timeoutMs = Math.max(1_000, Math.min(Number(capability.timeout_ms) || WORKER_TIMEOUT_MS, WORKER_TIMEOUT_MS));
+  let timer;
+  let closed = false;
+  try {
+    const completed = new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(workerError("HANDLER_WORKER_TIMEOUT", "generated handler exceeded its execution time limit"));
+      }, timeoutMs);
+      child.once("error", error => reject(workerError("HANDLER_WORKER_FAILED", "generated-handler worker could not start", error)));
+      child.once("close", code => {
+        closed = true;
+        if (protocolResult !== null) resolve(protocolResult);
+        else if (protocolFailure) reject(workerError(protocolFailure.code || "HANDLER_EXECUTION_FAILED", protocolFailure.message));
+        else reject(workerError("HANDLER_WORKER_FAILED", "generated-handler worker exited without a result (exit " + code + ")"
+          + (stderr ? ": " + redactSensitiveText(stderr).slice(0, 1000) : "")));
+      });
+      protocol.on("line", async line => {
+        let message;
+        try { message = JSON.parse(line); }
+        catch {
+          child.kill("SIGKILL");
+          reject(workerError("HANDLER_PROTOCOL_INVALID", "generated-handler worker returned invalid protocol data"));
+          return;
+        }
+        if (Buffer.byteLength(line) > MAX_OUTPUT_BYTES) {
+          child.kill("SIGKILL");
+          reject(workerError("HANDLER_OUTPUT_LIMIT", "generated-handler worker output exceeded the size limit"));
+          return;
+        }
+        if (message.type === "result") {
+          protocolResult = message.result;
+          if (closed) resolve(protocolResult);
+          return;
+        }
+        if (message.type === "failure") {
+          protocolFailure = message.error || {};
+          if (closed) reject(workerError(protocolFailure.code || "HANDLER_EXECUTION_FAILED", protocolFailure.message || "generated handler failed"));
+          return;
+        }
+        if (message.type === "rpc" && Number.isInteger(message.id)) {
+          try {
+            const result = await invokeFromWorker({
+              method: message.method, payload: message.payload, child,
+              capability, context, sessionId, allowed,
+            });
+            writeRpc(child, { type: "rpc_result", id: message.id, result });
+          } catch (error) {
+            try { writeRpc(child, { type: "rpc_result", id: message.id, error: { code: error.code || "HANDLER_RPC_FAILED", message: String(error.message || error).slice(0, 1000) } }); }
+            catch { child.kill("SIGKILL"); }
+          }
+        }
+      });
+      writeRpc(child, {
+        type: "start",
+        mode,
+        handlerPath: workspacePath,
+        input,
+        session: sessionId,
+        capability: publicCapability,
+        context: {
+          tenant: context.tenant || context.principal?.tenant_id || "local",
+          task_id: context.task_id || null,
+        },
+      });
+    });
+    return await completed;
+  } finally {
+    clearTimeout(timer);
+    protocol.close();
+    try { unlinkSync(stagedPath); } catch {}
+  }
+}
