@@ -83,6 +83,14 @@ export function inheritInvokeContext(parent = {}, requested = {}) {
   };
 }
 
+export function principalAccessClass(principal) {
+  if (!principal) return "system";
+  if (!Array.isArray(principal.roles)) return "denied";
+  if (principal.roles.some(role => ["owner", "admin", "service"].includes(role))) return "privileged";
+  if (principal.roles.includes("member")) return "member";
+  return "denied";
+}
+
 export function createScopedEventLog(eventLog, context = {}) {
   const principal = context.principal || null;
   const roles = Array.isArray(principal?.roles) ? principal.roles : [];
@@ -117,10 +125,11 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
   const events = createScopedEventLog(deps.events, context);
   const startedAt = Date.now();
 
-  // 1. Resolve the capability
+  // 1. Enforce a recognized verified principal before resolving or invoking a capability.
+  const accessClass = principalAccessClass(context.principal);
   const cap = graph.getCapability(capabilityId);
-  if (context.principal?.roles?.includes("member")
-      && !isMemberCapabilityAllowed(graph, context.principal, capabilityId)) {
+  if (accessClass === "denied"
+      || (accessClass === "member" && !isMemberCapabilityAllowed(graph, context.principal, capabilityId))) {
     const err = errors.forbidden(capabilityId, "member identity may invoke only its granted capability and declared dependency closure", {
       tenant_id: context.principal.tenant_id || null,
       user_id: context.principal.user_id || null,

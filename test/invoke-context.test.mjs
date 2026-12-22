@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inheritInvokeContext, isMemberCapabilityAllowed } from "../src/invoke.mjs";
+import { inheritInvokeContext, isMemberCapabilityAllowed, principalAccessClass } from "../src/invoke.mjs";
 
 test("nested invocations cannot switch tenant or impersonate another principal", () => {
   const principal = { tenant_id: "tenant-a", user_id: "alice", roles: ["member"] };
@@ -31,4 +31,14 @@ test("member invocations fail closed without tenant and user identity", () => {
   assert.equal(isMemberCapabilityAllowed(graph, { ...base, tenant_id: "tenant-a", user_id: "alice" }, "watcher.polling"), false);
   assert.equal(isMemberCapabilityAllowed(graph, { ...base, tenant_id: "tenant-a" }, "child.cap"), false);
   assert.equal(isMemberCapabilityAllowed(graph, { ...base, user_id: "alice" }, "child.cap"), false);
+});
+
+test("unknown or malformed verified roles never inherit privileged access", () => {
+  assert.equal(principalAccessClass(null), "system");
+  assert.equal(principalAccessClass({ roles: ["owner"] }), "privileged");
+  assert.equal(principalAccessClass({ roles: ["service"] }), "privileged");
+  assert.equal(principalAccessClass({ roles: ["member"] }), "member");
+  assert.equal(principalAccessClass({ roles: ["guest"] }), "denied");
+  assert.equal(principalAccessClass({ roles: [] }), "denied");
+  assert.equal(principalAccessClass({}), "denied");
 });
