@@ -52,4 +52,11 @@ test("worker capability grants are explicit and limited to the supported bridge"
     }),
     error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
+  assert.throws(
+    () => validateWorkerCapabilityGrants({
+      id: "plan.external", kind: "tool",
+      requires: { capability: ["agentry.os", "discovery.web_search"] },
+    }),
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
+  );
 });

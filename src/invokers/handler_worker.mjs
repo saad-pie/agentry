@@ -86,7 +86,7 @@ input.on("line", line => {
 });
 `;
 
-const WORKER_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat", "discovery.web_search", "discovery.github_search"]);
+const WORKER_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat"]);
 
 export function validateWorkerCapabilityGrants(capability) {
   const declared = Array.isArray(capability?.requires?.capability) ? capability.requires.capability : [];
