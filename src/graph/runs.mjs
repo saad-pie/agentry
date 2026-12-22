@@ -1,12 +1,12 @@
 // agentry/src/graph/runs.mjs
 //
-// v0.16.1 — runs as a separate append-only log.
+// v0.16.1 â runs as a separate append-only log.
 //
 // Before this, invoke() wrote a reliability update to the capability
 // node on EVERY call. One JSON line per invoke, forever, in
 // capabilities.jsonl. That's why a graph with 32 live nodes was 865
 // lines and growing linearly with total invocations. And the
-// reliability block was a scalar snapshot with no history — no way
+// reliability block was a scalar snapshot with no history â no way
 // to ask "what did this capability do last Tuesday in session X."
 //
 // Runs now go to their own file: runs.jsonl. Same append-only model,
@@ -15,7 +15,7 @@
 // survives). Capability reliability is a periodic rollup over the
 // runs log.
 
-import { constants, readFileSync, existsSync, writeSync, openSync, closeSync, fsyncSync, fstatSync, lstatSync, fchmodSync, renameSync, unlinkSync } from "node:fs";
+import { constants, readFileSync, writeSync, openSync, closeSync, fsyncSync, fstatSync, lstatSync, fchmodSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
@@ -189,7 +189,6 @@ export function recordRun(graph, run) {
 
 export function readRuns(graph) {
   const path = runsPath(graph);
-  if (!existsSync(path)) return [];
   return withFileLockSync(path, () => readRunsUnlocked(path));
 }
 
