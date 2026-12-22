@@ -1,12 +1,12 @@
 // agentry/src/graph/runs.mjs
 //
-// v0.16.1 â runs as a separate append-only log.
+// v0.16.1 — runs as a separate append-only log.
 //
 // Before this, invoke() wrote a reliability update to the capability
 // node on EVERY call. One JSON line per invoke, forever, in
 // capabilities.jsonl. That's why a graph with 32 live nodes was 865
 // lines and growing linearly with total invocations. And the
-// reliability block was a scalar snapshot with no history â no way
+// reliability block was a scalar snapshot with no history — no way
 // to ask "what did this capability do last Tuesday in session X."
 //
 // Runs now go to their own file: runs.jsonl. Same append-only model,
