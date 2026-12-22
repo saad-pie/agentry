@@ -70,8 +70,37 @@ export function isMemberCapabilityAllowed(graph, principal, requestedCapabilityI
   return false;
 }
 
+export function createScopedEventLog(eventLog, context = {}) {
+  const principal = context.principal || null;
+  const roles = Array.isArray(principal?.roles) ? principal.roles : [];
+  const tenantId = principal?.tenant_id || context.tenant || "local";
+  const userId = principal?.user_id || null;
+  const privileged = roles.some(role => ["owner", "admin", "service"].includes(role))
+    || (!principal && (context.tenant == null || context.tenant === "local"));
+  return {
+    emit(kind, fields = {}) {
+      if (!eventLog || typeof eventLog.emit !== "function") return null;
+      return eventLog.emit(kind, {
+        ...(fields && typeof fields === "object" ? fields : {}),
+        tenant_id: tenantId,
+        user_id: userId,
+      });
+    },
+    all() {
+      if (!eventLog || typeof eventLog.all !== "function") return [];
+      const events = eventLog.all();
+      if (privileged) return events;
+      return events.filter(event =>
+        (event.tenant_id || event.tenant || "local") === tenantId
+        && (event.user_id || null) === userId
+      );
+    },
+  };
+}
+
 export async function invoke(deps, capabilityId, input = {}, context = {}) {
-  const { graph, events } = deps;
+  const { graph } = deps;
+  const events = createScopedEventLog(deps.events, context);
   const startedAt = Date.now();
 
   // 1. Resolve the capability
@@ -111,7 +140,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     capability_id: capabilityId,
     invoker: cap.invoked_via,
     task_id: context.task_id ?? null,
-    tenant: context.tenant ?? null,
+    tenant: context.principal?.tenant_id ?? context.tenant ?? "local",
     input_keys: input && typeof input === "object" ? Object.keys(input) : [],
   });
 
@@ -128,9 +157,9 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       invoke: (otherCapId, otherInput, otherCtx = {}) =>
         invoke(deps, otherCapId, otherInput, {
           ...otherCtx,
-          tenant: otherCtx.tenant ?? context.tenant,
-          principal: otherCtx.principal ?? context.principal,
-          task_id: otherCtx.task_id ?? context.task_id,
+          tenant: context.principal?.tenant_id ?? context.tenant ?? "local",
+          principal: context.principal || null,
+          task_id: context.task_id || null,
         }),
     });
     result = { ...ok(raw?.output ?? raw), cost: raw?.cost ?? {} };
@@ -165,7 +194,8 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     recordRun(graph, {
       capability_id: capabilityId,
       session_id: inputSession,
-      tenant: context.tenant || null,
+      tenant: context.principal?.tenant_id || context.tenant || "local",
+      user_id: context.principal?.user_id || null,
       by: context.by || null,
       task_id: context.task_id || null,
       ok: result.ok,

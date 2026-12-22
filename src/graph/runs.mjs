@@ -156,6 +156,7 @@ export function recordRun(graph, run) {
     capability_id: run.capability_id,
     session_id: run.session_id || null,
     tenant: run.tenant || null,
+    user_id: run.user_id || null,
     by: run.by || null,
     task_id: run.task_id || null,
     ok: run.ok === true,
@@ -193,10 +194,12 @@ export function readRuns(graph) {
 }
 
 export function findRuns(graph, filter = {}) {
-  const { capability_id, session_id, ok, since } = filter;
+  const { capability_id, session_id, ok, since, tenant, user_id } = filter;
   return readRuns(graph).filter(r => {
     if (capability_id !== undefined && r.capability_id !== capability_id) return false;
     if (session_id !== undefined && r.session_id !== session_id) return false;
+    if (tenant !== undefined && (r.tenant || "local") !== tenant) return false;
+    if (user_id !== undefined && (r.user_id || null) !== user_id) return false;
     if (ok !== undefined && r.ok !== ok) return false;
     if (since !== undefined && r.at < since) return false;
     return true;
