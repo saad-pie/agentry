@@ -3,6 +3,10 @@ import { signDshMcpToken } from "../mcp/dsh_auth.mjs";
 const DEFAULT_KERNEL_URL = "http://127.0.0.1:7864";
 const DEFAULT_TIMEOUT_MS = 60000;
 
+export function resolveKernelCapabilityId(ctx) {
+  return ctx?.principal?.capability_id || ctx?.capability?.id || null;
+}
+
 function kernelUrl(ctx) {
   return (ctx?.config?.kernel?.url || process.env.AGENTRY_KERNEL_URL || DEFAULT_KERNEL_URL).replace(/\/+$/, "");
 }
@@ -82,7 +86,7 @@ export default async function agentryOs(input, ctx) {
     error.code = "UNAUTHORIZED";
     throw error;
   }
-  const capabilityId = ctx?.principal?.capability_id || ctx?.capability?.id;
+  const capabilityId = resolveKernelCapabilityId(ctx);
   if (principal.roles.includes("member")
     && (!capabilityId || !principal.allowed_services?.includes(capabilityId))) {
     const error = new Error("FORBIDDEN: member identity lacks a grant for this kernel-using capability");
