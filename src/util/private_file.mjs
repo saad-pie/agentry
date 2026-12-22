@@ -7,10 +7,24 @@ import { randomBytes } from "node:crypto";
 
 export function ensurePrivateDirectory(directory) {
   const absolute = resolve(directory);
-  mkdirSync(absolute, { recursive: true, mode: 0o700 });
-  const stat = lstatSync(absolute);
-  if (stat.isSymbolicLink() || !stat.isDirectory() || realpathSync(absolute) !== absolute) {
-    const error = new Error("private storage directory must be a real non-symlink directory");
+  let current = sep;
+  for (const part of absolute.split(sep).filter(Boolean)) {
+    current = join(current, part);
+    let stat;
+    try { stat = lstatSync(current); }
+    catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+      mkdirSync(current, { mode: 0o700 });
+      stat = lstatSync(current);
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      const error = new Error("private storage path contains a symlink or non-directory component");
+      error.code = "STORAGE_PATH_INVALID";
+      throw error;
+    }
+  }
+  if (realpathSync(absolute) !== absolute) {
+    const error = new Error("private storage directory resolves through a symbolic link");
     error.code = "STORAGE_PATH_INVALID";
     throw error;
   }
