@@ -19,13 +19,23 @@
 // Model: unorouter/qwen3.8-27b:free by default (free, no TPM wall,
 // tool-call capable — see agentry's config.llm.providers.unorouter).
 
-import { dirname } from "node:path";
-import { ensurePrivateDirectory, readPrivateFile, writePrivateFile } from "../util/private_file.mjs";
-
 const DEFAULT_TIMEOUT_MS = 180000;
 const DSH_BIN = process.env.DSH_BIN || "/tmp/home/.npm/_npx/b86ed90107c62dab/node_modules/.bin/dsh";
 const DSH_PROFILE = process.env.DSH_PROFILE || "headless";
 const ATRIA_KEY = process.env.ATRIA_API_KEY || "";
+
+async function writeSessionProfile(ctx, session, content) {
+  const path = ".dsh/profiles/headless/cordis.patch.yml";
+  const result = await ctx.invoke("agentry.os", {
+    action: "fs.write", session, path, content,
+  }, { by: "agentry.agent.dsh" });
+  if (!result?.ok) {
+    const error = new Error("failed to write session-local DSH profile: " + (result?.error?.message || "unknown error"));
+    error.code = result?.error?.code || "FILE_WRITE_FAILED";
+    throw error;
+  }
+  return result.output?.result || null;
+}
 
 function genSessionId() {
   return "dsh_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
@@ -342,63 +352,6 @@ export default async function agentryAgentDsh(input, ctx) {
   // route agent-default-model to atria (unorouter). If it's been reset to
   // [] or default, DSH falls back to deepseek-official and AUTH fails
   // against the dummy key. Verify + fix on every invocation.
-  const HEADLESS_PATCH_PATH = "/tmp/home/.dsh/profiles/headless/cordis.patch.yml";
-  const REQUIRED_PATCH = `- id: llm-pi-ai
-  config:
-    providers:
-      requesty:
-        apiKeyEnv: REQUESTYAI_API_KEY
-        api: openai-completions
-        baseURL: https://router.requesty.ai/v1
-        supportsDeveloperRole: false
-        defaultMaxTokens: 2048
-        models:
-          - id: nemotron-3-ultra-550b-a55b
-            displayName: nemotron-3-ultra-550b-a55b (requesty)
-            maxTokens: 2048
-          - id: gemma-4-31b-it
-            displayName: gemma-4-31b-it (requesty)
-            maxTokens: 2048
-      unorouter:
-        apiKeyEnv: ATRIA_API_KEY
-        api: openai-completions
-        baseURL: https://antigravity-seven-delta.vercel.app/v1
-        supportsDeveloperRole: false
-        defaultMaxTokens: 2048
-        models:
-          - id: qwen3.8-27b:free
-            displayName: qwen3.8-27b:free (unorouter)
-            maxTokens: 2048
-- id: agent-default-model
-  name: "@deepseek-ai/dsh-agent-default-model"
-  config:
-    provider: requesty
-    model: nemotron-3-ultra-550b-a55b
-`;
-
-  try {
-    const HEADLESS_PROFILE_DIR = dirname(HEADLESS_PATCH_PATH);
-    let needsFix = true;
-    try {
-      const current = readPrivateFile(HEADLESS_PATCH_PATH, { rootDirectory: HEADLESS_PROFILE_DIR, maxBytes: 1024 * 1024 });
-      // v0.48.6 — require EXACT provider + model strings. Prior version just
-      // matched "atria" substring and skipped even when the profile had
-      // qwen3.8-27b (no suffix, which 404s on atria's routing).
-      if (current.includes("provider: requesty") && current.includes("model: nemotron-3-ultra-550b-a55b")) {
-        needsFix = false;
-      }
-    } catch (error) {
-      if (error.code !== "FILE_NOT_FOUND") throw error;
-    }
-    if (needsFix) {
-      ensurePrivateDirectory(HEADLESS_PROFILE_DIR);
-      writePrivateFile(HEADLESS_PATCH_PATH, REQUIRED_PATCH, { rootDirectory: HEADLESS_PROFILE_DIR });
-      events_out.emit("agent.dsh.profile_healed", { path: HEADLESS_PATCH_PATH });
-    }
-  } catch (e) {
-    events_out.emit("agent.dsh.profile_heal_failed", { error: e.message });
-  }
-
   // v0.52.23 — fallback loop. Each attempt writes its own profile (per-
   // provider/model) and its own cmdStr (per-attempt groq key). Only
   // provider-level failures (402 billing, 401 auth, 429 quota) trigger
@@ -418,28 +371,15 @@ export default async function agentryAgentDsh(input, ctx) {
       previous_error: _prev_stderr.slice(-300),
     });
 
-    // v0.56.20 — skip write when unchanged. Saves 200-400ms per synthesis
-    // when the profile already matches the attempt. Fallback chain often
-    // re-writes identical profiles on every call.
     try {
-      const HEADLESS_PROFILE_DIR = dirname(HEADLESS_PATCH_PATH);
-      ensurePrivateDirectory(HEADLESS_PROFILE_DIR);
       const _nextPatch = _buildHeadlessPatch(_att.provider, _att.model);
-      let _needsWrite = true;
-      try {
-        const _existing = readPrivateFile(HEADLESS_PATCH_PATH, { rootDirectory: HEADLESS_PROFILE_DIR, maxBytes: 1024 * 1024 });
-        if (_existing === _nextPatch) _needsWrite = false;
-      } catch (error) {
-        if (error.code !== "FILE_NOT_FOUND") throw error;
-      }
-      if (_needsWrite) {
-        writePrivateFile(HEADLESS_PATCH_PATH, _nextPatch, { rootDirectory: HEADLESS_PROFILE_DIR });
-        events_out.emit("agent.dsh.profile_written", { attempt: _ai + 1, bytes: _nextPatch.length });
-      } else {
-        events_out.emit("agent.dsh.profile_skipped_unchanged", { attempt: _ai + 1 });
-      }
+      await writeSessionProfile(ctx, ksess, _nextPatch);
+      events_out.emit("agent.dsh.profile_written", { attempt: _ai + 1, bytes: _nextPatch.length });
     } catch (e) {
-      events_out.emit("agent.dsh.patch_write_failed", { attempt: _ai + 1, error: e.message });
+      events_out.emit("agent.dsh.patch_write_failed", {
+        attempt: _ai + 1, error_code: e.code || "FILE_WRITE_FAILED",
+        error: e.message,
+      });
       _prev_stderr = "patch write failed: " + e.message;
       continue;
     }
