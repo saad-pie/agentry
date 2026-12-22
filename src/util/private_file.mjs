@@ -1,6 +1,6 @@
 import {
   constants, mkdirSync, chmodSync, lstatSync, realpathSync, readFileSync, fstatSync,
-  openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync,
+  openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync, fstatSync, lstatSync, fchmodSync, ftruncateSync, writeSync,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -110,6 +110,72 @@ export function readPrivateFile(filePath, {
       throw error;
     }
     throw cause;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+export function appendPrivateFile(filePath, content, { rootDirectory, mode = 0o600 } = {}) {
+  const target = resolve(filePath);
+  const root = rootDirectory ? ensurePrivateDirectory(rootDirectory) : null;
+  if (root) {
+    const rel = relative(root, target);
+    if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsoluteRelative(rel)) {
+      const error = new Error("private append path escapes its configured storage directory");
+      error.code = "STORAGE_PATH_DENIED";
+      throw error;
+    }
+  }
+  const directory = ensurePrivateDirectory(dirname(target));
+  if (root) {
+    const parentRel = relative(root, directory);
+    if (parentRel === ".." || parentRel.startsWith(".." + sep) || isAbsoluteRelative(parentRel)) {
+      const error = new Error("private append parent escapes its configured storage directory");
+      error.code = "STORAGE_PATH_DENIED";
+      throw error;
+    }
+  }
+  if (!Number.isInteger(constants.O_NOFOLLOW)) {
+    const error = new Error("filesystem does not support O_NOFOLLOW for private appends");
+    error.code = "STORAGE_NOFOLLOW_UNAVAILABLE";
+    throw error;
+  }
+  try {
+    const existing = lstatSync(target);
+    if (existing.isSymbolicLink() || !existing.isFile() || existing.nlink > 1) {
+      const error = new Error("private append target must be a regular unlinked file");
+      error.code = "STORAGE_PATH_INVALID";
+      throw error;
+    }
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  let fd;
+  let originalSize = 0;
+  try {
+    fd = openSync(target, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, mode);
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.nlink > 1) {
+      const error = new Error("private append target changed or is not a regular file");
+      error.code = "STORAGE_PATH_INVALID";
+      throw error;
+    }
+    originalSize = opened.size;
+    fchmodSync(fd, mode);
+    const payload = Buffer.from(String(content), "utf8");
+    let offset = 0;
+    while (offset < payload.length) {
+      const written = writeSync(fd, payload, offset, payload.length - offset, null);
+      if (written <= 0) throw new Error("private append made no forward progress");
+      offset += written;
+    }
+    fsyncSync(fd);
+    return { path: target, bytes: payload.length };
+  } catch (error) {
+    if (fd !== undefined) {
+      try { ftruncateSync(fd, originalSize); fsyncSync(fd); } catch {}
+    }
+    throw error;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
