@@ -17,6 +17,7 @@
 // arguments + a context object. It returns { content: [...] } or throws.
 
 import { createServer } from "node:http";
+import { createDshMcpAuthenticator } from "./dsh_auth.mjs";
 import { randomBytes } from "node:crypto";
 
 const DEFAULT_PORT = 7863;
@@ -72,7 +73,7 @@ function json(res, status, body, extraHeaders = {}) {
   res.writeHead(status, {
     "content-type": "application/json",
     "content-length": Buffer.byteLength(s),
-    "access-control-allow-origin": "*",
+    "vary": "Origin",
     ...extraHeaders,
   });
   res.end(s);
@@ -113,6 +114,16 @@ async function handleRpc(method, params, ctx) {
     }
 
     case "tools/call": {
+      if (!ctx?.principal) {
+        const error = new Error("authenticated principal required for MCP tool execution");
+        error.code = -32001;
+        throw error;
+      }
+      if (!ctx.principal.roles?.some(role => role === "owner" || role === "admin")) {
+        const error = new Error("forbidden: this DSH identity is not authorized to execute Agentry tools");
+        error.code = -32003;
+        throw error;
+      }
       const { name, arguments: args = {} } = params || {};
       const entry = TOOLS.get(name);
       if (!entry) {
@@ -154,10 +165,38 @@ async function handleRpc(method, params, ctx) {
 }
 
 // ---------- HTTP server ----------
-export function createMcpServer({ context = {} } = {}) {
+export function createMcpServer({ context = {}, authenticateRequest, allowedOrigins = [] } = {}) {
   const sessions = new Set();
 
+  if (typeof authenticateRequest !== "function") throw new Error("CONFIG_MISSING: MCP request authenticator is required");
+  const originSet = new Set(allowedOrigins);
   const server = createServer(async (req, res) => {
+    const origin = req.headers.origin;
+    res.setHeader("vary", "Origin");
+    if (origin) {
+      if (!originSet.has(origin)) return json(res, 403, { error: "origin_not_allowed" });
+      res.setHeader("access-control-allow-origin", origin);
+    }
+    if (req.method === "OPTIONS") {
+      if (!origin || !originSet.has(origin)) return json(res, 403, { error: "origin_not_allowed" });
+      res.writeHead(204, {
+        "access-control-allow-origin": origin,
+        "vary": "Origin",
+        "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+        "access-control-allow-headers": "content-type, accept, mcp-session-id, authorization",
+        "access-control-max-age": "86400",
+      });
+      return res.end();
+    }
+    let principal;
+    try { principal = await authenticateRequest(req); }
+    catch {
+      return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+    }
+    if (!principal || !principal.tenant_id || !principal.user_id || !Array.isArray(principal.roles)) {
+      return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+    }
+    const requestContext = { ...context, principal };
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
     // Health check (outside MCP, for the entrypoint)
@@ -169,16 +208,6 @@ export function createMcpServer({ context = {} } = {}) {
         tools: Array.from(TOOLS.keys()),
         sessions: sessions.size,
       });
-    }
-
-    // CORS preflight
-    if (req.method === "OPTIONS") {
-      res.writeHead(204, {
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-        "access-control-allow-headers": "content-type, accept, mcp-session-id, authorization",
-      });
-      return res.end();
     }
 
     if (url.pathname !== "/mcp" && url.pathname !== "/") {
@@ -193,7 +222,7 @@ export function createMcpServer({ context = {} } = {}) {
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
         "connection": "keep-alive",
-        "access-control-allow-origin": "*",
+  
       });
       // Keep alive; send a comment heartbeat
       const hb = setInterval(() => {
@@ -232,12 +261,12 @@ export function createMcpServer({ context = {} } = {}) {
 
         // Notifications (no id) — handle, don't respond
         if (id === undefined || id === null) {
-          try { await handleRpc(method, params, context); } catch { /* ignore */ }
+          try { await handleRpc(method, params, requestContext); } catch { /* ignore */ }
           continue;
         }
 
         try {
-          const result = await handleRpc(method, params, context);
+          const result = await handleRpc(method, params, requestContext);
           if (result !== null) responses.push(rpcResult(id, result));
         } catch (e) {
           responses.push(rpcError(id, e.code ?? -32603, e.message ?? "internal error"));
@@ -269,7 +298,18 @@ export function createMcpServer({ context = {} } = {}) {
 export function startMcpServer({ port, host, context } = {}) {
   const p = Number(port || process.env.AGENTRY_MCP_PORT || DEFAULT_PORT);
   const h = host || process.env.AGENTRY_MCP_HOST || DEFAULT_HOST;
-  const server = createMcpServer({ context });
+  const dshAuthEnabled = process.env.AGENTRY_MCP_DSH_AUTH === "1";
+  if (!dshAuthEnabled) throw new Error("CONFIG_MISSING: AGENTRY_MCP_DSH_AUTH=1 is required for the DSH identity bridge");
+  const authenticateRequest = createDshMcpAuthenticator(process.env.AGENTRY_AUTH_BRIDGE_KEY || "");
+  const allowedOrigins = String(process.env.AGENTRY_MCP_ALLOWED_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean);
+  for (const origin of allowedOrigins) {
+    let parsed;
+    try { parsed = new URL(origin); } catch { throw new Error("CONFIG_INVALID: AGENTRY_MCP_ALLOWED_ORIGINS contains an invalid origin"); }
+    if (parsed.origin !== origin || !["http:", "https:"].includes(parsed.protocol)) {
+      throw new Error("CONFIG_INVALID: MCP allowed origins must be exact HTTP(S) origins");
+    }
+  }
+  const server = createMcpServer({ context, authenticateRequest, allowedOrigins });
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
