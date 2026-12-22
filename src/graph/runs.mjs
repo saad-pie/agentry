@@ -15,7 +15,7 @@
 // survives). Capability reliability is a periodic rollup over the
 // runs log.
 
-import { readFileSync, existsSync, writeSync, openSync, closeSync, fsyncSync, statSync, lstatSync, chmodSync, renameSync, unlinkSync } from "node:fs";
+import { constants, readFileSync, existsSync, writeSync, openSync, closeSync, fsyncSync, statSync, fstatSync, lstatSync, chmodSync, fchmodSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
@@ -46,6 +46,32 @@ function assertRegularLedger(path) {
   }
 }
 
+function noFollowFlag() {
+  if (!Number.isInteger(constants.O_NOFOLLOW)) {
+    const error = new Error("filesystem does not support O_NOFOLLOW; refusing unsafe run-ledger access");
+    error.code = "STORAGE_NOFOLLOW_UNAVAILABLE";
+    throw error;
+  }
+  return constants.O_NOFOLLOW;
+}
+
+function openLedger(path, flags, mode) {
+  const fd = openSync(path, flags | noFollowFlag(), mode);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) {
+      const error = new Error("run ledger must be a regular file");
+      error.code = "STORAGE_PATH_INVALID";
+      throw error;
+    }
+    if ((stat.mode & 0o077) !== 0) fchmodSync(fd, 0o600);
+    return fd;
+  } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
+}
+
 function writeAll(fd, buffer) {
   let offset = 0;
   while (offset < buffer.length) {
@@ -70,10 +96,18 @@ function syncDirectory(directory) {
 }
 
 function compactLedger(path) {
-  const stat = statSync(path);
-  if (stat.size < MAX_RUNS_BYTES) return;
-  const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
-  const payload = Buffer.from(lines.slice(-KEEP_LINES).join("\n") + "\n", "utf8");
+  let sourceFd;
+  let payload;
+  try {
+    sourceFd = openLedger(path, constants.O_RDONLY);
+    const stat = fstatSync(sourceFd);
+    if (stat.size < MAX_RUNS_BYTES) return;
+    const lines = readFileSync(sourceFd, "utf8").split("\n").filter(Boolean);
+    payload = Buffer.from(lines.slice(-KEEP_LINES).join("\n") + "\n", "utf8");
+  } finally {
+    if (sourceFd !== undefined) closeSync(sourceFd);
+  }
+
   const temporary = path + ".tmp-" + process.pid + "-" + randomBytes(8).toString("hex");
   let fd;
   try {
@@ -92,21 +126,28 @@ function compactLedger(path) {
 }
 
 function readRunsUnlocked(path) {
-  assertRegularLedger(path);
-  if (!existsSync(path)) return [];
-  const raw = readFileSync(path, "utf8");
-  const out = [];
-  const lines = raw.split("\n");
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    if (!line) continue;
-    try {
-      out.push(JSON.parse(line));
-    } catch (error) {
-      console.error(`[runs] skipping malformed line in ${path} at line ${index + 1}: ${error.message}`);
+  let fd;
+  try {
+    fd = openLedger(path, constants.O_RDONLY);
+    const raw = readFileSync(fd, "utf8");
+    const out = [];
+    const lines = raw.split("\n");
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
+      if (!line) continue;
+      try {
+        out.push(JSON.parse(line));
+      } catch (error) {
+        console.error(`[runs] skipping malformed line in ${path} at line ${index + 1}: ${error.message}`);
+      }
     }
+    return out;
+  } catch (error) {
+    if (error?.code === "ENOENT") return [];
+    throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
-  return out;
 }
 
 export function recordRun(graph, run) {
@@ -130,7 +171,7 @@ export function recordRun(graph, run) {
     assertRegularLedger(path);
     let fd;
     try {
-      fd = openSync(path, "a", 0o600);
+      fd = openLedger(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT, 0o600);
       writeAll(fd, Buffer.from(JSON.stringify(rec) + "\n", "utf8"));
       fsyncSync(fd);
     } finally {
