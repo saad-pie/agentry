@@ -254,16 +254,18 @@ export function fsList(sessions, { session, path = "." }) {
   const dirFd = openSessionDirectory(resolved.root, resolved.parts);
   try {
     const dirPath = "/proc/self/fd/" + dirFd;
+    const displayBase = path === "." || path === "" ? "" : (path.endsWith("/") ? path.slice(0, -1) : path);
+    const displayPrefix = displayBase ? displayBase + "/" : "";
     const entries = readdirSync(dirPath).map(name => {
       let stat;
       try { stat = lstatSync(procChild(dirFd, name)); }
-      catch { return { name, type: "other", size: null, path: (path === "." ? "" : path + "/") + name }; }
+      catch { return { name, type: "other", size: null, path: displayPrefix + name }; }
       return {
         name,
         type: stat.isSymbolicLink() ? "link" : stat.isDirectory() ? "dir" : stat.isFile() ? "file" : "other",
         size: stat.isFile() && stat.nlink === 1 ? stat.size : null,
         mtime: stat.isSymbolicLink() ? null : stat.mtimeMs,
-        path: (path === "." ? "" : path.replace(//$/, "") + "/") + name,
+        path: displayPrefix + name,
       };
     });
     return { entries };
