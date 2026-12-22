@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 
 const ISSUER = "agentry-dsh-mcp";
 const AUDIENCE = "agentry-mcp";
@@ -27,6 +27,34 @@ function safe(value, max = 256) {
   return typeof value === "string" && value.length > 0 && value.length <= max
     && value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value);
 }
+
+export function signDshMcpToken(principal, secretText, nowMs = Date.now()) {
+  const secret = parseSecret(secretText);
+  if (!principal || typeof principal !== "object"
+    || !safe(principal.tenant_id) || !safe(principal.user_id)
+    || !Array.isArray(principal.roles) || principal.roles.length > ROLES.size
+    || principal.roles.some(role => !ROLES.has(role))
+    || !Array.isArray(principal.allowed_services || [])
+    || (principal.allowed_services || []).length > 64
+    || (principal.allowed_services || []).some(id => !safe(id, 128) || id === "*")
+    || !Number.isSafeInteger(nowMs)) {
+    throw new Error("VALIDATION_FAILED: invalid trusted kernel principal");
+  }
+  const issuedAt = Math.floor(nowMs / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const claims = {
+    v: 1, iss: ISSUER, aud: AUDIENCE,
+    sub: principal.user_id, tenant_id: principal.tenant_id,
+    roles: [...new Set(principal.roles)],
+    allowed_services: [...new Set(principal.allowed_services || [])],
+    iat: issuedAt, exp: issuedAt + 20,
+    jti: randomBytes(24).toString("base64url"),
+  };
+  const body = Buffer.from(JSON.stringify(claims)).toString("base64url");
+  const unsigned = header + "." + body;
+  return unsigned + "." + createHmac("sha256", secret).update(unsigned).digest("base64url");
+}
+
 export function createDshMcpAuthenticator(secretText, { now = () => Date.now(), replayCache = new Map() } = {}) {
   const secret = parseSecret(secretText);
   if (typeof now !== "function" || !(replayCache instanceof Map)) throw new TypeError("invalid DSH MCP authenticator options");

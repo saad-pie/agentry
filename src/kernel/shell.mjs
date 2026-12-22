@@ -7,23 +7,39 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { buildSessionChildEnv, collectSecretValues, redactSensitiveText } from "./child_env.mjs";
+import { signalProcessTree } from "./process_tree.mjs";
+import { sessionOwnershipKey } from "./sessions.mjs";
 
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;  // 1 MB per stream per process
 const MAX_CONCURRENT_PROCS = 8;
+const MAX_TOTAL_CONCURRENT_PROCS = 128;
+const MAX_SHELL_TIMEOUT_MS = 5 * 60 * 1000;
 
 export class ShellStore {
   constructor() {
     this.processes = new Map();  // pid → { id, session, child, stdout, stderr, exit_code, done, started_at }
   }
 
-  _sessionProcs(session) {
-    return Array.from(this.processes.values()).filter(p => p.session === session);
+  _sessionProcs(session, tenantId, userId = null) {
+    return Array.from(this.processes.values()).filter(p => p.session === session
+      && p.tenant_id === tenantId && (p.user_id || null) === userId);
+  }
+
+  activeSessionIds() {
+    return new Set(Array.from(this.processes.values()).filter(p => !p.done).map(p => sessionOwnershipKey({ session: p.session, tenant_id: p.tenant_id, user_id: p.user_id })));
   }
 
   spawn(sessions, { session, cmd, args = [], cwd, env = {}, timeout_ms = 30000 }) {
     const s = sessions.get(session);
     if (!s) throw new Error(`unknown session: ${session}`);
-    const live = this._sessionProcs(session).filter(p => !p.done);
+    const live = this._sessionProcs(session, s.tenant_id || "local", s.user_id || null).filter(p => !p.done);
+    const totalLive = Array.from(this.processes.values()).filter(p => !p.done);
+    if (totalLive.length >= MAX_TOTAL_CONCURRENT_PROCS) {
+      const e = new Error(`kernel shell process limit reached: ${totalLive.length} (max ${MAX_TOTAL_CONCURRENT_PROCS})`);
+      e.code = "TOO_MANY_PROCS";
+      throw e;
+    }
     if (live.length >= MAX_CONCURRENT_PROCS) {
       const e = new Error(`too many concurrent processes in session: ${live.length} (max ${MAX_CONCURRENT_PROCS})`);
       e.code = "TOO_MANY_PROCS";
@@ -31,25 +47,27 @@ export class ShellStore {
     }
 
     const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-    const _BLOCKED_ENV = new Set(["LD_PRELOAD","LD_LIBRARY_PATH","NODE_OPTIONS","PYTHONSTARTUP","BASH_ENV","ENV","PERL5OPT","RUBYOPT"]);
-    const _rawEnv = { ...process.env, ...s.env, ...env };
-    const mergedEnv = {};
-    for (const [k, v] of Object.entries(_rawEnv)) { if (_BLOCKED_ENV.has(k)) continue; mergedEnv[k] = v; }
+    const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
+    const secretValues = collectSecretValues(mergedEnv);
 
     const child = spawn(cmd, args, {
       cwd: absCwd,
       env: mergedEnv,
       stdio: ["pipe", "pipe", "pipe"],
+      detached: process.platform !== "win32",
     });
 
     const id = `proc_${randomBytes(6).toString("hex")}`;
     const rec = {
       id,
       session,
+      tenant_id: s.tenant_id || "local",
+      user_id: s.user_id || null,
       cmd,
       args,
       cwd: absCwd,
       child,
+      secretValues,
       stdout: Buffer.alloc(0),
       stderr: Buffer.alloc(0),
       exit_code: null,
@@ -73,21 +91,27 @@ export class ShellStore {
       rec.signal = signal;
       rec.done = true;
       rec.finished_at = Date.now();
+      if (rec.timeout) clearTimeout(rec.timeout);
+      if (rec.killTimeout) clearTimeout(rec.killTimeout);
     });
     child.on("error", (e) => {
       append("stderr", Buffer.from(`\n[spawn error] ${e.message}\n`));
       rec.exit_code = -1;
       rec.done = true;
       rec.finished_at = Date.now();
+      if (rec.timeout) clearTimeout(rec.timeout);
+      if (rec.killTimeout) clearTimeout(rec.killTimeout);
     });
 
-    if (timeout_ms > 0) {
+    const boundedTimeout = Math.max(1000, Math.min(MAX_SHELL_TIMEOUT_MS, Number(timeout_ms) || 30000));
+    if (boundedTimeout > 0) {
       rec.timeout = setTimeout(() => {
         if (!rec.done) {
-          try { rec.child.kill("SIGTERM"); } catch {}
-          setTimeout(() => { try { rec.child.kill("SIGKILL"); } catch {} }, 2000);
+          signalProcessTree(rec.child, "SIGTERM");
+          rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), 2000);
+          if (typeof rec.killTimeout.unref === "function") rec.killTimeout.unref();
         }
-      }, timeout_ms);
+      }, boundedTimeout);
     }
 
     this.processes.set(id, rec);
@@ -95,8 +119,9 @@ export class ShellStore {
   }
 
   write(sessions, { session, pid, data }) {
+    const ownerSession = sessions.get(session);
     const rec = this.processes.get(pid);
-    if (!rec || rec.session !== session) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local") || (rec.user_id || null) !== (ownerSession.user_id || null)) {
       const e = new Error(`unknown process: ${pid}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -117,8 +142,9 @@ export class ShellStore {
   }
 
   read(sessions, { session, pid, wait_ms = 0 }) {
+    const ownerSession = sessions.get(session);
     const rec = this.processes.get(pid);
-    if (!rec || rec.session !== session) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local") || (rec.user_id || null) !== (ownerSession.user_id || null)) {
       const e = new Error(`unknown process: ${pid}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -143,8 +169,8 @@ export class ShellStore {
 
   _snapshot(rec) {
     // Consume the buffers on read so the caller gets new output only.
-    const stdout = rec.stdout.toString("utf8");
-    const stderr = rec.stderr.toString("utf8");
+    const stdout = redactSensitiveText(rec.stdout.toString("utf8"), rec.secretValues);
+    const stderr = redactSensitiveText(rec.stderr.toString("utf8"), rec.secretValues);
     rec.stdout = Buffer.alloc(0);
     rec.stderr = Buffer.alloc(0);
     return {
@@ -159,15 +185,16 @@ export class ShellStore {
   }
 
   kill(sessions, { session, pid, signal = "SIGTERM" }) {
+    const ownerSession = sessions.get(session);
     const rec = this.processes.get(pid);
-    if (!rec || rec.session !== session) {
+    if (!ownerSession || !rec || rec.session !== session || rec.tenant_id !== (ownerSession.tenant_id || "local") || (rec.user_id || null) !== (ownerSession.user_id || null)) {
       const e = new Error(`unknown process: ${pid}`);
       e.code = "NOT_FOUND";
       throw e;
     }
     if (rec.done) return { ok: true, already_done: true };
     try {
-      rec.child.kill(signal);
+      signalProcessTree(rec.child, signal);
       return { ok: true };
     } catch (err) {
       const e = new Error(`kill failed: ${err.message}`);
@@ -177,8 +204,14 @@ export class ShellStore {
   }
 
   list(sessions, { session }) {
+    const ownerSession = sessions.get(session);
+    if (!ownerSession) {
+      const e = new Error(`unknown session: ${session}`);
+      e.code = "NOT_FOUND";
+      throw e;
+    }
     return {
-      processes: this._sessionProcs(session).map(p => ({
+      processes: this._sessionProcs(session, ownerSession.tenant_id || "local", ownerSession.user_id || null).map(p => ({
         pid: p.id,
         cmd: p.cmd,
         args: p.args,
@@ -197,7 +230,9 @@ export class ShellStore {
     const LIMIT_MS = 10 * 60 * 1000;
     for (const rec of this.processes.values()) {
       if (!rec.done && (now - rec.started_at) > LIMIT_MS) {
-        try { rec.child.kill("SIGTERM"); } catch {}
+        signalProcessTree(rec.child, "SIGTERM");
+        rec.killTimeout = setTimeout(() => signalProcessTree(rec.child, "SIGKILL"), 2000);
+        if (typeof rec.killTimeout.unref === "function") rec.killTimeout.unref();
       }
     }
   }

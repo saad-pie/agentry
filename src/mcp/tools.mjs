@@ -32,11 +32,11 @@ export function registerAgentryTools(deps) {
     const depth = args.depth || "deep";
     if (depth === "deep") {
       try {
-        const r = await deps.invoke("agentry.reason.deep", args, { tenant: "mcp", by: "mcp.reason" });
+        const r = await deps.invoke("agentry.reason.deep", args, { tenant: "mcp", by: "mcp.reason", principal: _ctx?.principal });
         if (r.ok) return { content: [{ type: "text", text: JSON.stringify({ ...r.output, depth_used: "deep" }, null, 2) }] };
       } catch (e) {}
     }
-    const r = await deps.invoke("agentry.reason", args, { tenant: "mcp", by: "mcp.reason.fast" });
+    const r = await deps.invoke("agentry.reason", args, { tenant: "mcp", by: "mcp.reason.fast", principal: _ctx?.principal });
     if (!r.ok) return { content: [{ type: "text", text: `reason failed: ${r.error?.code}: ${r.error?.message}` }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify({ ...r.output, depth_used: "fast" }, null, 2) }] };
   });
@@ -55,7 +55,7 @@ export function registerAgentryTools(deps) {
     },
   }, async (args, _ctx) => {
     if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke("agentry.check", args, { tenant: "mcp", by: "mcp.check" });
+    const r = await deps.invoke("agentry.check", args, { tenant: "mcp", by: "mcp.check", principal: _ctx?.principal });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ exists: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -74,7 +74,7 @@ export function registerAgentryTools(deps) {
       required: ["query"],
     },
   }, async (args, _ctx) => {
-    const r = await deps.invoke("agentry.search", args, { tenant: "mcp", by: "mcp.search" });
+    const r = await deps.invoke("agentry.search", args, { tenant: "mcp", by: "mcp.search", principal: _ctx?.principal });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -94,7 +94,7 @@ export function registerAgentryTools(deps) {
       required: ["gap_id", "candidate"],
     },
   }, async (args, _ctx) => {
-    const r = await deps.invoke("agentry.build_from_candidate", args, { tenant: "mcp", by: "mcp.build" });
+    const r = await deps.invoke("agentry.build_from_candidate", args, { tenant: "mcp", by: "mcp.build", principal: _ctx?.principal });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -128,7 +128,7 @@ export function registerAgentryTools(deps) {
     },
   }, async (args, _ctx) => {
     if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke("agentry.build_from_plan", args, { tenant: "mcp", by: "mcp.build_from_plan" });
+    const r = await deps.invoke("agentry.build_from_plan", args, { tenant: "mcp", by: "mcp.build_from_plan", principal: _ctx?.principal });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }], isError: r.output?.ok === false };
   });
@@ -147,7 +147,7 @@ export function registerAgentryTools(deps) {
     },
   }, async (args, _ctx) => {
     if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke(args.capability_id, args.input || {}, { tenant: "mcp", by: "mcp.invoke" });
+    const r = await deps.invoke(args.capability_id, args.input || {}, { tenant: "mcp", by: "mcp.invoke", principal: _ctx?.principal });
     return {
       content: [{ type: "text", text: JSON.stringify({
         ok: r.ok,
@@ -202,7 +202,7 @@ export function registerAgentryTools(deps) {
       capability_id: args.capability_id,
       gap_id: args.gap_id,
       limit: Math.min(Number(args.limit) || 1000, 2000),
-    }, { tenant: "mcp", by: "mcp.trace" });
+    }, { tenant: "mcp", by: "mcp.trace", principal: _ctx?.principal });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });

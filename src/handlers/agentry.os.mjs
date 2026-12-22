@@ -1,4 +1,5 @@
 // agentry/src/handlers/agentry.os.mjs
+import { signDshMcpToken } from "../mcp/dsh_auth.mjs";
 const DEFAULT_KERNEL_URL = "http://127.0.0.1:7864";
 const DEFAULT_TIMEOUT_MS = 60000;
 
@@ -75,9 +76,20 @@ export default async function agentryOs(input, ctx) {
   // tool_calls truncated mid-execution. Fix: pass it through to kernel.
   // The fetch abort below is a separate concern (see next patch).
 
+  const principal = ctx?.principal || {
+    tenant_id: String(ctx?.tenant || "local"),
+    user_id: "agentry-runtime",
+    roles: ["service"],
+    allowed_services: [],
+  };
+  const bridgeKey = process.env.AGENTRY_AUTH_BRIDGE_KEY || "";
+  const kernelToken = signDshMcpToken(principal, bridgeKey);
   const fetchOpts = {
     method,
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer " + kernelToken,
+    },
     // v0.52.20 — fetch abort must be LONGER than kernel process timeout,
     // so the process timeout fires first, kernel returns { killed: true },
     // and fetch resolves with the result instead of aborting. Prior code
