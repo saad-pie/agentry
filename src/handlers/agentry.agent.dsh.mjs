@@ -19,6 +19,9 @@
 // Model: unorouter/qwen3.8-27b:free by default (free, no TPM wall,
 // tool-call capable — see agentry's config.llm.providers.unorouter).
 
+import { dirname } from "node:path";
+import { ensurePrivateDirectory, readPrivateFile, writePrivateFile } from "../util/private_file.mjs";
+
 const DEFAULT_TIMEOUT_MS = 180000;
 const DSH_BIN = process.env.DSH_BIN || "/tmp/home/.npm/_npx/b86ed90107c62dab/node_modules/.bin/dsh";
 const DSH_PROFILE = process.env.DSH_PROFILE || "headless";
@@ -390,20 +393,22 @@ export default async function agentryAgentDsh(input, ctx) {
 `;
 
   try {
-    const fs = await import("node:fs");
+    const HEADLESS_PROFILE_DIR = dirname(HEADLESS_PATCH_PATH);
     let needsFix = true;
     try {
-      const current = fs.readFileSync(HEADLESS_PATCH_PATH, "utf8");
+      const current = readPrivateFile(HEADLESS_PATCH_PATH, { rootDirectory: HEADLESS_PROFILE_DIR, maxBytes: 1024 * 1024 });
       // v0.48.6 — require EXACT provider + model strings. Prior version just
       // matched "atria" substring and skipped even when the profile had
       // qwen3.8-27b (no suffix, which 404s on atria's routing).
       if (current.includes("provider: requesty") && current.includes("model: nemotron-3-ultra-550b-a55b")) {
         needsFix = false;
       }
-    } catch {}
+    } catch (error) {
+      if (error.code !== "FILE_NOT_FOUND") throw error;
+    }
     if (needsFix) {
-      fs.mkdirSync("/tmp/home/.dsh/profiles/headless", { recursive: true });
-      fs.writeFileSync(HEADLESS_PATCH_PATH, REQUIRED_PATCH);
+      ensurePrivateDirectory(HEADLESS_PROFILE_DIR);
+      writePrivateFile(HEADLESS_PATCH_PATH, REQUIRED_PATCH, { rootDirectory: HEADLESS_PROFILE_DIR });
       events_out.emit("agent.dsh.profile_healed", { path: HEADLESS_PATCH_PATH });
     }
   } catch (e) {
@@ -433,16 +438,18 @@ export default async function agentryAgentDsh(input, ctx) {
     // when the profile already matches the attempt. Fallback chain often
     // re-writes identical profiles on every call.
     try {
-      const fs = await import("node:fs");
-      fs.mkdirSync("/tmp/home/.dsh/profiles/headless", { recursive: true });
+      const HEADLESS_PROFILE_DIR = dirname(HEADLESS_PATCH_PATH);
+      ensurePrivateDirectory(HEADLESS_PROFILE_DIR);
       const _nextPatch = _buildHeadlessPatch(_att.provider, _att.model);
       let _needsWrite = true;
       try {
-        const _existing = fs.readFileSync(HEADLESS_PATCH_PATH, "utf8");
+        const _existing = readPrivateFile(HEADLESS_PATCH_PATH, { rootDirectory: HEADLESS_PROFILE_DIR, maxBytes: 1024 * 1024 });
         if (_existing === _nextPatch) _needsWrite = false;
-      } catch {}
+      } catch (error) {
+        if (error.code !== "FILE_NOT_FOUND") throw error;
+      }
       if (_needsWrite) {
-        fs.writeFileSync(HEADLESS_PATCH_PATH, _nextPatch);
+        writePrivateFile(HEADLESS_PATCH_PATH, _nextPatch, { rootDirectory: HEADLESS_PROFILE_DIR });
         events_out.emit("agent.dsh.profile_written", { attempt: _ai + 1, bytes: _nextPatch.length });
       } else {
         events_out.emit("agent.dsh.profile_skipped_unchanged", { attempt: _ai + 1 });
