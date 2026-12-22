@@ -48,3 +48,10 @@ test("fail wraps unexpected errors without losing the cause message", () => {
   assert.equal(result.error.code, CODES.INTERNAL);
   assert.match(result.error.message, /upstream broke/);
 });
+
+test("invoker errors preserve the underlying failure code in metadata", () => {
+  const error = errors.invokerFailed("invoker.generated_worker", new Error("worker timed out"), {
+    cause_code: "HANDLER_WORKER_TIMEOUT",
+  });
+  assert.equal(error.toJSON().meta.cause_code, "HANDLER_WORKER_TIMEOUT");
+});

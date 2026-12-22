@@ -99,9 +99,13 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       result = fail(e);
     } else {
       const _extraMeta = {};
+      if (e && e.code) _extraMeta.cause_code = String(e.code).slice(0, 100);
       if (e && e.retryable !== undefined) _extraMeta.retryable = e.retryable;
       if (e && e.retry_after_ms !== undefined) _extraMeta.retry_after_ms = e.retry_after_ms;
       if (e && e.status !== undefined) _extraMeta.status = e.status;
+      if (e && /^SANDBOX_/.test(String(e.code || "")) && e.details && typeof e.details === "object") {
+        _extraMeta.details = e.details;
+      }
       result = fail(errors.invokerFailed(cap.invoked_via, e, { capability_id: capabilityId, ..._extraMeta }));
     }
   }
