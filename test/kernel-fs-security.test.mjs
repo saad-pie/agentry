@@ -28,6 +28,9 @@ test("session filesystem supports descriptor-anchored nested reads, writes and l
   const entries = fsList(sessions, { session: "fs-test", path: "nested/deep" }).entries;
   assert.deepEqual(entries.map(entry => entry.name), ["file.txt"]);
   assert.equal(entries[0].type, "file");
+  assert.equal(entries[0].path, "nested/deep/file.txt");
+  const trailingSlashEntries = fsList(sessions, { session: "fs-test", path: "nested/deep/" }).entries;
+  assert.equal(trailingSlashEntries[0].path, "nested/deep/file.txt");
 });
 
 test("session filesystem refuses symlink files and parent directories", t => {
