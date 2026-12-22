@@ -253,7 +253,7 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
   o.push("    const v = input[inputKey];");
   o.push("    env[envKey] = v === undefined || v === null ? \"\" : String(v);");
   o.push("  }");
-  o.push("  const res = await ctx.invoke(\"agentry.os\", { action: KERNEL_ACTION, session, code: KERNEL_SCRIPT, env, timeout_ms: DEFAULT_TIMEOUT_MS }, { tenant: \"local\", by: CAP_ID });");
+  o.push("  const res = await ctx.invoke(\"agentry.os\", { action: KERNEL_ACTION, session, code: KERNEL_SCRIPT, env, timeout_ms: DEFAULT_TIMEOUT_MS }, { by: CAP_ID });");
   o.push("  if (!res.ok) throw new Error(CAP_ID + \": kernel failed — \" + res.error.code + \": \" + res.error.message);");
   o.push("  const r = res.output.result || res.output;");
   o.push("  const exitCode = r.exit_code ?? r.exitCode ?? 0;");
