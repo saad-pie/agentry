@@ -28,6 +28,8 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
   });
   assert.equal(invocation.command, fake);
   assert.ok(invocation.args.includes("--unshare-all"));
+  const usrLocalMount = invocation.args.findIndex((value, index) => value === "/usr/local" && invocation.args[index - 1] === "--ro-bind");
+  assert.notEqual(usrLocalMount, -1, "Node and optional language runtimes under /usr/local must be visible read-only");
   assert.ok(invocation.args.includes("--cap-drop"));
   assert.ok(invocation.args.includes("--tmpfs"));
   assert.ok(invocation.args.includes("/tmp"));

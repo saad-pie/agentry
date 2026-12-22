@@ -5,7 +5,7 @@ import { existsSync, realpathSync, statSync, lstatSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import { buildSessionChildEnv } from "./child_env.mjs";
 
-const SYSTEM_DIRS = ["/usr", "/bin", "/lib", "/lib64"];
+const SYSTEM_DIRS = ["/usr", "/usr/local", "/bin", "/lib", "/lib64"];
 const SYSTEM_FILES = ["/etc/passwd", "/etc/group", "/etc/nsswitch.conf", "/etc/localtime"];
 const SYSTEM_OPTIONAL_DIRS = ["/etc/ssl/certs", "/etc/ca-certificates"];
 const READY = new Set();
