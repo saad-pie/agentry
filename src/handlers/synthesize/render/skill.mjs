@@ -20,7 +20,7 @@ export function renderSkillHandler(spec) {
   out.push("const CAP_KIND = " + JSON.stringify(capability.kind || "agent_skill") + ";");
   out.push("const ACCEPTS = " + JSON.stringify(capability.accepts || {}, null, 2) + ";");
   out.push("const PRODUCES = " + JSON.stringify(capability.produces || {}, null, 2) + ";");
-  out.push("const REQUIRES = " + JSON.stringify({ ...(capability.requires || { npm: [], pip: [], post_install: null, capability: [] }), capability: Array.from(new Set([...(Array.isArray(capability.requires?.capability) ? capability.requires.capability : []), \"agentry.os\", \"llm.openai_compat\"])) }, null, 2) + \";\");
+  out.push("const REQUIRES = " + JSON.stringify({ ...(capability.requires || { npm: [], pip: [], post_install: null, capability: [] }), capability: Array.from(new Set([...(Array.isArray(capability.requires?.capability) ? capability.requires.capability : []), "agentry.os", "llm.openai_compat"])) }, null, 2) + ";");
   out.push("const INPUT_MAP = " + JSON.stringify(input_map || {}, null, 2) + ";");
   out.push("const LLM_PROVIDER = " + JSON.stringify((llm && llm.provider) || "groq") + ";");
   out.push("const LLM_MODEL = " + JSON.stringify((llm && llm.model) || "qwen/qwen3.8-27b") + ";");
