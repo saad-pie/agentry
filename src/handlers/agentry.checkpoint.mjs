@@ -38,6 +38,14 @@ const DEFAULT_PATHS = [
   "agentry-synthesized",
 ];
 
+function safeGitText(value) {
+  return String(value || "")
+    .replace(/https?:\\/\\/[^/\\s@]+@/gi, "https://[redacted]@")
+    .replace(/(token|password|secret|api[_-]?key)=([^\\s&]+)/gi, "$1=[redacted]")
+    .replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]")
+    .slice(0, 200);
+}
+
 function git(args, opts = {}) {
   const r = spawnSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
     cwd: STATE_DIR,
@@ -122,7 +130,7 @@ export default async function agentryCheckpoint(input, ctx) {
   const stagePaths = safeCheckpointPaths(paths);
   const add = git(["add", "--", ...stagePaths]);
   if (add.exit_code !== 0) {
-    throw new Error(`checkpoint: git add failed — ${add.stderr.slice(0, 200)}`);
+    throw Object.assign(new Error("checkpoint: git add failed — " + safeGitText(add.stderr)), { code: "CHECKPOINT_ADD_FAILED" });
   }
 
   const diff = git(["diff-index", "--quiet", "HEAD", "--"]);
@@ -156,7 +164,7 @@ export default async function agentryCheckpoint(input, ctx) {
   const message = `checkpoint: ${reason} @ ${new Date().toISOString()}`;
   const commit = git(["commit", "-m", message]);
   if (commit.exit_code !== 0) {
-    throw new Error(`checkpoint: git commit failed — ${commit.stderr.slice(0, 200)}`);
+    throw Object.assign(new Error("checkpoint: git commit failed — " + safeGitText(commit.stderr)), { code: "CHECKPOINT_COMMIT_FAILED" });
   }
 
   // Extract sha from stdout like "[main abc1234] ..."
@@ -170,9 +178,9 @@ export default async function agentryCheckpoint(input, ctx) {
     ctx.events.emit("checkpoint.push_failed", {
       reason,
       sha,
-      stderr: push.stderr.slice(0, 200),
+      stderr: safeGitText(push.stderr),
     });
-    throw new Error(`checkpoint: git push failed — ${push.stderr.slice(0, 200)}`);
+    throw Object.assign(new Error("checkpoint: git push failed — " + safeGitText(push.stderr)), { code: "CHECKPOINT_PUSH_FAILED" });
   }
 
   ctx.events.emit("checkpoint.pushed", { reason, sha, ms: Date.now() - started });
