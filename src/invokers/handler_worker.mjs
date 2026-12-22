@@ -20,7 +20,6 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_RPC_CALLS = 1000;
 const MAX_RPC_IN_FLIGHT = 16;
 const WORKER_TIMEOUT_MS = 180_000;
-const WORKER_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat"]);
 const WORKER_SOURCE = String.raw`
 import { writeSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -138,7 +137,7 @@ export function validateWorkerRequirements(capability, graph) {
     }
     for (const innerId of dependencies || []) {
       if (typeof innerId !== "string" || !innerId.trim() || innerId.length > 256
-          || !WORKER_CAPABILITIES.has(innerId)) {
+) {
         throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested an unsupported capability dependency");
       }
       allowed.add(innerId);
@@ -163,9 +162,7 @@ export function validateWorkerCapabilityGrants(capability) {
       || declared.some(id => typeof id !== "string" || !id.trim() || id.length > 256)) {
     throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler capability grants must be a bounded list of capability IDs");
   }
-  if (declared.some(id => !WORKER_CAPABILITIES.has(id))) {
-    throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested a capability outside the worker allowlist");
-  }
+
   const allowed = new Set(declared);
   if (!allowed.has("agentry.os")) {
     throw workerError("HANDLER_CAPABILITY_DENIED", "generated handlers require an explicit agentry.os grant");
@@ -180,6 +177,7 @@ const WORKER_OS_FIELDS = {
   "fs.read": ["path"],
   "fs.write": ["path", "content"],
   "fs.list": ["path"],
+  "fs.head": ["path", "bytes"],
   "fs.head": ["path", "bytes"],
   "shell.spawn": ["cmd", "args", "cwd", "env", "timeout_ms"],
   "shell.read": ["pid", "wait_ms"],

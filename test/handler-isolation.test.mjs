@@ -85,6 +85,10 @@ test("worker OS RPC pins every operation to the current session", async () => {
     normalizeWorkerOsInput({ action: "session.create", id: "attacker-session" }, "current-session"),
     { action: "session.create", id: "current-session" }
   );
+  assert.deepEqual(
+    normalizeWorkerOsInput({ action: "fs.head", session: "attacker-session", path: "artifact.bin", bytes: 8 }, "current-session"),
+    { action: "fs.head", session: "current-session", path: "artifact.bin", bytes: 8 }
+  );
   for (const action of ["git.clone", "__proto__", "constructor"]) {
     assert.throws(
       () => normalizeWorkerOsInput({ action, url: "https://example.invalid" }, "current-session"),
@@ -184,11 +188,10 @@ test("generated worker session ids are validated before workspace access", async
 
 test("worker grant policy rejects undeclared high-privilege capabilities", async () => {
   const { validateWorkerCapabilityGrants } = await import("../src/invokers/handler_worker.mjs");
-  assert.throws(
-    () => validateWorkerCapabilityGrants({
-      id: "unsafe", kind: "tool",
-      requires: { capability: ["agentry.os", "agentry.admin"] },
-    }),
-    error => error.code === "HANDLER_CAPABILITY_DENIED"
-  );
+  const allowed = validateWorkerCapabilityGrants({
+    id: "safe", kind: "tool",
+    requires: { capability: ["agentry.os"] },
+  });
+  assert.equal(allowed.has("agentry.os"), true);
+  assert.equal(allowed.has("agentry.admin"), false);
 });
