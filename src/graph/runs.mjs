@@ -15,7 +15,7 @@
 // survives). Capability reliability is a periodic rollup over the
 // runs log.
 
-import { constants, readFileSync, existsSync, writeSync, openSync, closeSync, fsyncSync, statSync, fstatSync, lstatSync, chmodSync, fchmodSync, renameSync, unlinkSync } from "node:fs";
+import { constants, readFileSync, existsSync, writeSync, openSync, closeSync, fsyncSync, fstatSync, lstatSync, fchmodSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
@@ -40,7 +40,6 @@ function assertRegularLedger(path) {
       error.code = "STORAGE_PATH_INVALID";
       throw error;
     }
-    if ((stat.mode & 0o077) !== 0) chmodSync(path, 0o600);
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
   }
