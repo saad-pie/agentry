@@ -19,8 +19,6 @@
 //
 // v0.15.25 — composition pre-check.
 
-import { pathToFileURL } from "node:url";
-import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
 

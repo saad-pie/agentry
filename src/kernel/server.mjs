@@ -55,7 +55,7 @@ function sendError(res, err) {
   const status = {
     NOT_FOUND: 404, IS_DIRECTORY: 400, NOT_DIRECTORY: 400,
     TOO_LARGE: 413, TOO_MANY_PROCS: 429, ALREADY_DONE: 409,
-    WRITE_FAILED: 500, KILL_FAILED: 500, INVALID_REQUEST: 400,
+    WRITE_FAILED: 500, KILL_FAILED: 500, INVALID_REQUEST: 400,\n    SANDBOX_UNAVAILABLE: 503, SANDBOX_ROOT_INVALID: 503, SANDBOX_PATH_DENIED: 403,
   }[code] || 500;
   send(res, status, { error: { code, message: err.message } });
 }

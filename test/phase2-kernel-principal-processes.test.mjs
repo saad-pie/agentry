@@ -1,8 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+const sandboxTestRoot = mkdtempSync(join(tmpdir(), "agentry-fake-bwrap-"));
+const fakeBwrap = join(sandboxTestRoot, "bwrap");
+writeFileSync(fakeBwrap, "#!/bin/sh\\nif [ \"$1\" = \"--version\" ]; then echo fake-bwrap-test; exit 0; fi\\nwhile [ \"$1\" != \"--\" ]; do shift; done\\nshift\\nexec \"$@\"\\n", { mode: 0o700 });
+chmodSync(fakeBwrap, 0o700);
+process.env.AGENTRY_BWRAP_PATH = fakeBwrap;
+test.after(() => rmSync(sandboxTestRoot, { recursive: true, force: true }));
 import { SessionStore } from "../src/kernel/sessions.mjs";
 import { ProcStore } from "../src/kernel/procs.mjs";
 import { ShellStore } from "../src/kernel/shell.mjs";

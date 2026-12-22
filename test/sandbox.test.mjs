@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, chmodSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildSandboxInvocation } from "../src/kernel/sandbox.mjs";
+
+test("sandbox invocation isolates namespaces, disables networking and limits writable mounts", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-sandbox-root-"));
+  const fakeDir = mkdtempSync(join(tmpdir(), "agentry-sandbox-runtime-"));
+  const fake = join(fakeDir, "bwrap");
+  const previous = process.env.AGENTRY_BWRAP_PATH;
+  writeFileSync(fake, "#!/bin/sh\\nexit 0\\n");
+  chmodSync(fake, 0o700);
+  process.env.AGENTRY_BWRAP_PATH = fake;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AGENTRY_BWRAP_PATH;
+    else process.env.AGENTRY_BWRAP_PATH = previous;
+    rmSync(root, { recursive: true, force: true });
+    rmSync(fakeDir, { recursive: true, force: true });
+  });
+  const invocation = buildSandboxInvocation({
+    cmd: "/usr/bin/node",
+    args: ["script.mjs"],
+    cwd: root,
+    env: { LANG: "C.UTF-8" },
+    sessionRoot: root,
+  });
+  assert.equal(invocation.command, fake);
+  assert.ok(invocation.args.includes("--unshare-all"));
+  assert.ok(invocation.args.includes("--cap-drop"));
+  assert.ok(invocation.args.includes("--tmpfs"));
+  assert.ok(invocation.args.includes("/tmp"));
+  assert.ok(invocation.args.includes("--bind"));
+  assert.ok(invocation.args.includes("/workspace"));
+  assert.equal(invocation.args.includes("--share-net"), false);
+  assert.equal(invocation.env.HOME, "/workspace");
+  assert.equal(invocation.env.TMPDIR, "/tmp");
+});
+
+test("sandbox refuses working directories outside the session workspace", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-sandbox-root-"));
+  const fakeDir = mkdtempSync(join(tmpdir(), "agentry-sandbox-runtime-"));
+  const fake = join(fakeDir, "bwrap");
+  const previous = process.env.AGENTRY_BWRAP_PATH;
+  writeFileSync(fake, "#!/bin/sh\\nexit 0\\n");
+  chmodSync(fake, 0o700);
+  process.env.AGENTRY_BWRAP_PATH = fake;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AGENTRY_BWRAP_PATH;
+    else process.env.AGENTRY_BWRAP_PATH = previous;
+    rmSync(root, { recursive: true, force: true });
+    rmSync(fakeDir, { recursive: true, force: true });
+  });
+  assert.throws(
+    () => buildSandboxInvocation({ cmd: "sh", cwd: tmpdir(), sessionRoot: root }),
+    error => error.code === "SANDBOX_PATH_DENIED"
+  );
+});
