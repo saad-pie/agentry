@@ -32,7 +32,7 @@ export async function readRepoTerritory(candidate, deps) {
     }, {  by: "agentry.synthesize" });
 
     try {
-      assertKernelCommandSucceeded("git.clone", cloneRes, [url], "GIT_CLONE_FAILED");
+      assertKernelCommandSucceeded("git.clone", cloneRes, [candidate.url], "GIT_CLONE_FAILED");
     } catch (error) {
       facts.error = (error.code || "GIT_CLONE_FAILED") + ": " + error.message;
       return facts;

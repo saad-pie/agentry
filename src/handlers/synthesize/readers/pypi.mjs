@@ -28,7 +28,7 @@ export async function readPyPiPackage(candidate, deps) {
       action: "python.install", session, packages: [pkgName], timeout_ms: 120000,
     }, {  by: "agentry.synthesize" });
     try {
-      assertPackageInstallSucceeded("python.install", inst, [packageName]);
+      assertPackageInstallSucceeded("python.install", inst, [pkgName]);
     } catch (error) {
       facts.error = (error.code || "PACKAGE_INSTALL_FAILED") + ": " + error.message;
       return facts;
