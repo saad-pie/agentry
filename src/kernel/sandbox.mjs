@@ -17,6 +17,18 @@ function sandboxError(code, message, cause) {
   return error;
 }
 
+export function sandboxFailureDetails(result = {}) {
+  const stderr = String(result.stderr || "").trim().slice(0, 1000);
+  const stdout = String(result.stdout || "").trim().slice(0, 500);
+  return {
+    status: Number.isInteger(result.status) ? result.status : null,
+    signal: result.signal || null,
+    stderr: stderr || null,
+    stdout: stdout || null,
+    spawn_error_code: result.error?.code || null,
+  };
+}
+
 function runtimePath() {
   const configured = process.env.AGENTRY_BWRAP_PATH;
   if (configured) {
@@ -107,11 +119,23 @@ export function ensureSandboxReady(sessionRoot) {
   const invocation = buildSandboxInvocation({ cmd: "/usr/bin/true", args: [], cwd: root, env: {}, sessionRoot: root });
   const version = spawnSync(invocation.command, ["--version"], { encoding: "utf8", timeout: 3000 });
   if (version.error || version.status !== 0) {
-    throw sandboxError("SANDBOX_UNAVAILABLE", "bubblewrap runtime could not be started", version.error);
+    const details = sandboxFailureDetails(version);
+    const error = sandboxError("SANDBOX_UNAVAILABLE", "bubblewrap runtime could not be started", version.error || undefined);
+    error.details = details;
+    throw error;
   }
   const probe = spawnSync(invocation.command, invocation.args, { encoding: "utf8", timeout: 5000, maxBuffer: 64 * 1024 });
   if (probe.error || probe.status !== 0) {
-    throw sandboxError("SANDBOX_UNAVAILABLE", "bubblewrap namespace preflight failed; host execution remains disabled", probe.error || new Error(String(probe.stderr || "sandbox probe failed").slice(0, 300)));
+    const details = sandboxFailureDetails(probe);
+    const error = sandboxError(
+      "SANDBOX_UNAVAILABLE",
+      "bubblewrap namespace preflight failed; host execution remains disabled"
+        + (details.stderr ? ": " + details.stderr : "")
+        + (details.spawn_error_code ? " (" + details.spawn_error_code + ")" : ""),
+      probe.error || undefined
+    );
+    error.details = details;
+    throw error;
   }
   READY.add(root);
   return { ok: true, runtime: "bubblewrap", network: "disabled", workspace: "read-write", system: "read-only" };

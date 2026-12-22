@@ -64,3 +64,34 @@ test("sandbox refuses working directories outside the session workspace", t => {
     error => error.code === "SANDBOX_PATH_DENIED"
   );
 });
+
+
+test("sandbox failure details preserve distinct preflight diagnostics", async () => {
+  const { sandboxFailureDetails } = await import("../src/kernel/sandbox.mjs");
+  assert.deepEqual(sandboxFailureDetails({
+    status: 1,
+    signal: null,
+    stderr: "unshare: Operation not permitted",
+    stdout: "",
+    error: null,
+  }), {
+    status: 1,
+    signal: null,
+    stderr: "unshare: Operation not permitted",
+    stdout: null,
+    spawn_error_code: null,
+  });
+  assert.deepEqual(sandboxFailureDetails({
+    status: null,
+    signal: "SIGKILL",
+    stderr: "",
+    stdout: "partial output",
+    error: Object.assign(new Error("spawn failed"), { code: "ENOENT" }),
+  }), {
+    status: null,
+    signal: "SIGKILL",
+    stderr: null,
+    stdout: "partial output",
+    spawn_error_code: "ENOENT",
+  });
+});
