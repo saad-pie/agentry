@@ -1,6 +1,7 @@
 import {
-  constants, mkdirSync, chmodSync, lstatSync, realpathSync, readFileSync, fstatSync,
-  openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync, fstatSync, lstatSync, fchmodSync, ftruncateSync, writeSync,
+  constants, mkdirSync, chmodSync, lstatSync, realpathSync, readFileSync,
+  openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync,
+  fstatSync, fchmodSync, ftruncateSync, writeSync,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
