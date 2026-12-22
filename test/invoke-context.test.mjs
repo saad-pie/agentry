@@ -53,3 +53,14 @@ test("verified principal identity overrides caller-supplied tenant and user fiel
   assert.equal(context.tenant, "tenant-a");
   assert.equal(context.user_id, "alice");
 });
+
+test("nested invocations preserve the parent session and cannot switch sessions", () => {
+  const parent = {
+    tenant: "tenant-a",
+    session: "session-a",
+    principal: { tenant_id: "tenant-a", user_id: "alice", roles: ["member"] },
+  };
+  const nested = inheritInvokeContext(parent, { session: "session-b", tenant: "tenant-b", by: "nested" });
+  assert.equal(nested.session, "session-a");
+  assert.equal(nested.tenant, "tenant-a");
+});

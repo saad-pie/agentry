@@ -133,6 +133,9 @@ export function createScopedEventLog(eventLog, context = {}) {
 
 export async function invoke(deps, capabilityId, input = {}, context = {}) {
   context = canonicalizeInvokeContext(context);
+  if (!context.session && typeof input?.session === "string" && input.session.trim()) {
+    context = { ...context, session: input.session.trim() };
+  }
   const { graph } = deps;
   const events = createScopedEventLog(deps.events, context);
   const startedAt = Date.now();

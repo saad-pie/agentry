@@ -41,6 +41,7 @@ async function inProcessJsInvoker(cap, input, context) {
   const handlerId = cap.handler || cap.id;
   let fn = HANDLERS.get(handlerId);
   let generatedHandler = false;
+  let generatedSession = null;
 
   // ── BATCH 14: lazy handler load ──────────────────────────────
   // Synthesized handlers are written to disk by one process (the
@@ -51,6 +52,7 @@ async function inProcessJsInvoker(cap, input, context) {
   // After the first invoke, this is a plain map lookup.
   if (!fn && typeof cap.handler_file === "string" && cap.handler_file.length > 0) {
     generatedHandler = true;
+    generatedSession = resolveGeneratedSessionId(context.session || input?.session, cap.id);
     context.events?.emit("invoker.handler_worker_started", {
       capability_id: cap.id,
       handler_id: handlerId,
@@ -61,6 +63,7 @@ async function inProcessJsInvoker(cap, input, context) {
       handlerPath: cap.handler_file,
       input: workerInput,
       context: workerContext,
+      session: generatedSession,
       mode: "run",
     });
   }
@@ -92,7 +95,7 @@ async function inProcessJsInvoker(cap, input, context) {
   if (generatedHandler) {
     try {
       validateWorkerRequirements(cap, context.graph);
-      const prepSession = resolveGeneratedSessionId(input?.session, cap.id);
+      const prepSession = generatedSession || resolveGeneratedSessionId(context.session || input?.session, cap.id);
       const { prepareSession } = await import("../runtime/installer.mjs");
       await prepareSession(
         { graph: context.graph, events: context.events, invoke: context.invoke, principal: context.principal },
