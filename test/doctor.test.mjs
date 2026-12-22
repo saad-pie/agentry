@@ -51,3 +51,28 @@ test("doctor identifies malformed seed JSON", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("doctor reports a missing required source file", async () => {
+  const root = await fixture();
+  try {
+    const { rm: removeFile } = await import("node:fs/promises");
+    await removeFile(join(root, "src/config.mjs"));
+    const result = await runDoctor({ root, nodeVersion: "22.0.0" });
+    assert.equal(result.ok, false);
+    assert.match(result.checks.find(x => x.name === "required-file:src/config.mjs").detail, /FILE_NOT_FOUND/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("doctor reports invalid package metadata", async () => {
+  const root = await fixture();
+  try {
+    await writeFile(join(root, "package.json"), "{");
+    const result = await runDoctor({ root, nodeVersion: "22.0.0" });
+    assert.equal(result.ok, false);
+    assert.match(result.checks.find(x => x.name === "package-json").detail, /CONFIG_INVALID/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
