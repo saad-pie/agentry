@@ -1,7 +1,7 @@
 // Linux namespace sandbox for all untrusted kernel workloads.
 // Fail closed: never fall back to host child_process execution.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync, lstatSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import { buildSessionChildEnv } from "./child_env.mjs";
 
@@ -36,7 +36,10 @@ function checkedRoot(root) {
     throw sandboxError("CONFIG_INVALID", "sandbox session root must be an absolute path");
   }
   let resolved;
-  try { resolved = realpathSync(root); }
+  try {
+    if (lstatSync(root).isSymbolicLink()) throw sandboxError("SANDBOX_ROOT_INVALID", "sandbox session root cannot be a symbolic link");
+    resolved = realpathSync(root);
+  }
   catch (cause) { throw sandboxError("SANDBOX_ROOT_INVALID", "sandbox session root is unavailable", cause); }
   if (!statSync(resolved).isDirectory()) throw sandboxError("SANDBOX_ROOT_INVALID", "sandbox session root is not a directory");
   return resolved;
@@ -77,7 +80,7 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
     if (existsSync(dir)) argv.push("--ro-bind", dir, dir);
   }
   argv.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp");
-  argv.push("--bind", root, "/workspace", "--chdir", relCwd ? "/workspace/" + relCwd.split(sep).join("/") : "/workspace");
+  argv.push("--dir", "/workspace", "--bind", root, "/workspace", "--chdir", relCwd ? "/workspace/" + relCwd.split(sep).join("/") : "/workspace");
 
   const safeEnv = buildSessionChildEnv({ hostEnv: {}, explicitEnv: env, sessionRoot: root });
   safeEnv.PATH = "/workspace/node_modules/.bin:/workspace/.venv/bin:/workspace/.cargo/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin";
@@ -93,7 +96,8 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
     if (value === undefined) continue;
     safeEnv[key] = mapPath(String(value), root);
   }
-  argv.push("--", mapPath(cmd, root), ...args.map(value => mapPath(value, root)));
+  const limits = "set -eu; ulimit -t 300; ulimit -v 2097152; ulimit -n 256; ulimit -f 102400; exec \"$@\"";
+  argv.push("--", "/bin/sh", "-c", limits, "agentry-sandbox", mapPath(cmd, root), ...args.map(value => mapPath(value, root)));
   return { command: bwrap, args: argv, sessionRoot: root, env: safeEnv };
 }
 
