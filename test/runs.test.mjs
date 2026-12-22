@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, symlink, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, link, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recordRun, readRuns, findRuns } from "../src/graph/runs.mjs";
@@ -82,6 +82,23 @@ test("run queries can be scoped to a tenant and user", async () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].user_id, "alice");
     assert.equal(rows[0].tenant, "tenant-a");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("run ledger refuses hardlinked targets", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "agentry-runs-hardlink-"));
+  const outside = join(dir, "outside.jsonl");
+  const target = join(dir, "runs.jsonl");
+  try {
+    await writeFile(outside, "sentinel\\n", { mode: 0o600 });
+    await link(outside, target);
+    assert.throws(
+      () => recordRun({ dir }, { capability_id: "cap.hardlink", ok: true }),
+      error => error.code === "STORAGE_PATH_INVALID"
+    );
+    assert.equal(await readFile(outside, "utf8"), "sentinel\\n");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
