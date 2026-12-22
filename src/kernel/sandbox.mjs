@@ -1,8 +1,8 @@
 // Linux namespace sandbox for all untrusted kernel workloads.
 // Fail closed: never fall back to host child_process execution.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, realpathSync, statSync, lstatSync } from "node:fs";
-import { isAbsolute, relative, sep } from "node:path";
+import { existsSync, realpathSync, statSync, lstatSync, mkdirSync, openSync, closeSync, fstatSync, fchmodSync, constants } from "node:fs";
+import { isAbsolute, relative, sep, join } from "node:path";
 import { buildSessionChildEnv } from "./child_env.mjs";
 
 const SYSTEM_DIRS = ["/usr", "/usr/local", "/bin", "/lib", "/lib64"];
@@ -57,6 +57,33 @@ function checkedRoot(root) {
   return resolved;
 }
 
+function sessionTmpPath(root) {
+  const tmpPath = join(root, ".tmp");
+  try { mkdirSync(tmpPath, { mode: 0o700 }); }
+  catch (error) { if (error?.code !== "EEXIST") throw error; }
+  let fd;
+  try {
+    if (!Number.isInteger(constants.O_DIRECTORY) || !Number.isInteger(constants.O_NOFOLLOW)) {
+      throw sandboxError("STORAGE_NOFOLLOW_UNAVAILABLE", "safe session temporary directory checks are unavailable");
+    }
+    const before = lstatSync(tmpPath);
+    if (before.isSymbolicLink() || !before.isDirectory()) {
+      throw sandboxError("SANDBOX_ROOT_INVALID", "session temporary path must be a real directory");
+    }
+    fd = openSync(tmpPath, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    if (!fstatSync(fd).isDirectory()) throw sandboxError("SANDBOX_ROOT_INVALID", "session temporary path is not a directory");
+    fchmodSync(fd, 0o700);
+    const real = realpathSync(tmpPath);
+    const rel = relative(root, real);
+    if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+      throw sandboxError("SANDBOX_ROOT_INVALID", "session temporary path escaped its workspace");
+    }
+    return real;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 function mapPath(value, root) {
   if (typeof value !== "string" || !isAbsolute(value)) return value;
   const rel = relative(root, value);
@@ -92,7 +119,8 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
   for (const dir of SYSTEM_OPTIONAL_DIRS) {
     if (existsSync(dir)) argv.push("--ro-bind", dir, dir);
   }
-  argv.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp");
+  const tmpPath = sessionTmpPath(root);
+  argv.push("--proc", "/proc", "--dev", "/dev", "--dir", "/tmp", "--bind", tmpPath, "/tmp");
   argv.push("--dir", "/workspace", "--bind", root, "/workspace", "--chdir", relCwd ? "/workspace/" + relCwd.split(sep).join("/") : "/workspace");
 
   const safeEnv = buildSessionChildEnv({ hostEnv: {}, explicitEnv: env, sessionRoot: root });

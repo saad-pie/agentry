@@ -34,7 +34,9 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
   assert.ok(invocation.args.includes("--cap-drop"));
   const preserveFds = invocation.args.findIndex((value, index) => value === "--preserve-fds" && invocation.args[index + 1] === "1");
   assert.notEqual(preserveFds, -1, "the isolated worker RPC channel on fd 3 must survive bubblewrap");
-  assert.ok(invocation.args.includes("--tmpfs"));
+  const tmpMount = invocation.args.findIndex((value, index) => value === join(root, ".tmp") && invocation.args[index - 1] === "--bind");
+  assert.notEqual(tmpMount, -1, "sandbox /tmp must be backed by the private per-session temporary directory");
+  assert.equal(invocation.args.includes("--tmpfs"), false);
   assert.ok(invocation.args.includes("/tmp"));
   assert.ok(invocation.args.includes("--bind"));
   assert.ok(invocation.args.includes("/workspace"));
