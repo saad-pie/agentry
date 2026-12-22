@@ -382,7 +382,7 @@ function writeRpc(child, message) {
   child.stdin.write(encoded + "\n");
 }
 
-async function invokeFromWorker({ method, payload, child, capability, context, sessionId, allowed }) {
+async function invokeFromWorker({ method, payload, child, capability, context, sessionId, allowed, childProcesses, isStopping }) {
   if (method === "event") {
     const name = typeof payload?.name === "string" ? payload.name.slice(0, 100) : "unknown";
     const safeName = name.replace(/[^a-zA-Z0-9_.-]/g, "_");
@@ -402,14 +402,39 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
       throw workerError("HANDLER_RPC_INVALID", "generated handler capability input must be an object");
     }
     const safeInput = id === "agentry.os" ? normalizeWorkerOsInput(input, sessionId) : input;
+    if (id === "agentry.os" && safeInput.action === "shell.spawn"
+        && childProcesses.size >= MAX_TRACKED_CHILD_PROCESSES) {
+      throw workerError("HANDLER_PROCESS_LIMIT", "generated handler exceeded its background process limit");
+    }
     // Do not accept caller-supplied tenant, principal, task or role context
     // from generated code. The parent invocation owns these identity fields.
-    return context.invoke(id, safeInput, {
+    const result = await context.invoke(id, safeInput, {
       tenant: context.principal?.tenant_id || context.tenant || "local",
       principal: context.principal || null,
       task_id: context.task_id || null,
       by: "generated-handler:" + capability.id,
     });
+    if (id === "agentry.os" && safeInput.action === "shell.spawn" && result?.ok) {
+      const response = result.output?.result || result.output || {};
+      const pid = Number(response.pid);
+      if (Number.isSafeInteger(pid) && pid > 0) {
+        if (isStopping()) {
+          try {
+            await context.invoke("agentry.os", { action: "shell.kill", session: sessionId, pid }, {
+              tenant: context.principal?.tenant_id || context.tenant || "local",
+              principal: context.principal || null,
+              task_id: context.task_id || null,
+              by: "generated-handler-cleanup:" + capability.id,
+            });
+          } catch {}
+        } else {
+          childProcesses.add(pid);
+        }
+      }
+    } else if (id === "agentry.os" && safeInput.action === "shell.kill") {
+      childProcesses.delete(Number(safeInput.pid));
+    }
+    return result;
   };
 
   if (method === "invoke") {
@@ -432,7 +457,7 @@ export async function runGeneratedHandler({
   if (!["run", "accept"].includes(mode)) throw workerError("VALIDATION_FAILED", "generated-handler mode is invalid");
   if (typeof context.invoke !== "function") throw workerError("HANDLER_CONTEXT_INVALID", "generated-handler execution requires the trusted invoke bridge");
   const allowed = validateWorkerRequirements(capability, context.graph);
-  const sessionId = resolveGeneratedSessionId(session ?? input?.session, capability.id);
+  const sessionId = resolveGeneratedSessionId(context.session || session || input?.session, capability.id);
   const sessionRecord = resolveSession(sessionId, context);
   const { path: stageDir, fd: stageDirFd } = createStageDirectory(sessionRecord.root);
   let stagedPath;
@@ -440,6 +465,8 @@ export async function runGeneratedHandler({
   let child;
   let protocol;
   let timer;
+  let workerStopping = false;
+  const childProcesses = new Set();
   try {
     stagedPath = stageHandler(handlerPath || capability.handler_file, stageDir, stageDirFd);
     stagedSkillRunner = capability.kind === "agent_skill" ? stageTrustedSkillRunner(stageDir, stageDirFd) : null;
@@ -539,7 +566,8 @@ export async function runGeneratedHandler({
           try {
             const result = await invokeFromWorker({
               method: message.method, payload: message.payload, child,
-              capability, context, sessionId, allowed,
+              capability, context, sessionId, allowed, childProcesses,
+              isStopping: () => workerStopping,
             });
             writeRpc(child, { type: "rpc_result", id: message.id, result });
           } catch (error) {
@@ -566,11 +594,33 @@ export async function runGeneratedHandler({
     });
     return await completed;
   } finally {
+    workerStopping = true;
     clearTimeout(timer);
     protocol?.close();
     if (child && child.exitCode === null && child.signalCode === null) {
       try { child.kill("SIGKILL"); } catch {}
     }
+    for (const pid of childProcesses) {
+      try {
+        const cleanup = context.invoke("agentry.os", { action: "shell.kill", session: sessionId, pid }, {
+          tenant: context.principal?.tenant_id || context.tenant || "local",
+          principal: context.principal || null,
+          task_id: context.task_id || null,
+          by: "generated-handler-cleanup:" + capability.id,
+        });
+        await Promise.race([
+          cleanup,
+          new Promise(resolve => setTimeout(resolve, 2_000)),
+        ]);
+      } catch (error) {
+        context.events?.emit("handler.worker_process_cleanup_failed", {
+          capability_id: capability.id,
+          pid,
+          error_code: error.code || "PROCESS_CLEANUP_FAILED",
+        });
+      }
+    }
+    childProcesses.clear();
     if (stagedPath) { try { unlinkSync("/proc/self/fd/" + stageDirFd + "/" + basename(stagedPath)); } catch {} }
     if (stagedSkillRunner) { try { unlinkSync("/proc/self/fd/" + stageDirFd + "/" + basename(stagedSkillRunner)); } catch {} }
     try { closeSync(stageDirFd); } catch {}
