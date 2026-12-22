@@ -299,3 +299,13 @@ test("worker event payloads redact secrets and bound nested data", async () => {
   assert.equal(safe.message.includes("abc.def.ghi"), false);
   assert.equal(sanitizeWorkerEventPayload({ deep: { deeper: { value: { x: { y: { z: 1 } } } } } }).deep.deeper.value.x.y.z, "[depth-limited]");
 });
+
+test("worker process tracking releases only successfully finished processes", async () => {
+  const { getFinishedWorkerProcessId } = await import("../src/invokers/handler_worker.mjs");
+  const input = { pid: "proc_0123456789ab" };
+  assert.equal(getFinishedWorkerProcessId("shell.read", input, { ok: true, output: { result: { done: false } } }), null);
+  assert.equal(getFinishedWorkerProcessId("shell.read", input, { ok: true, output: { result: { done: true } } }), input.pid);
+  assert.equal(getFinishedWorkerProcessId("shell.kill", input, { ok: false }), null);
+  assert.equal(getFinishedWorkerProcessId("shell.kill", input, { ok: true }), input.pid);
+  assert.equal(getFinishedWorkerProcessId("shell.write", input, { ok: true }), null);
+});

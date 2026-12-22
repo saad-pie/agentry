@@ -224,6 +224,18 @@ export function sanitizeWorkerEventPayload(value, depth = 0) {
   return String(value).slice(0, 256);
 }
 
+export function getFinishedWorkerProcessId(action, input, result) {
+  if (!result || result.ok !== true) return null;
+  const pid = getWorkerProcessId(input?.pid);
+  if (!pid) return null;
+  if (action === "shell.kill") return pid;
+  if (action === "shell.read") {
+    const payload = result.output?.result || result.output || {};
+    if (payload.done === true) return pid;
+  }
+  return null;
+}
+
 export function getWorkerProcessId(value) {
   const pid = value && typeof value === "object" ? value.pid : value;
   return typeof pid === "string" && /^proc_[a-f0-9]{12}$/.test(pid) ? pid : null;
@@ -486,8 +498,9 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
           childProcesses.add(pid);
         }
       }
-    } else if (id === "agentry.os" && safeInput.action === "shell.kill") {
-      childProcesses.delete(getWorkerProcessId(safeInput.pid) || String(safeInput.pid));
+    } else if (id === "agentry.os") {
+      const finishedPid = getFinishedWorkerProcessId(safeInput.action, safeInput, result);
+      if (finishedPid) childProcesses.delete(finishedPid);
     }
     return result;
   };
