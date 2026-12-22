@@ -102,7 +102,28 @@ export function validateWorkerRequirements(capability, graph) {
     visited.add(current.id);
     const requires = current.requires && typeof current.requires === "object" ? current.requires : {};
     for (const [key, value] of Object.entries(requires)) {
-      if (key === "capability" || key === "post_install_timeout_ms") continue;
+      if (key === "capability") continue;
+      if (key === "npm" || key === "pip") {
+        if (Array.isArray(value) && value.length > 0) {
+          throw workerError("NETWORK_DISABLED", "generated package dependencies require the controlled egress installer");
+        }
+        if (value != null && !Array.isArray(value)) {
+          throw workerError("VALIDATION_FAILED", "generated package requirements must be arrays");
+        }
+        continue;
+      }
+      if (key === "post_install") {
+        if (value != null && (typeof value !== "string" || value.length > 4000)) {
+          throw workerError("VALIDATION_FAILED", "generated post-install command is invalid or too long");
+        }
+        continue;
+      }
+      if (key === "post_install_timeout_ms") {
+        if (value != null && (!Number.isInteger(value) || value < 1000 || value > 120000)) {
+          throw workerError("VALIDATION_FAILED", "generated post-install timeout must be between 1000 and 120000 ms");
+        }
+        continue;
+      }
       const nonempty = Array.isArray(value) ? value.length > 0
         : typeof value === "string" ? value.length > 0
         : value !== null && value !== undefined && value !== false;

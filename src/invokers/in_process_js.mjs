@@ -92,6 +92,13 @@ async function inProcessJsInvoker(cap, input, context) {
   if (generatedHandler) {
     try {
       validateWorkerRequirements(cap, context.graph);
+      const prepSession = input?.session || (cap.id + "-default");
+      const { prepareSession } = await import("../runtime/installer.mjs");
+      await prepareSession(
+        { graph: context.graph, events: context.events, invoke: context.invoke, principal: context.principal },
+        { capId: cap.id, session: prepSession }
+      );
+      context.events?.emit("invoker.session_prepared", { capability_id: cap.id, session: prepSession });
     } catch (e) {
       context.events?.emit("invoker.generated_dependency_rejected", {
         capability_id: cap.id,
