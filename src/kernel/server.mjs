@@ -127,8 +127,12 @@ const server = createServer(async (req, res) => {
     return send(res, 401, { error: { code: "UNAUTHORIZED", message: "valid DSH identity assertion required" } });
   }
   const tenantId = principal.tenant_id;
-  if (principal && !principal.roles.some(role => ["owner", "admin", "service"].includes(role))) {
-    return send(res, 403, { error: { code: "FORBIDDEN", message: "principal role cannot access the kernel API" } });
+  const privileged = principal.roles.some(role => ["owner", "admin", "service"].includes(role));
+  const grantedMember = principal.roles.includes("member")
+    && typeof principal.capability_id === "string"
+    && principal.allowed_services.includes(principal.capability_id);
+  if (!privileged && !grantedMember) {
+    return send(res, 403, { error: { code: "FORBIDDEN", message: "principal role or capability grant cannot access the kernel API" } });
   }
   const clientKey = JSON.stringify([
     principal?.tenant_id ?? tenantId,

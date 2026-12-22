@@ -119,12 +119,19 @@ async function handleRpc(method, params, ctx) {
         error.code = -32001;
         throw error;
       }
-      if (!ctx.principal.roles?.some(role => role === "owner" || role === "admin")) {
-        const error = new Error("forbidden: this DSH identity is not authorized to execute Agentry tools");
+      const { name, arguments: args = {} } = params || {};
+      const roles = ctx.principal.roles || [];
+      const owner = roles.includes("owner") || roles.includes("admin");
+      const memberGrant = roles.includes("member")
+        && name === "invoke"
+        && args && typeof args === "object" && !Array.isArray(args)
+        && typeof args.capability_id === "string"
+        && ctx.principal.allowed_services?.includes(args.capability_id);
+      if (!owner && !memberGrant) {
+        const error = new Error("forbidden: identity is not authorized for this Agentry tool or capability");
         error.code = -32003;
         throw error;
       }
-      const { name, arguments: args = {} } = params || {};
       const entry = TOOLS.get(name);
       if (!entry) {
         const err = new Error(`Unknown tool: ${name}`);

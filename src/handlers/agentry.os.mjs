@@ -76,14 +76,24 @@ export default async function agentryOs(input, ctx) {
   // tool_calls truncated mid-execution. Fix: pass it through to kernel.
   // The fetch abort below is a separate concern (see next patch).
 
-  const principal = ctx?.principal || {
-    tenant_id: String(ctx?.tenant || "local"),
-    user_id: "agentry-runtime",
-    roles: ["service"],
-    allowed_services: [],
-  };
+  const principal = ctx?.principal;
+  if (!principal || !principal.tenant_id || !principal.user_id || !Array.isArray(principal.roles)) {
+    const error = new Error("UNAUTHORIZED: kernel calls require the verified DSH principal");
+    error.code = "UNAUTHORIZED";
+    throw error;
+  }
+  const capabilityId = ctx?.capability?.id;
+  if (principal.roles.includes("member")
+    && (!capabilityId || !principal.allowed_services?.includes(capabilityId))) {
+    const error = new Error("FORBIDDEN: member identity lacks a grant for this kernel-using capability");
+    error.code = "FORBIDDEN";
+    throw error;
+  }
   const bridgeKey = process.env.AGENTRY_AUTH_BRIDGE_KEY || "";
-  const kernelToken = signDshMcpToken(principal, bridgeKey);
+  const kernelToken = signDshMcpToken({
+    ...principal,
+    ...(capabilityId ? { capability_id: capabilityId } : {}),
+  }, bridgeKey);
   const fetchOpts = {
     method,
     headers: {

@@ -4,7 +4,7 @@ const ISSUER = "agentry-dsh-mcp";
 const AUDIENCE = "agentry-mcp";
 const MAX_TTL_SECONDS = 30;
 const ROLES = new Set(["owner", "admin", "member", "service"]);
-const CLAIMS = new Set(["v", "iss", "aud", "sub", "tenant_id", "roles", "allowed_services", "iat", "exp", "jti"]);
+const CLAIMS = new Set(["v", "iss", "aud", "sub", "tenant_id", "roles", "allowed_services", "capability_id", "iat", "exp", "jti"]);
 
 function unauthorized() {
   const error = new Error("invalid DSH MCP identity assertion");
@@ -37,6 +37,7 @@ export function signDshMcpToken(principal, secretText, nowMs = Date.now()) {
     || !Array.isArray(principal.allowed_services || [])
     || (principal.allowed_services || []).length > 64
     || (principal.allowed_services || []).some(id => !safe(id, 128) || id === "*")
+    || (principal.capability_id !== undefined && !safe(principal.capability_id, 128))
     || !Number.isSafeInteger(nowMs)) {
     throw new Error("VALIDATION_FAILED: invalid trusted kernel principal");
   }
@@ -47,6 +48,7 @@ export function signDshMcpToken(principal, secretText, nowMs = Date.now()) {
     sub: principal.user_id, tenant_id: principal.tenant_id,
     roles: [...new Set(principal.roles)],
     allowed_services: [...new Set(principal.allowed_services || [])],
+    ...(principal.capability_id ? { capability_id: principal.capability_id } : {}),
     iat: issuedAt, exp: issuedAt + 20,
     jti: randomBytes(24).toString("base64url"),
   };
@@ -86,7 +88,8 @@ export function createDshMcpAuthenticator(secretText, { now = () => Date.now(), 
       || !Array.isArray(claims.roles) || claims.roles.length > ROLES.size
       || claims.roles.some(role => typeof role !== "string" || !ROLES.has(role))
       || !Array.isArray(claims.allowed_services) || claims.allowed_services.length > 64
-      || claims.allowed_services.some(id => !safe(id, 128) || id === "*")) throw unauthorized();
+      || claims.allowed_services.some(id => !safe(id, 128) || id === "*")
+      || (claims.capability_id !== undefined && !safe(claims.capability_id, 128))) throw unauthorized();
     for (const [id, expiry] of replayCache) if (expiry <= nowSeconds) replayCache.delete(id);
     if (replayCache.has(claims.jti) || replayCache.size >= 100000) throw unauthorized();
     replayCache.set(claims.jti, claims.exp);
@@ -95,6 +98,7 @@ export function createDshMcpAuthenticator(secretText, { now = () => Date.now(), 
       user_id: claims.sub,
       roles: Object.freeze([...new Set(claims.roles)]),
       allowed_services: Object.freeze([...new Set(claims.allowed_services)]),
+      ...(claims.capability_id ? { capability_id: claims.capability_id } : {}),
       request_id: claims.jti,
     });
   };
