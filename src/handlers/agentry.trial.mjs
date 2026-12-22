@@ -17,9 +17,10 @@
 // Does NOT copy the handler into src/handlers. The handler lives at
 // handler_file; the runtime lazy-loads it via the in_process_js patch.
 //
-// v0.15.25 — composition pre-check.
+// v0.15.25 â composition pre-check.
 
 import { readFileSync } from "node:fs";
+import { runGeneratedHandler } from "../invokers/handler_worker.mjs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
 
 export default async function agentryTrial(input, ctx) {
@@ -28,32 +29,20 @@ export default async function agentryTrial(input, ctx) {
   if (!handler_path) throw new Error("agentry.trial requires handler_path");
   if (typeof ctx.invoke !== "function") throw new Error("agentry.trial requires ctx.invoke");
 
-  // Never import synthesized code into the trusted Agentry process. Trials
-  // stay fail-closed until the isolated handler executor is installed.
-  {
-    const error = new Error("HANDLER_ISOLATION_UNAVAILABLE: generated handler trials are disabled until the isolated executor is installed");
-    error.code = "HANDLER_ISOLATION_UNAVAILABLE";
-    ctx.events?.emit("trial.isolation_unavailable", { capability_id, handler_path, error_code: error.code });
-    return {
-      output: { ok: false, phase: "isolation", error_code: error.code, error: error.message },
-      cost: { time_ms: 0 },
-    };
-  }
-
   const started = Date.now();
   const { graph, events } = ctx;
   const trialSession = session || `trial_${capability_id.replace(/[^a-z0-9_.-]/gi, "_")}_${Date.now().toString(36)}`;
 
   events.emit("trial.started", { capability_id, handler_path, session: trialSession });
 
-  // ── 1. Trial node (needed for prepareSession to read `requires`) ──
+  // ââ 1. Trial node (needed for prepareSession to read `requires`) ââ
   let seedSpec = null;
   if (seed_path) {
     try { seedSpec = JSON.parse(readFileSync(seed_path, "utf8")); }
     catch (e) { events.emit("trial.seed_read_failed", { seed_path, error: e.message }); }
   }
 
-  // v0.60.0-phase2.3.2 — preserve existing handler_file. Prior version
+  // v0.60.0-phase2.3.2 â preserve existing handler_file. Prior version
   // overwrote it with handler_path, which during promote points to the
   // STAGED file (deleted after promote commits). Cap became unusable.
   const _existingForTrial = graph.getCapability(capability_id);
@@ -65,7 +54,13 @@ export default async function agentryTrial(input, ctx) {
     handler_file: (_existingForTrial && _existingForTrial.handler_file) || handler_path,
     accepts: seedSpec?.accepts || null,
     produces: seedSpec?.produces || null,
-    requires: seedSpec?.requires || {},
+    requires: {
+      ...(seedSpec?.requires || {}),
+      capability: Array.from(new Set([
+        ...(Array.isArray(seedSpec?.requires?.capability) ? seedSpec.requires.capability : []),
+        ...((seedSpec?.kind || "unknown") === "agent_skill" ? ["agentry.os", "llm.openai_compat"] : []),
+      ])),
+    },
     source: seedSpec?.source || "synthesized:trial",
     notes: seedSpec?.notes || null,
     trial: true,
@@ -83,9 +78,9 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
-  // ── 1b. Composition pre-check ──
+  // ââ 1b. Composition pre-check ââ
   // If this capability declares composed dependencies, verify they all
-  // exist in the graph. Missing inner → record the gap against the inner
+  // exist in the graph. Missing inner â record the gap against the inner
   // id and fail this trial with a phase adopt can name.
   const composed = Array.isArray(trialNode.requires?.capability)
     ? trialNode.requires.capability
@@ -131,7 +126,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ── 2. Prepare session ──
+  // ââ 2. Prepare session ââ
   try {
     const { prepareSession } = await import("../runtime/installer.mjs");
     const prep = await prepareSession(ctx, { capId: capability_id, session: trialSession });
@@ -170,49 +165,33 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
-  // ── 3. Import ──
-  let mod;
-  try {
-    const abs = resolve(handler_path);
-    mod = await import(pathToFileURL(abs).href + `?trial=${Date.now()}`);
-  } catch (e) {
-    events.emit("trial.import_failed", { capability_id, handler_path, error: e.message });
-    _retire(ctx, capability_id, `trial import: ${e.message}`);
-    return {
-      output: { ok: false, phase: "import", error: e.message, session: trialSession, handler_path },
-      cost: { time_ms: Date.now() - started },
-    };
-  }
-
-  if (typeof mod.default !== "function") {
-    _retire(ctx, capability_id, "trial: no default export");
-    return {
-      output: { ok: false, phase: "import", error: "no default export", session: trialSession, handler_path },
-      cost: { time_ms: Date.now() - started },
-    };
-  }
-  if (typeof mod.accept !== "function") {
-    _retire(ctx, capability_id, "trial: no accept export");
-    return {
-      output: { ok: false, phase: "accept_export", error: "no accept export", session: trialSession, handler_path },
-      cost: { time_ms: Date.now() - started },
-    };
-  }
-
-  // ── 4. accept() ──
+  // Generated code is loaded and exercised only in the isolated worker.
   let acceptResult;
   try {
-    acceptResult = await mod.accept(ctx, { session: trialSession });
+    acceptResult = await runGeneratedHandler({
+      capability: trialNode,
+      handlerPath: handler_path,
+      input: { session: trialSession },
+      context: ctx,
+      mode: "accept",
+      session: trialSession,
+    });
   } catch (e) {
-    events.emit("trial.accept_threw", { capability_id, session: trialSession, error: e.message });
-    _retire(ctx, capability_id, `trial accept: ${e.message}`);
+    events.emit("trial.accept_threw", {
+      capability_id, session: trialSession, error: e.message,
+      error_code: e.code || "HANDLER_EXECUTION_FAILED",
+    });
+    _retire(ctx, capability_id, `trial isolated accept: ${e.message}`);
     return {
-      output: { ok: false, phase: "accept", error: e.message, session: trialSession, handler_path },
+      output: {
+        ok: false, phase: "accept", error: e.message,
+        error_code: e.code || "HANDLER_EXECUTION_FAILED",
+        session: trialSession, handler_path,
+      },
       cost: { time_ms: Date.now() - started },
     };
   }
-
-  // ── 4.5 v0.56.18 — magic-byte verification ──
+  // ââ 4.5 v0.56.18 â magic-byte verification ââ
   {
     const _MAGIC = {
       pdf: "25504446", png: "89504e470d0a1a0a", jpg: "ffd8ff", jpeg: "ffd8ff",
@@ -259,7 +238,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ── 5. Pass. Clear the trial marker. ──
+  // ââ 5. Pass. Clear the trial marker. ââ
   try {
     graph.putCapability({
       id: capability_id,

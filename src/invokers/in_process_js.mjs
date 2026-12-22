@@ -10,9 +10,10 @@
 import { errors } from "../errors.mjs";
 import { registerInvoker } from "../invoke.mjs";
 import { handlerIsolationError } from "./handler_policy.mjs";
+import { runGeneratedHandler } from "./handler_worker.mjs";
 
 /**
- * A handler is: async (input, ctx) → { output, cost? } | throws
+ * A handler is: async (input, ctx) â { output, cost? } | throws
  * The ctx has { config, graph, events, invoke, task_id, tenant, capability }.
  */
 const HANDLERS = new Map();
@@ -40,7 +41,7 @@ async function inProcessJsInvoker(cap, input, context) {
   const handlerId = cap.handler || cap.id;
   let fn = HANDLERS.get(handlerId);
 
-  // ── BATCH 14: lazy handler load ──────────────────────────────
+  // ââ BATCH 14: lazy handler load ââââââââââââââââââââââââââââââ
   // Synthesized handlers are written to disk by one process (the
   // discovery loop) but may be invoked by another (the MCP server).
   // The HANDLERS map is per-process, so a fresh process will miss
@@ -48,22 +49,27 @@ async function inProcessJsInvoker(cap, input, context) {
   // `handler_file` pointer, load it on first miss and cache it.
   // After the first invoke, this is a plain map lookup.
   if (!fn && typeof cap.handler_file === "string" && cap.handler_file.length > 0) {
-    const error = handlerIsolationError(cap.id, cap.handler_file);
-    context.events?.emit("invoker.handler_isolation_required", {
+    context.events?.emit("invoker.handler_worker_started", {
       capability_id: cap.id,
       handler_id: handlerId,
-      error_code: error.code,
+      isolation: "bubblewrap",
     });
-    throw error;
+    fn = (workerInput, workerContext) => runGeneratedHandler({
+      capability: cap,
+      handlerPath: cap.handler_file,
+      input: workerInput,
+      context: workerContext,
+      mode: "run",
+    });
   }
-  // ── END BATCH 14 ─────────────────────────────────────────────
+  // ââ END BATCH 14 âââââââââââââââââââââââââââââââââââââââââââââ
 
   if (!fn) {
     throw errors.invalidSpec(cap.id, `no handler registered for "${handlerId}"`);
   }
 
   // If the capability declares accepts, do a minimal shape check.
-  // We do NOT enforce JSON Schema yet — that comes when we have a schema kind.
+  // We do NOT enforce JSON Schema yet â that comes when we have a schema kind.
   if (cap.accepts && typeof cap.accepts === "object" && !Array.isArray(cap.accepts)) {
     for (const key of Object.keys(cap.accepts)) {
       const spec = cap.accepts[key];
@@ -74,7 +80,7 @@ async function inProcessJsInvoker(cap, input, context) {
     }
   }
 
-  // v0.15.28 — invoker-managed session preparation.
+  // v0.15.28 â invoker-managed session preparation.
   // Any capability that declares `requires` (npm / pip / post_install /
   // capability) has those deps installed before its handler function
   // runs. prepareSession is idempotent per (session, capId), so this
