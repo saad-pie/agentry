@@ -14,6 +14,7 @@
 // ensurepip, no get-pip.py, no network at bootstrap time.
 
 import { spawnSync } from "node:child_process";
+import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -22,7 +23,8 @@ const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
 const VENV_TIMEOUT_MS = 120000;
 
 function runSync(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, {
+  const runner = opts.sessionRoot ? spawnSyncSandboxed : spawnSync;
+  const r = runner(cmd, args, {
     timeout: opts.timeout || DEFAULT_TIMEOUT_MS,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,
@@ -68,7 +70,7 @@ function ensureVenv(sessions, session) {
 
   mkdirSync(vp, { recursive: true });
   const r = runSync("python3", ["-m", "venv", vp], {
-    cwd, env, timeout: VENV_TIMEOUT_MS,
+    cwd, env, timeout: VENV_TIMEOUT_MS, sessionRoot: s.root,
   });
   if (r.exit_code !== 0) {
     const e = new Error("venv create failed: " + (r.stderr || r.error || "unknown").toString().slice(0, 400));
@@ -128,6 +130,7 @@ export function pythonRun(sessions, shell, { session, code, file, args = [], cwd
     timeout: timeout_ms,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,
+    sessionRoot: s.root,
   });
 
   return {
@@ -177,7 +180,7 @@ export function pythonInstall(sessions, { session, packages = [], upgrade = fals
   const cwd = sessionRoot(sessions, session);
   const env = { ...process.env, ...s.env };
 
-  const r = runSync(pip, args, { cwd, env, timeout: timeout_ms });
+  const r = runSync(pip, args, { cwd, env, timeout: timeout_ms, sessionRoot: s.root });
   if (r.exit_code !== 0) {
     const detail = (r.stderr || r.stdout || r.error || "").toString().slice(0, 500);
     const e = new Error(`pip install failed (exit ${r.exit_code}): ${detail}`);

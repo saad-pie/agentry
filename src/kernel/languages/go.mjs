@@ -1,5 +1,6 @@
 // agentry/src/kernel/languages/go.mjs
 import { spawnSync } from "node:child_process";
+import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -7,7 +8,8 @@ const DEFAULT_TIMEOUT_MS = 180000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
 
 function runSync(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { timeout: opts.timeout || DEFAULT_TIMEOUT_MS, encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES * 4, ...opts });
+  const runner = opts.sessionRoot ? spawnSyncSandboxed : spawnSync;
+  const r = runner(cmd, args, { timeout: opts.timeout || DEFAULT_TIMEOUT_MS, encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES * 4, ...opts });
   return { stdout: r.stdout || "", stderr: r.stderr || "", exit_code: typeof r.status === "number" ? r.status : -1, signal: r.signal, error: r.error ? r.error.message : null };
 }
 
@@ -34,12 +36,12 @@ export function goRun(sessions, { session, code, file, args = [], cwd, env = {},
   mergedEnv.GO111MODULE = "on";
   if (!mergedEnv.GOCACHE) mergedEnv.GOCACHE = "/tmp/home/.cache/go-build";
 
-  const initR = runSync("go", ["mod", "init", "agentry_synth_" + Date.now().toString(36)], { cwd: absCwd, env: mergedEnv, timeout: 30000 });
-  const tidied = runSync("go", ["mod", "tidy"], { cwd: absCwd, env: mergedEnv, timeout: 90000 });
+  const initR = runSync("go", ["mod", "init", "agentry_synth_" + Date.now().toString(36)], { cwd: absCwd, env: mergedEnv, timeout: 30000, sessionRoot: s.root });
+  const tidied = runSync("go", ["mod", "tidy"], { cwd: absCwd, env: mergedEnv, timeout: 90000, sessionRoot: s.root });
   if (tidied.exit_code !== 0) {
     return { stdout: tidied.stdout, stderr: tidied.stderr, exit_code: tidied.exit_code, script_path: code ? scriptPath.replace(s.root + "/", "") : file, lang: "go", runner: "go-mod-tidy", error: tidied.error, init_ok: initR.exit_code === 0 };
   }
-  const r = runSync("go", ["run", scriptPath, ...args], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms });
+  const r = runSync("go", ["run", scriptPath, ...args], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms, sessionRoot: s.root });
   return { stdout: r.stdout, stderr: r.stderr, exit_code: r.exit_code, signal: r.signal, script_path: code ? scriptPath.replace(s.root + "/", "") : file, lang: "go", runner: "go-run", error: r.error };
 }
 

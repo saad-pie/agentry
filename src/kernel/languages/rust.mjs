@@ -2,6 +2,7 @@
 // Rust runtime — writes .rs file, runs `rust-script` which handles
 // inline cargo blocks (//! ```cargo ... ```) for crate deps.
 import { spawnSync } from "node:child_process";
+import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -9,7 +10,8 @@ const DEFAULT_TIMEOUT_MS = 180000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
 
 function runSync(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, {
+  const runner = opts.sessionRoot ? spawnSyncSandboxed : spawnSync;
+  const r = runner(cmd, args, {
     timeout: opts.timeout || DEFAULT_TIMEOUT_MS,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,
@@ -46,7 +48,7 @@ export function rustRun(sessions, { session, code, file, args = [], cwd, env = {
   mergedEnv.PATH = "/root/.cargo/bin:" + (mergedEnv.PATH || "");
 
   // Prefer rust-script (handles inline cargo deps). Fallback to plain rustc.
-  const rs = runSync("rust-script", [scriptPath, ...args], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms });
+  const rs = runSync("rust-script", [scriptPath, ...args], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms, sessionRoot: s.root });
   if (rs.exit_code === 0 || !/not found/i.test(rs.stderr || "") && !/ENOENT/.test(rs.error || "")) {
     return { stdout: rs.stdout, stderr: rs.stderr, exit_code: rs.exit_code, signal: rs.signal, script_path: code ? scriptPath.replace(s.root + "/", "") : file, lang: "rust", runner: "rust-script", error: rs.error };
   }

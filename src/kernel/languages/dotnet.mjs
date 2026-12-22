@@ -1,6 +1,7 @@
 // agentry/src/kernel/languages/dotnet.mjs
 // .NET 8 — writes Program.cs, creates project if needed, runs dotnet run.
 import { spawnSync } from "node:child_process";
+import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -8,7 +9,8 @@ const DEFAULT_TIMEOUT_MS = 240000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
 
 function runSync(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { timeout: opts.timeout || DEFAULT_TIMEOUT_MS, encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES * 4, ...opts });
+  const runner = opts.sessionRoot ? spawnSyncSandboxed : spawnSync;
+  const r = runner(cmd, args, { timeout: opts.timeout || DEFAULT_TIMEOUT_MS, encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES * 4, ...opts });
   return { stdout: r.stdout || "", stderr: r.stderr || "", exit_code: typeof r.status === "number" ? r.status : -1, signal: r.signal, error: r.error ? r.error.message : null };
 }
 
@@ -44,7 +46,7 @@ export async function dotnetRun(sessions, { session, code, file, args = [], cwd,
   // OVERWROTE it with the default "Hello, World!" template. Result: our
   // source never ran; test got default output with exit 0 (silently wrong).
   if (!existsSync(csproj)) {
-    const init = runSync("dotnet", ["new", "console", "-n", projName, "-o", ".", "--force"], { cwd: projDir, env: mergedEnv, timeout: 60000 });
+    const init = runSync("dotnet", ["new", "console", "-n", projName, "-o", ".", "--force"], { cwd: projDir, env: mergedEnv, timeout: 60000, sessionRoot: s.root });
     if (init.exit_code !== 0) {
       return { stdout: init.stdout, stderr: init.stderr, exit_code: init.exit_code, script_path: "(inline)", lang: "dotnet", runner: "dotnet-new", error: init.error };
     }
@@ -53,7 +55,7 @@ export async function dotnetRun(sessions, { session, code, file, args = [], cwd,
   // Now write our source — after template creation, so it sticks.
   writeFileSync(join(projDir, "Program.cs"), source);
 
-  const r = runSync("dotnet", ["run", "--project", csproj, "--", ...args], { cwd: projDir, env: mergedEnv, timeout: timeout_ms });
+  const r = runSync("dotnet", ["run", "--project", csproj, "--", ...args], { cwd: projDir, env: mergedEnv, timeout: timeout_ms, sessionRoot: s.root });
   return { stdout: r.stdout, stderr: r.stderr, exit_code: r.exit_code, signal: r.signal, script_path: code ? "(inline)" : file, lang: "dotnet", runner: "dotnet-run", error: r.error };
 }
 

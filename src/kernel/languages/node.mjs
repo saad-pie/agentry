@@ -3,7 +3,7 @@
 // Node.js runtime primitives. Runs JS files, installs npm packages,
 // runs npx. Uses the same Node binary that runs the kernel.
 
-import { spawnSync } from "node:child_process";
+import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -38,9 +38,10 @@ export function nodeRun(sessions, { session, code, file, args = [], cwd, env = {
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
   const mergedEnv = { ...process.env, ...s.env, ...env };
 
-  const r = spawnSync(process.execPath, [scriptPath, ...args], {
+  const r = spawnSyncSandboxed(process.execPath, [scriptPath, ...args], {
     cwd: absCwd,
     env: mergedEnv,
+    sessionRoot: s.root,
     timeout: timeout_ms,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,
@@ -88,9 +89,10 @@ export function nodeInstall(sessions, { session, packages = [], dev = false, tim
   if (dev) args.push("--save-dev");
   args.push(...packages);
 
-  const r = spawnSync("npm", args, {
+  const r = spawnSyncSandboxed("npm", args, {
     cwd,
     env: { ...process.env, ...s.env },
+    sessionRoot: s.root,
     timeout: timeout_ms,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,
@@ -114,9 +116,10 @@ export function nodeNpx(sessions, { session, pkg, args = [], cwd, timeout_ms = 1
     throw e;
   }
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const r = spawnSync("npx", ["-y", pkg, ...args], {
+  const r = spawnSyncSandboxed("npx", ["-y", pkg, ...args], {
     cwd: absCwd,
     env: { ...process.env, ...s.env },
+    sessionRoot: s.root,
     timeout: timeout_ms,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,
