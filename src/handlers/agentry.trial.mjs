@@ -17,10 +17,11 @@
 // Does NOT copy the handler into src/handlers. The handler lives at
 // handler_file; the runtime lazy-loads it via the in_process_js patch.
 //
-// v0.15.25 â composition pre-check.
+// v0.15.25 Ã¢ÂÂ composition pre-check.
 
 import { readFileSync } from "node:fs";
-import { runGeneratedHandler } from "../invokers/handler_worker.mjs";
+import { getGeneratedHandlerSessionRoot, runGeneratedHandler } from "../invokers/handler_worker.mjs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
 
 export default async function agentryTrial(input, ctx) {
@@ -35,14 +36,14 @@ export default async function agentryTrial(input, ctx) {
 
   events.emit("trial.started", { capability_id, handler_path, session: trialSession });
 
-  // ââ 1. Trial node (needed for prepareSession to read `requires`) ââ
+  // Ã¢ÂÂÃ¢ÂÂ 1. Trial node (needed for prepareSession to read `requires`) Ã¢ÂÂÃ¢ÂÂ
   let seedSpec = null;
   if (seed_path) {
     try { seedSpec = JSON.parse(readFileSync(seed_path, "utf8")); }
     catch (e) { events.emit("trial.seed_read_failed", { seed_path, error: e.message }); }
   }
 
-  // v0.60.0-phase2.3.2 â preserve existing handler_file. Prior version
+  // v0.60.0-phase2.3.2 Ã¢ÂÂ preserve existing handler_file. Prior version
   // overwrote it with handler_path, which during promote points to the
   // STAGED file (deleted after promote commits). Cap became unusable.
   const _existingForTrial = graph.getCapability(capability_id);
@@ -78,9 +79,9 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
-  // ââ 1b. Composition pre-check ââ
+  // Ã¢ÂÂÃ¢ÂÂ 1b. Composition pre-check Ã¢ÂÂÃ¢ÂÂ
   // If this capability declares composed dependencies, verify they all
-  // exist in the graph. Missing inner â record the gap against the inner
+  // exist in the graph. Missing inner Ã¢ÂÂ record the gap against the inner
   // id and fail this trial with a phase adopt can name.
   const composed = Array.isArray(trialNode.requires?.capability)
     ? trialNode.requires.capability
@@ -126,7 +127,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ââ 2. Prepare session ââ
+  // Ã¢ÂÂÃ¢ÂÂ 2. Prepare session Ã¢ÂÂÃ¢ÂÂ
   try {
     const { prepareSession } = await import("../runtime/installer.mjs");
     const prep = await prepareSession(ctx, { capId: capability_id, session: trialSession });
@@ -191,7 +192,9 @@ export default async function agentryTrial(input, ctx) {
       cost: { time_ms: Date.now() - started },
     };
   }
-  // ââ 4.5 v0.56.18 â magic-byte verification ââ
+  const trialWorkspaceRoot = getGeneratedHandlerSessionRoot(trialSession, ctx);
+
+  // Ã¢ÂÂÃ¢ÂÂ 4.5 v0.56.18 Ã¢ÂÂ magic-byte verification Ã¢ÂÂÃ¢ÂÂ
   {
     const _MAGIC = {
       pdf: "25504446", png: "89504e470d0a1a0a", jpg: "ffd8ff", jpeg: "ffd8ff",
@@ -210,13 +213,25 @@ export default async function agentryTrial(input, ctx) {
       _checked.push({ key, path: val, ext });
       try {
         const fsCheck = await import("node:fs");
-        if (!fsCheck.existsSync(val)) { _failures.push(key + ": file_missing"); continue; }
-        const st = fsCheck.statSync(val);
+        const abs = resolve(val);
+        const rel = relative(trialWorkspaceRoot, abs);
+        if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+          _failures.push(key + ": path_outside_trial_workspace"); continue;
+        }
+        const real = fsCheck.realpathSync(abs);
+        const realRel = relative(trialWorkspaceRoot, real);
+        if (realRel === ".." || realRel.startsWith(".." + sep) || isAbsolute(realRel)) {
+          _failures.push(key + ": symlink_outside_trial_workspace"); continue;
+        }
+        const lst = fsCheck.lstatSync(abs);
+        if (lst.isSymbolicLink()) { _failures.push(key + ": symlink_not_allowed"); continue; }
+        const st = fsCheck.statSync(real);
+        if (!st.isFile()) { _failures.push(key + ": not_a_file"); continue; }
         if (st.size === 0) { _failures.push(key + ": file_empty"); continue; }
-        const _fd = fsCheck.openSync(val, "r");
+        const _fd = fsCheck.openSync(real, fsCheck.constants.O_RDONLY | fsCheck.constants.O_NOFOLLOW);
         const _buf = Buffer.alloc(8);
-        fsCheck.readSync(_fd, _buf, 0, 8, 0);
-        fsCheck.closeSync(_fd);
+        try { fsCheck.readSync(_fd, _buf, 0, 8, 0); }
+        finally { fsCheck.closeSync(_fd); }
         const head = _buf.toString("hex");
         if (!head.startsWith(expected)) {
           _failures.push(key + ": magic_mismatch ext=" + ext + " got=" + head + " expected=" + expected);
@@ -238,7 +253,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ââ 5. Pass. Clear the trial marker. ââ
+  // Ã¢ÂÂÃ¢ÂÂ 5. Pass. Clear the trial marker. Ã¢ÂÂÃ¢ÂÂ
   try {
     graph.putCapability({
       id: capability_id,

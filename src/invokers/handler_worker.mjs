@@ -128,6 +128,10 @@ function resolveSession(sessionId, context) {
   return session;
 }
 
+export function getGeneratedHandlerSessionRoot(sessionId, context = {}) {
+  return resolveSession(sessionId, context).root;
+}
+
 function stageHandler(handlerPath, sessionRoot) {
   if (typeof handlerPath !== "string" || !isAbsolute(handlerPath)) {
     throw workerError("HANDLER_PATH_INVALID", "generated handler path must be absolute");
