@@ -199,7 +199,8 @@ function resolveSession(sessionId, context) {
 }
 
 export function resolveGeneratedSessionId(session, capabilityId) {
-  const sessionId = session == null || session === "" ? capabilityId + "-default" : session;
+  const defaultSession = String(capabilityId || "generated-handler").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 110) + "-default";
+  const sessionId = session == null || session === "" ? defaultSession : session;
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(sessionId)
       || sessionId === "." || sessionId === "..") {
     throw workerError("INVALID_REQUEST", "generated handler session id is invalid");
