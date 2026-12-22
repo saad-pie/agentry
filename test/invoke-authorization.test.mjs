@@ -20,8 +20,9 @@ test("member grant is limited to the root capability and its transitive declared
 
 test("member nested invocation cannot escape its declared dependency closure", async () => {
   const calls = [];
+  let promoteCalls = 0;
   const caps = new Map([
-    ["service.root", { id: "service.root", invoked_via: "test.member.root", tier: "durable", requires: { capability: ["service.helper"] } }],
+    ["service.root", { id: "service.root", invoked_via: "test.member.root", tier: "ephemeral", requires: { capability: ["service.helper"] } }],
     ["service.helper", { id: "service.helper", invoked_via: "test.member.helper", requires: { capability: ["agentry.os"] } }],
     ["agentry.os", { id: "agentry.os", invoked_via: "test.member.noop", requires: {} }],
     ["agentry.promote", { id: "agentry.promote", invoked_via: "test.member.noop", requires: {} }],
@@ -44,7 +45,10 @@ test("member nested invocation cannot escape its declared dependency closure", a
     const kernel = await ctx.invoke("agentry.os");
     return { output: { kernel_ok: kernel.ok } };
   });
-  registerInvoker("test.member.noop", async () => ({ output: { ok: true } }));
+  registerInvoker("test.member.noop", async cap => {
+    if (cap.id === "agentry.promote") promoteCalls++;
+    return { output: { ok: true } };
+  });
   const principal = {
     tenant_id: "tenant-a", user_id: "member-a", roles: ["member"],
     capability_id: "service.root", allowed_services: ["service.root"],
@@ -56,4 +60,6 @@ test("member nested invocation cannot escape its declared dependency closure", a
   assert.equal(result.output.helper_ok, true);
   assert.equal(result.output.forbidden_code, "forbidden");
   assert.equal(calls.some(item => item.event === "invoke.failed" && item.payload.auth_denied), true);
+  assert.equal(calls.some(item => item.event === "invoke.auto_promote_skipped" && item.payload.reason === "member_identity"), true);
+  assert.equal(promoteCalls, 0);
 });
