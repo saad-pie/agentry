@@ -136,8 +136,9 @@ export function validateWorkerRequirements(capability, graph) {
       throw workerError("HANDLER_CAPABILITY_DENIED", "generated-handler dependency list must be a bounded array");
     }
     for (const innerId of dependencies || []) {
-      if (typeof innerId !== "string" || !innerId.trim() || innerId.length > 256) {
-        throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler dependency ID is invalid");
+      if (typeof innerId !== "string" || !innerId.trim() || innerId.length > 256
+          || !WORKER_CAPABILITIES.has(innerId)) {
+        throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested an unsupported capability dependency");
       }
       allowed.add(innerId);
       const inner = graph.getCapability(innerId);
@@ -161,6 +162,9 @@ export function validateWorkerCapabilityGrants(capability) {
       || declared.some(id => typeof id !== "string" || !id.trim() || id.length > 256)) {
     throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler capability grants must be a bounded list of capability IDs");
   }
+  if (declared.some(id => !WORKER_CAPABILITIES.has(id))) {
+    throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested a capability outside the worker allowlist");
+  }
   const allowed = new Set(declared);
   if (!allowed.has("agentry.os")) {
     throw workerError("HANDLER_CAPABILITY_DENIED", "generated handlers require an explicit agentry.os grant");
@@ -169,6 +173,38 @@ export function validateWorkerCapabilityGrants(capability) {
     throw workerError("HANDLER_CAPABILITY_DENIED", "agent_skill requires an explicit llm.openai_compat grant");
   }
   return allowed;
+}
+
+const WORKER_OS_FIELDS = {
+  "fs.read": ["path"],
+  "fs.write": ["path", "content"],
+  "fs.list": ["path"],
+  "shell.spawn": ["cmd", "args", "cwd", "env", "timeout_ms"],
+  "shell.read": ["pid", "wait_ms"],
+  "shell.kill": ["pid"],
+  "node.run": ["code", "env", "timeout_ms"],
+  "python.run": ["code", "env", "timeout_ms"],
+  "rust.run": ["code", "env", "timeout_ms"],
+  "go.run": ["code", "env", "timeout_ms"],
+  "java.run": ["code", "env", "timeout_ms"],
+  "dotnet.run": ["code", "env", "timeout_ms"],
+};
+
+export function normalizeWorkerOsInput(input, sessionId) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw workerError("HANDLER_RPC_INVALID", "generated handler OS input must be an object");
+  }
+  const action = input.action;
+  if (action === "session.create") return { action, id: sessionId };
+  const fields = WORKER_OS_FIELDS[action];
+  if (!fields) {
+    throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested a disallowed operating-system action");
+  }
+  const safe = { action, session: sessionId };
+  for (const key of fields) {
+    if (Object.hasOwn(input, key)) safe[key] = input[key];
+  }
+  return safe;
 }
 
 function workerError(code, message, cause) {

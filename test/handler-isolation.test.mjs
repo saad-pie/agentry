@@ -179,3 +179,14 @@ test("generated worker session ids are validated before workspace access", async
     );
   }
 });
+
+test("worker grant policy rejects undeclared high-privilege capabilities", async () => {
+  const { validateWorkerCapabilityGrants } = await import("../src/invokers/handler_worker.mjs");
+  assert.throws(
+    () => validateWorkerCapabilityGrants({
+      id: "unsafe", kind: "tool",
+      requires: { capability: ["agentry.os", "agentry.admin"] },
+    }),
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
+  );
+});
