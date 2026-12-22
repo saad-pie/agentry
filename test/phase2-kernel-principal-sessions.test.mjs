@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SessionStore } from "../src/kernel/sessions.mjs";
+import { SessionStore, sessionTempRootPath } from "../src/kernel/sessions.mjs";
 
 test("kernel sessions are partitioned by both tenant and Firebase user principal", t => {
   const root = mkdtempSync(join(tmpdir(), "agentry-kernel-principal-"));
@@ -36,4 +36,21 @@ test("principal-scoped kernel session paths cannot be resolved through another u
   const session = alice.create({ id: "private" }).session;
   assert.equal(alice.resolvePath("private", "secret.txt"), join(session.root, "secret.txt"));
   assert.throws(() => bob.resolvePath("private", "secret.txt"), error => error.code === "NOT_FOUND");
+});
+
+test("reaping a session removes its private shared temporary directory", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-kernel-temp-reap-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new SessionStore({ root });
+  const scoped = store.forPrincipal({ tenant_id: "tenant-a", user_id: "alice" });
+  const session = scoped.create({ id: "temp-session" }).session;
+  const tempRoot = sessionTempRootPath(session.root);
+  mkdirSync(tempRoot, { mode: 0o700 });
+  writeFileSync(join(tempRoot, "scratch.txt"), "temporary");
+
+  assert.equal(existsSync(tempRoot), true);
+  const reaped = store.reap({ maxAgeMs: 0, idleMs: 0, now: Date.now() + 10 });
+  assert.equal(reaped.some(item => item.id === "temp-session" && item.user_id === "alice"), true);
+  assert.equal(existsSync(tempRoot), false);
+  assert.equal(scoped.get("temp-session"), null);
 });
