@@ -158,7 +158,10 @@ function writeStagedFile(stageDir, stageDirFd, name, source) {
   const descriptorPath = "/proc/self/fd/" + stageDirFd + "/" + name;
   const fd = openSync(descriptorPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try { writeFileSync(fd, source); }
-  finally { closeSync(fd); }
+  catch (error) {
+    try { unlinkSync(descriptorPath); } catch {}
+    throw error;
+  } finally { closeSync(fd); }
   return join(stageDir, name);
 }
 
@@ -254,7 +257,7 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
     }
     return context.invoke(id, safeInput, {
       ...otherContext,
-      tenant: context.tenant || context.principal?.tenant_id || "local",
+      tenant: context.principal?.tenant_id || context.tenant || "local",
       principal: context.principal || null,
       by: "generated-handler:" + capability.id,
     });
@@ -306,6 +309,7 @@ export async function runGeneratedHandler({
   }
   if (!["run", "accept"].includes(mode)) throw workerError("VALIDATION_FAILED", "generated-handler mode is invalid");
   if (typeof context.invoke !== "function") throw workerError("HANDLER_CONTEXT_INVALID", "generated-handler execution requires the trusted invoke bridge");
+  const allowed = validateWorkerCapabilityGrants(capability);
   const sessionId = session || (typeof input.session === "string" ? input.session : capability.id.replace(/[^A-Za-z0-9._-]/g, "_") + "-default");
   const sessionRecord = resolveSession(sessionId, context);
   const { path: stageDir, fd: stageDirFd } = createStageDirectory(sessionRecord.root);
@@ -321,7 +325,6 @@ export async function runGeneratedHandler({
     const workspacePath = workspaceBase + "/" + basename(stagedPath);
     const workspaceSkillRunner = stagedSkillRunner ? workspaceBase + "/" + basename(stagedSkillRunner) : null;
 
-    const allowed = validateWorkerCapabilityGrants(capability);
     const publicCapability = {
       id: capability.id,
       kind: capability.kind,
