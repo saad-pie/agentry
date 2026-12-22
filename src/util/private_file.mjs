@@ -122,6 +122,65 @@ export function readPrivateFile(filePath, {
   }
 }
 
+export function statPrivateFile(filePath, {
+  rootDirectory,
+  maxBytes = Number.POSITIVE_INFINITY,
+} = {}) {
+  const target = resolve(filePath);
+  const root = rootDirectory ? assertExistingPrivateDirectory(rootDirectory) : null;
+  if (root) {
+    const rel = relative(root, target);
+    if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsoluteRelative(rel)) {
+      const error = new Error("private file path escapes its configured storage directory");
+      error.code = "STORAGE_PATH_DENIED";
+      throw error;
+    }
+  }
+  const parent = dirname(target);
+  if (root) {
+    const parentRel = relative(root, parent);
+    if (parentRel === ".." || parentRel.startsWith(".." + sep) || isAbsoluteRelative(parentRel)) {
+      const error = new Error("private file parent escapes its configured storage directory");
+      error.code = "STORAGE_PATH_DENIED";
+      throw error;
+    }
+  }
+  assertExistingPrivateDirectory(parent);
+  if (!Number.isInteger(constants.O_NOFOLLOW)) {
+    const error = new Error("filesystem does not support O_NOFOLLOW for private file stats");
+    error.code = "STORAGE_NOFOLLOW_UNAVAILABLE";
+    throw error;
+  }
+  let fd;
+  try {
+    const linkStat = lstatSync(target);
+    if (linkStat.isSymbolicLink() || !linkStat.isFile() || linkStat.nlink > 1 || linkStat.size > maxBytes) {
+      const error = new Error("private file must be a regular bounded non-symlink file");
+      error.code = "FILE_READ_FAILED";
+      throw error;
+    }
+    fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.nlink > 1 || opened.size > maxBytes
+        || opened.dev !== linkStat.dev || opened.ino !== linkStat.ino) {
+      const error = new Error("private file changed or exceeds its size limit");
+      error.code = "FILE_READ_FAILED";
+      throw error;
+    }
+    return { path: target, size: opened.size, mtime: opened.mtimeMs, mode: opened.mode };
+  } catch (cause) {
+    if (cause?.code === "ENOENT") {
+      const error = new Error("private file was not found");
+      error.code = "FILE_NOT_FOUND";
+      error.cause = cause;
+      throw error;
+    }
+    throw cause;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 export function appendPrivateFile(filePath, content, { rootDirectory, mode = 0o600 } = {}) {
   const target = resolve(filePath);
   const root = rootDirectory ? ensurePrivateDirectory(rootDirectory) : null;
