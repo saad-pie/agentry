@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { createInterface } from "node:readline";
 import { randomBytes } from "node:crypto";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getSandboxTempRoot, spawnSandboxed } from "../kernel/sandbox.mjs";
 import { SessionStore } from "../kernel/sessions.mjs";
