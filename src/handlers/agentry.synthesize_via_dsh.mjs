@@ -112,8 +112,17 @@ function renderHandler(spec, capability_id) {
   const accepts = spec.accepts || {};
   const produces = spec.produces || {};
   const _composedCaps = Array.isArray(spec.requires && spec.requires.capability) ? spec.requires.capability : [];
-  const requires = { npm: spec.packages || [spec.package_name], pip: [], post_install: null, capability: _composedCaps };
   const _preInvoke = (spec.glue && spec.glue.pre_invoke) || {};
+  const requires = {
+    npm: spec.packages || [spec.package_name],
+    pip: [],
+    post_install: null,
+    capability: Array.from(new Set([
+      "agentry.os",
+      ..._composedCaps,
+      ...Object.values(_preInvoke).map(item => item?.capability).filter(Boolean),
+    ])),
+  };
   const env_map = {};
   for (const k of Object.keys(accepts)) env_map[k.toUpperCase()] = k;
   const code = String(spec.code_body || "");
@@ -140,15 +149,11 @@ function renderHandler(spec, capability_id) {
   out.push("  requires: REQUIRES,");
   out.push("};");
   out.push("");
-  out.push("async function _prepare(ctx, session) {");
-  out.push("  const { prepareSession } = await import(" + JSON.stringify(INSTALLER_PATH) + ");");
-  out.push("  await prepareSession(ctx, { capId: CAP_ID, session, requires_override: REQUIRES });");
-  out.push("}");
-  out.push("");
+
   out.push("async function run(input, ctx, opts = {}) {");
   out.push("  const session = opts.session || input.session || (CAP_ID + \"-default\");");
   out.push("  if (typeof ctx.invoke !== \"function\") throw new Error(CAP_ID + \" requires ctx.invoke\");");
-  out.push("  await _prepare(ctx, session);");
+
   out.push("  await ctx.invoke(\"agentry.os\", { action: \"session.create\", id: session });");
   out.push("  const pre = {};");
   out.push("  for (const [preKey, preSpec] of Object.entries(PRE_INVOKE)) {");
@@ -625,7 +630,7 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
     handler_file: handlerPath,
     accepts: spec.accepts || {},
     produces: spec.produces || {},
-    requires: { npm: spec.packages || [spec.package_name], pip: [], post_install: null, capability: [] },
+    requires,
     source: "dsh_synth:trial",
     trial: true,
   });
@@ -707,7 +712,7 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
     id: capability_id, kind: "tool", invoked_via: "invoker.in_process_js",
     handler: safeId, handler_file: handlerPath,
     accepts: spec.accepts, produces: spec.produces,
-    requires: { npm: spec.packages || [spec.package_name], pip: [], post_install: null, capability: [] },
+    requires,
     source: "dsh_synth:verified",
     tier: "ephemeral",
     tier_hint: _tier,
