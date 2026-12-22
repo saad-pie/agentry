@@ -1,7 +1,7 @@
 // agentry/src/handlers/synthesize/outcomes.mjs
-// v0.55.0 â write-only observation layer.
+// v0.55.0 — write-only observation layer.
 // Two logs: outcomes.jsonl (structured, quantitative) and references/<id>.json
-// (free-form, LLM-authored). Neither is read yet â data accumulates for v0.55.1.
+// (free-form, LLM-authored). Neither is read yet — data accumulates for v0.55.1.
 
 import { appendPrivateFile, ensurePrivateDirectory, writePrivateFile } from "../../util/private_file.mjs";
 import { withFileLockSync } from "../../storage/file_lock.mjs";
