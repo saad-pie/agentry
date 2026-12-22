@@ -29,6 +29,11 @@
 
 const PREPARE_KEY = (capId) => `prepared:${capId}`;
 
+export function canInstallDshPlugin(principal) {
+  return Array.isArray(principal?.roles)
+    && principal.roles.some(role => ["owner", "admin", "service"].includes(role));
+}
+
 export async function prepareSession(deps, { capId, session, stack = [], requires_override = null }) {
   const { graph, events, invoke } = deps;
   const cap = graph.getCapability(capId);
@@ -241,6 +246,11 @@ export async function prepareSession(deps, { capId, session, stack = [], require
   // v0.56.3 — uses /tmp/home/.dsh-cli/bin/dsh (fixed prefix). Handles
   // allowBuilds and minimumReleaseAge silent-failure classes explicitly.
   if (requires.dsh_plugin) {
+    if (!canInstallDshPlugin(deps.principal)) {
+      const error = new Error("installer: DSH plugin installation requires an owner, admin, or service principal");
+      error.code = "PERMISSION_DENIED";
+      throw error;
+    }
     const _raw = requires.dsh_plugin;
     const _items = Array.isArray(_raw) ? _raw : [_raw];
     const { installDshPlugin } = await import("./dsh_plugin_installer.mjs");
