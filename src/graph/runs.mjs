@@ -69,9 +69,15 @@ export function readRuns(graph) {
   if (!existsSync(p)) return [];
   const raw = readFileSync(p, "utf8");
   const out = [];
-  for (const line of raw.split("\n")) {
+  const lines = raw.split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (!line) continue;
-    try { out.push(JSON.parse(line)); } catch (e) {}
+    try {
+      out.push(JSON.parse(line));
+    } catch (error) {
+      console.error(`[runs] skipping malformed line in ${p} at line ${index + 1}: ${error.message}`);
+    }
   }
   return out;
 }
