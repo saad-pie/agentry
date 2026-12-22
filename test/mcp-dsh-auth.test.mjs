@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
-import { createDshMcpAuthenticator } from "../src/mcp/dsh_auth.mjs";
+import { createDshMcpAuthenticator, signDshMcpToken } from "../src/mcp/dsh_auth.mjs";
 import { createMcpServer, registerTool } from "../src/mcp/server.mjs";
 
 function token(secret, overrides = {}) {
@@ -28,6 +28,29 @@ test("DSH authenticator verifies the existing short-lived signed identity and re
   assert.equal(principal.user_id, "admin-user");
   assert.deepEqual(principal.roles, ["owner"]);
   await assert.rejects(auth({ headers: { authorization: "Bearer " + jwt } }), /invalid DSH MCP identity assertion/);
+});
+
+
+test("Agentry re-signs only a verified principal for the loopback kernel and the kernel verifier accepts it", async () => {
+  const secret = randomBytes(32);
+  const auth = createDshMcpAuthenticator(secret.toString("base64"));
+  const principal = {
+    tenant_id: "agentry",
+    user_id: "admin-user",
+    roles: ["owner"],
+    allowed_services: [],
+  };
+  const jwt = signDshMcpToken(principal, secret.toString("base64"));
+  const verified = await auth({ headers: { authorization: "Bearer " + jwt } });
+  assert.equal(verified.tenant_id, principal.tenant_id);
+  assert.equal(verified.user_id, principal.user_id);
+  assert.deepEqual(verified.roles, ["owner"]);
+  await assert.rejects(
+    createDshMcpAuthenticator(randomBytes(32).toString("base64"))({
+      headers: { authorization: "Bearer " + signDshMcpToken(principal, secret.toString("base64")) },
+    }),
+    /invalid DSH MCP identity assertion/,
+  );
 });
 
 test("DSH authenticator rejects invalid signatures, expiry, and wildcard grants", async () => {
