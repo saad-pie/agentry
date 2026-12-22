@@ -240,7 +240,8 @@ export default async function agentryTrial(input, ctx) {
                 : e.phase === "composed_dep_cycle"   ? "composed_dep_cycle"
                 : "prepare";
     events.emit("trial.prepare_failed", {
-      capability_id, session: trialSession, phase, error: e.message,
+      capability_id, session: trialSession, phase,
+      error_code: e.code || "TRIAL_PREPARE_FAILED", error: e.message,
     });
     if (phase === "composed_dep_missing" && e.missing_capability_id) {
       try {
@@ -258,6 +259,7 @@ export default async function agentryTrial(input, ctx) {
       output: {
         ok: false,
         phase,
+        error_code: e.code || "TRIAL_PREPARE_FAILED",
         error: e.message,
         missing_capability_id: e.missing_capability_id || null,
         cycle: e.cycle || null,
