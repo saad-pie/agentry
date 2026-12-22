@@ -81,7 +81,7 @@ async function cmdStart() {
       running = false;
       stopTicker();
       rt.stop();
-      console.log("\\nstopping...");
+      console.log("\nstopping...");
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
