@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, symlink, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { recordRun, readRuns } from "../src/graph/runs.mjs";
+import { recordRun, readRuns, findRuns } from "../src/graph/runs.mjs";
 
 test("recordRun persists a normalized run record", async () => {
   const dir = await mkdtemp(join(tmpdir(), "agentry-runs-"));
@@ -67,6 +67,21 @@ test("run ledger refuses a symlink target instead of writing outside the graph",
       error => error.code === "STORAGE_PATH_INVALID"
     );
     assert.equal(await readFile(outside, "utf8"), "sentinel\\n");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("run queries can be scoped to a tenant and user", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "agentry-runs-scope-"));
+  try {
+    recordRun({ dir }, { capability_id: "shared.cap", tenant: "tenant-a", user_id: "alice", ok: true });
+    recordRun({ dir }, { capability_id: "shared.cap", tenant: "tenant-a", user_id: "bob", ok: true });
+    recordRun({ dir }, { capability_id: "shared.cap", tenant: "tenant-b", user_id: "alice", ok: true });
+    const rows = findRuns({ dir }, { capability_id: "shared.cap", tenant: "tenant-a", user_id: "alice" });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].user_id, "alice");
+    assert.equal(rows[0].tenant, "tenant-a");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
