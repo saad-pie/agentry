@@ -285,3 +285,17 @@ test("generated handler source paths cannot escape the configured handler direct
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("worker event payloads redact secrets and bound nested data", async () => {
+  const { sanitizeWorkerEventPayload } = await import("../src/invokers/handler_worker.mjs");
+  const safe = sanitizeWorkerEventPayload({
+    message: "Authorization: Bearer abc.def.ghi",
+    api_key: "should-not-escape",
+    nested: { password: "private", note: "ordinary" },
+  });
+  assert.equal(safe.api_key, "[redacted]");
+  assert.equal(safe.nested.password, "[redacted]");
+  assert.equal(safe.nested.note, "ordinary");
+  assert.equal(safe.message.includes("abc.def.ghi"), false);
+  assert.equal(sanitizeWorkerEventPayload({ deep: { deeper: { value: { x: { y: { z: 1 } } } } } }).deep.deeper.value.x.y, "[depth-limited]");
+});

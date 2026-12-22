@@ -207,6 +207,23 @@ const WORKER_OS_FIELDS = {
   "dotnet.run": ["code", "env", "timeout_ms"],
 };
 
+export function sanitizeWorkerEventPayload(value, depth = 0) {
+  if (depth > 5) return "[depth-limited]";
+  if (typeof value === "string") return redactSensitiveText(value).slice(0, 2048);
+  if (value === null || typeof value === "boolean" || typeof value === "number") return value;
+  if (Array.isArray(value)) return value.slice(0, 64).map(item => sanitizeWorkerEventPayload(item, depth + 1));
+  if (value && typeof value === "object") {
+    const output = {};
+    for (const [key, item] of Object.entries(value).slice(0, 64)) {
+      output[key] = /(?:secret|token|password|authorization|api[_-]?key|private[_-]?key)/i.test(key)
+        ? "[redacted]"
+        : sanitizeWorkerEventPayload(item, depth + 1);
+    }
+    return output;
+  }
+  return String(value).slice(0, 256);
+}
+
 export function getWorkerProcessId(value) {
   const pid = value && typeof value === "object" ? value.pid : value;
   return typeof pid === "string" && /^proc_[a-f0-9]{12}$/.test(pid) ? pid : null;
@@ -424,7 +441,7 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
   if (method === "event") {
     const name = typeof payload?.name === "string" ? payload.name.slice(0, 100) : "unknown";
     const safeName = name.replace(/[^a-zA-Z0-9_.-]/g, "_");
-    let data = payload?.payload;
+    let data = sanitizeWorkerEventPayload(payload?.payload);
     try {
       if (Buffer.byteLength(JSON.stringify(data ?? null)) > 16_384) data = { truncated: true };
     } catch { data = { unavailable: true }; }
