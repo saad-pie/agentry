@@ -72,6 +72,7 @@ export function isMemberCapabilityAllowed(graph, principal, requestedCapabilityI
 
 export function inheritInvokeContext(parent = {}, requested = {}) {
   return {
+    ...parent,
     tenant: parent.principal?.tenant_id ?? parent.tenant ?? "local",
     principal: parent.principal || null,
     task_id: parent.task_id || null,
