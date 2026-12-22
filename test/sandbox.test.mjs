@@ -31,6 +31,8 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
   const usrLocalMount = invocation.args.findIndex((value, index) => value === "/usr/local" && invocation.args[index - 1] === "--ro-bind");
   assert.notEqual(usrLocalMount, -1, "Node and optional language runtimes under /usr/local must be visible read-only");
   assert.ok(invocation.args.includes("--cap-drop"));
+  const preserveFds = invocation.args.findIndex((value, index) => value === "--preserve-fds" && invocation.args[index + 1] === "1");
+  assert.notEqual(preserveFds, -1, "the isolated worker RPC channel on fd 3 must survive bubblewrap");
   assert.ok(invocation.args.includes("--tmpfs"));
   assert.ok(invocation.args.includes("/tmp"));
   assert.ok(invocation.args.includes("--bind"));

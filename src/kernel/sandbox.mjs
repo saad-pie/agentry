@@ -79,7 +79,7 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
 
   const bwrap = runtimePath();
   const argv = [
-    "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
+    "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL", "--preserve-fds", "1",
     "--dir", "/etc",
   ];
   for (const dir of SYSTEM_DIRS) {
