@@ -186,8 +186,15 @@ function createStageDirectory(sessionRoot) {
     catch (error) { if (error?.code === "EEXIST") continue; throw error; }
     let fd;
     try {
+      const createdStat = lstatSync(stageDir);
+      if (createdStat.isSymbolicLink() || !createdStat.isDirectory()) {
+        throw workerError("HANDLER_WORKSPACE_INVALID", "generated-handler staging path is not a real directory");
+      }
       fd = openSync(stageDir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-      if (!fstatSync(fd).isDirectory()) throw workerError("HANDLER_WORKSPACE_INVALID", "generated-handler staging path is not a directory");
+      const openedStat = fstatSync(fd);
+      if (!openedStat.isDirectory() || openedStat.dev !== createdStat.dev || openedStat.ino !== createdStat.ino) {
+        throw workerError("HANDLER_WORKSPACE_INVALID", "generated-handler staging directory changed during open");
+      }
       return { path: stageDir, fd };
     } catch (error) {
       if (fd !== undefined) closeSync(fd);
