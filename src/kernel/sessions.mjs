@@ -4,7 +4,7 @@
 // cwd, environment and process ownership boundary.
 
 import { existsSync, mkdirSync, chmodSync, readFileSync, writeFileSync, realpathSync, lstatSync, openSync, writeSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync, rmSync } from "node:fs";
-import { join, resolve, normalize, relative, isAbsolute, dirname } from "node:path";
+import { join, resolve, normalize, relative, isAbsolute, dirname, basename } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import { withFileLockSync } from "../storage/file_lock.mjs";
 import { readTextNoFollow } from "../storage/read_text.mjs";
@@ -28,6 +28,11 @@ function sessionKey(id, tenantId = "local", userId = null) {
 
 const SESSION_DIR_NAME = "sessions";
 const WORK_DIR_NAME = "work";
+
+export function sessionTempRootPath(sessionRoot) {
+  const absolute = resolve(sessionRoot);
+  return join(dirname(absolute), ".agentry-tmp-" + basename(absolute));
+}
 
 export class SessionStore {
   constructor({ root }) {
@@ -389,6 +394,23 @@ export class SessionStore {
           throw new Error("session trash root was replaced");
         }
         renameSync(session.root, join(this.trashRoot, archiveName));
+        const tempRoot = sessionTempRootPath(session.root);
+        try {
+          const tempStat = lstatSync(tempRoot);
+          if (tempStat.isSymbolicLink() || !tempStat.isDirectory()) {
+            throw new Error("session temporary root is not a real directory");
+          }
+          const tempReal = realpathSync(tempRoot);
+          if (dirname(tempReal) !== dirname(session.root) || basename(tempReal) !== basename(tempRoot)) {
+            throw new Error("session temporary root escaped its private parent");
+          }
+          rmSync(tempRoot, { recursive: true, force: true });
+        } catch (tempError) {
+          const record = reaped.find(item => item.id === session.id
+            && item.tenant_id === (session.tenant_id || "local")
+            && item.user_id === (session.user_id || null));
+          if (record) record.temp_cleanup_error = tempError.message;
+        }
       } catch (error) {
         const record = reaped.find(item => item.id === session.id
           && item.tenant_id === (session.tenant_id || "local")

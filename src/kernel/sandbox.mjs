@@ -4,6 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync, lstatSync, mkdirSync, openSync, closeSync, fstatSync, fchmodSync, constants } from "node:fs";
 import { isAbsolute, relative, sep, join, dirname, basename } from "node:path";
 import { buildSessionChildEnv } from "./child_env.mjs";
+import { sessionTempRootPath } from "./sessions.mjs";
 
 const SYSTEM_DIRS = ["/usr", "/usr/local", "/bin", "/lib", "/lib64"];
 const SYSTEM_FILES = ["/etc/passwd", "/etc/group", "/etc/nsswitch.conf", "/etc/localtime"];
@@ -58,7 +59,7 @@ function checkedRoot(root) {
 }
 
 function sessionTmpPath(root) {
-  const tmpPath = join(dirname(root), ".agentry-tmp-" + basename(root));
+  const tmpPath = sessionTempRootPath(root);
   try { mkdirSync(tmpPath, { mode: 0o700 }); }
   catch (error) { if (error?.code !== "EEXIST") throw error; }
   let fd;
