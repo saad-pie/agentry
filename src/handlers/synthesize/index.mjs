@@ -239,7 +239,7 @@ export default async function agentrySynthesize(input, ctx) {
         messages,
         temperature: 0.1,
         max_tokens: 3500,
-      }, { tenant: "local", by: "agentry.synthesize" });
+      }, {  by: "agentry.synthesize" });
     } catch (e) {
       attempts.push({ provider, model, ok: false, error: e.message });
       continue;
@@ -561,7 +561,7 @@ export default async function agentrySynthesize(input, ctx) {
         session: _synthSession,
         key: "prepared:" + spec.capability.id,
         value: String(Date.now()),
-      }, { tenant: "local", by: "agentry.synthesize" });
+      }, {  by: "agentry.synthesize" });
     }
   } catch (e) {
     events.emit("synthesize.prepare_mark_failed", { capability_id: spec.capability.id, error: String(e.message || "").slice(0, 200) });

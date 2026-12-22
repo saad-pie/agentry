@@ -21,7 +21,7 @@ export async function search({ query, limit = 10, ctx }) {
   const res = await ctx.invoke("discovery.web_search", {
     query: "site:pypi.org " + query,
     limit: Math.min(limit * 3, 30),
-  }, { tenant: "local", by: "adapter.pypi" });
+  }, {  by: "adapter.pypi" });
 
   if (!res.ok) return [];
   const raw = (res.output && res.output.candidates) || [];

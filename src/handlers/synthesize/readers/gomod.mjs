@@ -13,7 +13,7 @@ export async function readGoModule(candidate, deps) {
     error: null, version: null, readme: null,
   };
   await invoke("agentry.os", { action: "session.create", id: session },
-    { tenant: "local", by: "agentry.synthesize" });
+    {  by: "agentry.synthesize" });
 
   try {
     const script = [
@@ -41,7 +41,7 @@ export async function readGoModule(candidate, deps) {
       "print(json.dumps(out))",
     ].join("\n");
     const r = await invoke("agentry.os", { action: "python.run", session, code: script, timeout_ms: 30000 },
-      { tenant: "local", by: "agentry.synthesize" });
+      {  by: "agentry.synthesize" });
     if (r.ok && r.output && r.output.result) {
       try {
         const parsed = JSON.parse(String(r.output.result.stdout || "{}").trim());

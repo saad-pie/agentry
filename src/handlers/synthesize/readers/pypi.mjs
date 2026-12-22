@@ -20,12 +20,12 @@ export async function readPyPiPackage(candidate, deps) {
   };
 
   await invoke("agentry.os", { action: "session.create", id: session },
-    { tenant: "local", by: "agentry.synthesize" });
+    {  by: "agentry.synthesize" });
 
   try {
     const inst = await invoke("agentry.os", {
       action: "python.install", session, packages: [pkgName], timeout_ms: 120000,
-    }, { tenant: "local", by: "agentry.synthesize" });
+    }, {  by: "agentry.synthesize" });
     if (!inst.ok) {
       facts.error = "pip install failed: " + inst.error.message;
       return facts;
@@ -49,7 +49,7 @@ export async function readPyPiPackage(candidate, deps) {
       "    print(json.dumps({'error': str(e)}))",
     ].join("\n");
     const meta = await invoke("agentry.os", { action: "python.run", session, code: metaScript, timeout_ms: 25000 },
-      { tenant: "local", by: "agentry.synthesize" });
+      {  by: "agentry.synthesize" });
     if (meta.ok && meta.output && meta.output.result) {
       try {
         const parsed = JSON.parse(String(meta.output.result.stdout || "{}").trim());
@@ -79,14 +79,14 @@ export async function readPyPiPackage(candidate, deps) {
       "print(json.dumps(out))",
     ].join("\n");
     const r = await invoke("agentry.os", { action: "python.run", session, code: inspectScript, timeout_ms: 20000 },
-      { tenant: "local", by: "agentry.synthesize" });
+      {  by: "agentry.synthesize" });
     if (r.ok && r.output && r.output.result) {
       try {
         const parsed = JSON.parse(String(r.output.result.stdout || "{}").trim());
         if (parsed.module) facts.pypi_module_name = String(parsed.module);
         if (parsed.path) {
           const read = await invoke("agentry.os", { action: "fs.read", session, path: parsed.path },
-            { tenant: "local", by: "agentry.synthesize" });
+            {  by: "agentry.synthesize" });
           if (read.ok) {
             const c = read.output?.result?.content ?? read.output?.content ?? "";
             facts.init_content = String(c).slice(0, 6000);
@@ -94,7 +94,7 @@ export async function readPyPiPackage(candidate, deps) {
         }
         if (parsed.dir) {
           const ls = await invoke("agentry.os", { action: "fs.list", session, path: parsed.dir },
-            { tenant: "local", by: "agentry.synthesize" });
+            {  by: "agentry.synthesize" });
           if (ls.ok) {
             const entries = ls.output?.result?.entries || ls.output?.entries || [];
             facts.top_level = Array.isArray(entries)

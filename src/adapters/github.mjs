@@ -15,7 +15,7 @@ export async function search({ query, limit = 10, ctx }) {
     const res = await ctx.invoke("discovery.github_search", {
       query: { q: String(query || ""), sort: "stars", order: "desc" },
       limit: Math.min(limit * 2, 30),
-    }, { tenant: "local", by: "adapter.github" });
+    }, {  by: "adapter.github" });
     if (!res.ok) return [];
     const raw = (res.output && res.output.candidates) || [];
     return raw.slice(0, limit).map(r => ({

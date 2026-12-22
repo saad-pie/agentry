@@ -15,7 +15,7 @@ export async function search({ query, limit = 10, ctx }) {
     const res = await ctx.invoke("discovery.web_search", {
       query: String(query || ""),
       limit: Math.min(limit * 2, 20),
-    }, { tenant: "local", by: "adapter.web" });
+    }, {  by: "adapter.web" });
     if (!res.ok) return [];
     const raw = (res.output && res.output.candidates) || [];
     return raw.slice(0, limit).map(r => ({

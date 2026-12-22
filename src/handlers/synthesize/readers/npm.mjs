@@ -9,7 +9,7 @@ export async function readNpmPackage(candidate, deps) {
   const { invoke } = deps;
 
   await invoke("agentry.os", { action: "session.create", id: session },
-    { tenant: "local", by: "agentry.synthesize" });
+    {  by: "agentry.synthesize" });
 
   const facts = {
     session,
@@ -38,7 +38,7 @@ export async function readNpmPackage(candidate, deps) {
       action: "node.install",
       session,
       packages: [pkgName],
-    }, { tenant: "local", by: "agentry.synthesize" });
+    }, {  by: "agentry.synthesize" });
 
     if (!installRes.ok) {
       facts.error = "npm install failed: " + installRes.error.message;
@@ -52,7 +52,7 @@ export async function readNpmPackage(candidate, deps) {
       action: "fs.list",
       session,
       path: pkgDir,
-    }, { tenant: "local", by: "agentry.synthesize" });
+    }, {  by: "agentry.synthesize" });
 
     let entries = [];
     if (listRes.ok) {
@@ -68,7 +68,7 @@ export async function readNpmPackage(candidate, deps) {
         action: "fs.read",
         session,
         path: pkgDir + "/" + name,
-      }, { tenant: "local", by: "agentry.synthesize" });
+      }, {  by: "agentry.synthesize" });
       const content = r.output?.result?.content ?? r.output?.content;
       if (r.ok && content) {
         facts.readme = String(content).slice(0, MAX_README_CHARS);
@@ -80,7 +80,7 @@ export async function readNpmPackage(candidate, deps) {
       action: "fs.read",
       session,
       path: pkgDir + "/package.json",
-    }, { tenant: "local", by: "agentry.synthesize" });
+    }, {  by: "agentry.synthesize" });
     const manifestContent = manifestRes.output?.result?.content ?? manifestRes.output?.content;
     if (manifestRes.ok && manifestContent) {
       facts.manifest = String(manifestContent).slice(0, MAX_MANIFEST_CHARS);
@@ -113,7 +113,7 @@ export async function readNpmPackage(candidate, deps) {
       const inspRes = await invoke("agentry.os", {
         action: "node.run", session, code: inspectCode,
         env: { PKG_NAME: facts.npm_package_name }, timeout_ms: 15000,
-      }, { tenant: "local", by: "agentry.synthesize" });
+      }, {  by: "agentry.synthesize" });
       if (inspRes.ok) {
         const stdout = String(inspRes.output?.result?.stdout || "").trim();
         if (stdout) {

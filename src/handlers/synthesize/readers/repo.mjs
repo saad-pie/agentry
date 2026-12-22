@@ -9,7 +9,7 @@ export async function readRepoTerritory(candidate, deps) {
   const { invoke } = deps;
 
   await invoke("agentry.os", { action: "session.create", id: session },
-    { tenant: "local", by: "agentry.synthesize" });
+    {  by: "agentry.synthesize" });
 
   const facts = {
     session,
@@ -28,7 +28,7 @@ export async function readRepoTerritory(candidate, deps) {
       session,
       url: candidate.url,
       dir: "repo",
-    }, { tenant: "local", by: "agentry.synthesize" });
+    }, {  by: "agentry.synthesize" });
 
     if (!cloneRes.ok) {
       facts.error = "git.clone failed: " + cloneRes.error.message;
@@ -40,7 +40,7 @@ export async function readRepoTerritory(candidate, deps) {
       action: "fs.list",
       session,
       path: ".",
-    }, { tenant: "local", by: "agentry.synthesize" });
+    }, {  by: "agentry.synthesize" });
 
     let rootEntries = [];
     if (rootListRes.ok) {
@@ -61,7 +61,7 @@ export async function readRepoTerritory(candidate, deps) {
         action: "fs.list",
         session,
         path: dir,
-      }, { tenant: "local", by: "agentry.synthesize" });
+      }, {  by: "agentry.synthesize" });
       if (check.ok) {
         const inner = check.output?.result?.entries || check.output?.entries || [];
         if (Array.isArray(inner) && inner.length > 0) {
@@ -84,7 +84,7 @@ export async function readRepoTerritory(candidate, deps) {
         action: "fs.read",
         session,
         path: repoDir + "/" + name,
-      }, { tenant: "local", by: "agentry.synthesize" });
+      }, {  by: "agentry.synthesize" });
       const readmeContent = r.output?.result?.content ?? r.output?.content;
       if (r.ok && readmeContent) {
         facts.readme = String(readmeContent).slice(0, MAX_README_CHARS);
@@ -101,7 +101,7 @@ export async function readRepoTerritory(candidate, deps) {
         action: "fs.read",
         session,
         path: repoDir + "/" + name,
-      }, { tenant: "local", by: "agentry.synthesize" });
+      }, {  by: "agentry.synthesize" });
       const manifestContent = r.output?.result?.content ?? r.output?.content;
       if (r.ok && manifestContent) {
         facts.manifest = String(manifestContent).slice(0, MAX_MANIFEST_CHARS);
