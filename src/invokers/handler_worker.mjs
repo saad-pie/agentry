@@ -17,6 +17,8 @@ import { redactSensitiveText } from "../kernel/child_env.mjs";
 const MAX_HANDLER_BYTES = 1024 * 1024;
 const MAX_RPC_BYTES = 256 * 1024;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
+const MAX_RPC_CALLS = 1000;
+const MAX_RPC_IN_FLIGHT = 16;
 const WORKER_TIMEOUT_MS = 180_000;
 const WORKER_SOURCE = String.raw`
 import { writeSync } from "node:fs";
@@ -380,6 +382,7 @@ export async function runGeneratedHandler({
     });
 
     let stderr = "";
+    child.stdout?.on("data", () => {});
     child.stderr?.on("data", chunk => {
       stderr = (stderr + chunk.toString("utf8")).slice(-16_384);
     });
@@ -389,6 +392,8 @@ export async function runGeneratedHandler({
     let hasProtocolResult = false;
     let protocolFailure = null;
     let protocolBytes = 0;
+    let rpcCount = 0;
+    let rpcInFlight = 0;
     const completed = new Promise((resolve, reject) => {
       timer = setTimeout(() => {
         child.kill("SIGKILL");
@@ -431,6 +436,13 @@ export async function runGeneratedHandler({
           return;
         }
         if (message.type === "rpc" && Number.isInteger(message.id)) {
+          rpcCount++;
+          if (rpcCount > MAX_RPC_CALLS || rpcInFlight >= MAX_RPC_IN_FLIGHT) {
+            child.kill("SIGKILL");
+            reject(workerError("HANDLER_RPC_LIMIT", "generated handler exceeded RPC count or concurrency limits"));
+            return;
+          }
+          rpcInFlight++;
           try {
             const result = await invokeFromWorker({
               method: message.method, payload: message.payload, child,
@@ -440,6 +452,8 @@ export async function runGeneratedHandler({
           } catch (error) {
             try { writeRpc(child, { type: "rpc_result", id: message.id, error: { code: error.code || "HANDLER_RPC_FAILED", message: redactSensitiveText(String(error.message || error)).slice(0, 1000) } }); }
             catch { child.kill("SIGKILL"); }
+          } finally {
+            rpcInFlight--;
           }
         }
       });
