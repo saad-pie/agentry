@@ -529,26 +529,22 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
   }
 
   // ── 1.5 v0.52.29 — run test_script FIRST ──
-  // v0.52.28 asked DSH to provide a test_script field but never ran it.
-  // That made the field a suggestion, not a constraint. This block actually
-  // executes test_script against the real package (installed fresh), verifies
-  // the output file appears with >0 bytes, and only THEN proceeds to render
-  // the handler. If test_script fails, we return early with a specific reason
-  // so the caller knows it's a package/API issue (e.g. markdown-pdf@11 uses
-  // Promise not stream) — not a handler-render issue.
+  // Package installs remain closed until the controlled egress installer
+  // is available. Built-in-only scripts can still be pretested in the session
+  // sandbox; package-dependent specs return NETWORK_DISABLED.
+  const requiredPackages = Array.isArray(spec.packages) ? spec.packages : [];
+  if (requiredPackages.length > 0) {
+    const error = "NETWORK_DISABLED: generated package dependencies require the controlled egress installer, which is not enabled yet";
+    events.emit("dsh_synth.package_egress_unavailable", {
+      capability_id, packages: requiredPackages, error_code: "NETWORK_DISABLED",
+    });
+    _recordFailure("package_egress_unavailable", spec);
+    return { output: { verified: false, capability_id, error_code: "NETWORK_DISABLED", reason: error }, cost: { time_ms: Date.now() - started } };
+  }
+
   const preTestSession = "dsh_synth_preverify_" + safeId + "_" + Date.now().toString(36);
   try {
     await ctx.invoke("agentry.os", { action: "session.create", id: preTestSession });
-
-    const requiredPackages = Array.isArray(spec.packages) ? spec.packages : [];
-    if (requiredPackages.length > 0) {
-      const error = "NETWORK_DISABLED: generated package dependencies require the controlled egress installer, which is not enabled yet";
-      events.emit("dsh_synth.package_egress_unavailable", {
-        capability_id, packages: requiredPackages, error_code: "NETWORK_DISABLED",
-      });
-      _recordFailure("package_egress_unavailable", spec);
-      return { output: { verified: false, capability_id, error_code: "NETWORK_DISABLED", reason: error }, cost: { time_ms: Date.now() - started } };
-    }
 
     const fixtureCmd = String(spec.test_fixture || "");
     if (fixtureCmd) {
