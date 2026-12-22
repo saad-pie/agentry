@@ -1,3 +1,4 @@
+import { assertPackageInstallSucceeded } from "../../../runtime/installer.mjs";
 // agentry/src/handlers/synthesize/readers/pypi.mjs
 // v0.53.0 — extracted from agentry.synthesize.mjs.
 // Reads a PyPI package + its __init__.py content.
@@ -26,8 +27,10 @@ export async function readPyPiPackage(candidate, deps) {
     const inst = await invoke("agentry.os", {
       action: "python.install", session, packages: [pkgName], timeout_ms: 120000,
     }, {  by: "agentry.synthesize" });
-    if (!inst.ok) {
-      facts.error = "pip install failed: " + inst.error.message;
+    try {
+      assertPackageInstallSucceeded("python.install", inst, [packageName]);
+    } catch (error) {
+      facts.error = (error.code || "PACKAGE_INSTALL_FAILED") + ": " + error.message;
       return facts;
     }
     facts.installed = true;

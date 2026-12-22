@@ -1,3 +1,4 @@
+import { assertPackageInstallSucceeded } from "../../../runtime/installer.mjs";
 // agentry/src/handlers/synthesize/readers/npm.mjs
 // v0.53.0 — extracted from agentry.synthesize.mjs.
 // Reads an npm package + inspects its runtime export surface.
@@ -40,8 +41,10 @@ export async function readNpmPackage(candidate, deps) {
       packages: [pkgName],
     }, {  by: "agentry.synthesize" });
 
-    if (!installRes.ok) {
-      facts.error = "npm install failed: " + installRes.error.message;
+    try {
+      assertPackageInstallSucceeded("node.install", installRes, [pkgName]);
+    } catch (error) {
+      facts.error = (error.code || "PACKAGE_INSTALL_FAILED") + ": " + error.message;
       return facts;
     }
     facts.cloned = true;

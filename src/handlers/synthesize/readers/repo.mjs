@@ -1,3 +1,4 @@
+import { assertKernelCommandSucceeded } from "../../../runtime/installer.mjs";
 // agentry/src/handlers/synthesize/readers/repo.mjs
 // v0.53.0 — extracted from agentry.synthesize.mjs.
 // Reads a cloned GitHub repo's territory.
@@ -30,8 +31,10 @@ export async function readRepoTerritory(candidate, deps) {
       dir: "repo",
     }, {  by: "agentry.synthesize" });
 
-    if (!cloneRes.ok) {
-      facts.error = "git.clone failed: " + cloneRes.error.message;
+    try {
+      assertKernelCommandSucceeded("git.clone", cloneRes, [url], "GIT_CLONE_FAILED");
+    } catch (error) {
+      facts.error = (error.code || "GIT_CLONE_FAILED") + ": " + error.message;
       return facts;
     }
     facts.cloned = true;

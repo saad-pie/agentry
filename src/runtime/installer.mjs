@@ -36,10 +36,10 @@ export function canInstallDshPlugin(principal) {
     && principal.roles.some(role => ["owner", "admin", "service"].includes(role));
 }
 
-export function assertPackageInstallSucceeded(action, response, packages = []) {
+export function assertKernelCommandSucceeded(action, response, details = [], failureCode = "COMMAND_FAILED") {
   if (!response?.ok) {
     const error = new Error(action + " request failed: " + (response?.error?.message || "unknown error"));
-    error.code = response?.error?.code || "PACKAGE_INSTALL_FAILED";
+    error.code = response?.error?.code || failureCode;
     error.cause = response?.error || undefined;
     throw error;
   }
@@ -51,10 +51,10 @@ export function assertPackageInstallSucceeded(action, response, packages = []) {
       action + " exited with code " + String(result?.exit_code ?? "unknown")
       + (stderr ? ": " + stderr : "")
     );
-    error.code = networkFailure ? "NETWORK_DISABLED" : "PACKAGE_INSTALL_FAILED";
+    error.code = networkFailure ? "NETWORK_DISABLED" : failureCode;
     error.details = {
       action,
-      packages: Array.isArray(packages) ? packages.slice(0, 50) : [],
+      details: Array.isArray(details) ? details.slice(0, 50) : [],
       exit_code: result?.exit_code ?? null,
       signal: result?.signal || null,
       stderr,
@@ -64,6 +64,9 @@ export function assertPackageInstallSucceeded(action, response, packages = []) {
   return result;
 }
 
+export function assertPackageInstallSucceeded(action, response, packages = []) {
+  return assertKernelCommandSucceeded(action, response, packages, "PACKAGE_INSTALL_FAILED");
+}
 export async function prepareSession(deps, { capId, session, stack = [], requires_override = null }) {
   const { graph, events, invoke } = deps;
   const cap = graph.getCapability(capId);
