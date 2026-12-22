@@ -94,6 +94,9 @@ export function validateWorkerRequirements(capability, graph) {
   const visited = new Set();
   const visit = current => {
     if (!current || typeof current.id !== "string" || visited.has(current.id)) return;
+    if (visited.size >= 256) {
+      throw workerError("HANDLER_DEPENDENCY_LIMIT", "generated-handler dependency graph exceeds 256 capabilities");
+    }
     visited.add(current.id);
     const requires = current.requires && typeof current.requires === "object" ? current.requires : {};
     for (const [key, value] of Object.entries(requires)) {
@@ -105,10 +108,15 @@ export function validateWorkerRequirements(capability, graph) {
         throw workerError("HANDLER_DEPENDENCY_UNSUPPORTED", "generated handlers cannot install or execute host-level dependencies: " + key);
       }
     }
-    for (const innerId of Array.isArray(requires.capability) ? requires.capability : []) {
-      if (!WORKER_CAPABILITIES.has(innerId)) {
-        throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested an unsupported capability: " + innerId);
+    const dependencies = requires.capability;
+    if (dependencies !== undefined && (!Array.isArray(dependencies) || dependencies.length > 64)) {
+      throw workerError("HANDLER_CAPABILITY_DENIED", "generated-handler dependency list must be a bounded array");
+    }
+    for (const innerId of dependencies || []) {
+      if (typeof innerId !== "string" || !innerId.trim() || innerId.length > 256) {
+        throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler dependency ID is invalid");
       }
+      allowed.add(innerId);
       const inner = graph.getCapability(innerId);
       if (!inner) {
         const error = workerError("COMPOSED_DEPENDENCY_MISSING", "generated handler dependency is missing: " + innerId);

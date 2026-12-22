@@ -126,3 +126,28 @@ test("generated-handler dependency policy rejects host and package installation"
     error => error.code === "COMPOSED_DEPENDENCY_MISSING"
   );
 });
+
+test("worker grants include transitive declared dependencies but reject host installs", async () => {
+  const caps = new Map([
+    ["root", { id: "root", requires: { capability: ["agentry.os", "helper.one"] } }],
+    ["agentry.os", { id: "agentry.os", requires: {} }],
+    ["helper.one", { id: "helper.one", requires: { capability: ["helper.two"] } }],
+    ["helper.two", { id: "helper.two", requires: {} }],
+  ]);
+  const allowed = validateWorkerRequirements(caps.get("root"), { getCapability: id => caps.get(id) || null });
+  assert.deepEqual(Array.from(allowed).sort(), ["agentry.os", "helper.one", "helper.two"]);
+  assert.throws(
+    () => validateWorkerRequirements({
+      id: "root.npm",
+      requires: { capability: ["agentry.os"], npm: ["left-pad"] },
+    }, { getCapability: id => caps.get(id) || null }),
+    error => error.code === "HANDLER_DEPENDENCY_UNSUPPORTED"
+  );
+  assert.throws(
+    () => validateWorkerRequirements({
+      id: "root.missing",
+      requires: { capability: ["agentry.os", "helper.missing"] },
+    }, { getCapability: id => caps.get(id) || null }),
+    error => error.code === "COMPOSED_DEPENDENCY_MISSING"
+  );
+});
