@@ -284,18 +284,20 @@ export async function prepareSession(deps, { capId, session, stack = [], require
       const _spec = typeof _item === "string" ? _item : (_item && _item.spec);
       if (!_spec) continue;
       const _profile = (typeof _item === "object" && _item.profile) || _defaultProfile;
-      events.emit("installer.dsh_plugin_starting", { capId, session, spec: _spec, profile: _profile });
+      events.emit("installer.dsh_plugin_starting", { capId, session, profile: _profile, spec_length: _spec.length });
       const _r = await installDshPlugin({ profile: _profile, spec: _spec });
       if (!_r.ok) {
         events.emit("installer.dsh_plugin_failed", {
-          capId, spec: _spec, profile: _profile,
+          capId, profile: _profile, spec_length: _spec.length,
           reason: _r.reason, detail: _r.detail, retried: _r.retried,
         });
-        throw new Error(`installer: dsh_plugin "${_spec}" failed — ${_r.reason}${_r.detail ? ": " + String(_r.detail).slice(0, 300) : ""}`);
+        const error = new Error(`installer: dsh_plugin failed — ${_r.reason}${_r.detail ? ": " + String(_r.detail).slice(0, 300) : ""}`);
+        error.code = _r.reason || "DSH_PLUGIN_INSTALL_FAILED";
+        throw error;
       }
-      steps.push({ step: "dsh_plugin", ok: true, spec: _spec, profile: _profile, reason: _r.reason, retried: _r.retried || false });
+      steps.push({ step: "dsh_plugin", ok: true, profile: _profile, spec_length: _spec.length, reason: _r.reason, retried: _r.retried || false });
       events.emit("installer.dsh_plugin_complete", {
-        capId, spec: _spec, profile: _profile, reason: _r.reason, retried: _r.retried || false,
+        capId, profile: _profile, spec_length: _spec.length, reason: _r.reason, retried: _r.retried || false,
       });
     }
   }
