@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { readdir, readFile, access } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-export async function runDoctor({ root = ROOT, nodeVersion = process.versions.node } = {}) {
+export async function runDoctor({ root = ROOT, nodeVersion = process.versions.node, platform = process.platform, bwrapPath = process.env.AGENTRY_BWRAP_PATH } = {}) {
   const checks = [];
   const add = (name, status, detail) => checks.push({ name, status, detail });
   const major = Number(String(nodeVersion).split(".")[0]);
@@ -20,7 +21,7 @@ export async function runDoctor({ root = ROOT, nodeVersion = process.versions.no
     add("package-json", "failed", `CONFIG_INVALID: ${error.message}`);
   }
 
-  for (const path of ["src/index.mjs", "src/config.mjs", "bin/agentry.mjs"]) {
+  for (const path of ["src/index.mjs", "src/config.mjs", "bin/agentry.mjs", "src/kernel/sandbox.mjs", "src/kernel/sessions.mjs", "src/invokers/handler_worker.mjs", "src/storage/read_text.mjs", "src/util/private_file.mjs"]) {
     try {
       await access(join(root, path));
       add(`required-file:${path}`, "passed", "present");
@@ -49,6 +50,30 @@ export async function runDoctor({ root = ROOT, nodeVersion = process.versions.no
     }
   } catch (error) {
     add("seed-catalog", "failed", `FILE_READ_FAILED: ${error.message}`);
+  }
+
+  if (platform === "linux") {
+    const noFollowReady = Number.isInteger(fsConstants.O_NOFOLLOW)
+      && Number.isInteger(fsConstants.O_DIRECTORY);
+    add("secure-filesystem-flags", noFollowReady ? "passed" : "failed",
+      noFollowReady ? "O_NOFOLLOW and O_DIRECTORY are available" : "STORAGE_NOFOLLOW_UNAVAILABLE: required filesystem flags are missing");
+
+    const candidates = bwrapPath ? [bwrapPath] : ["/usr/bin/bwrap", "/bin/bwrap"];
+    if (bwrapPath && !String(bwrapPath).startsWith("/")) {
+      add("sandbox-runtime", "failed", "CONFIG_INVALID: AGENTRY_BWRAP_PATH must be absolute");
+    } else {
+      let found = null;
+      for (const candidate of candidates) {
+        try { await access(candidate, fsConstants.X_OK); found = candidate; break; }
+        catch {}
+      }
+      add("sandbox-runtime", found ? "passed" : "warning",
+        found ? `Bubblewrap executable found at ${found}; namespace preflight still required`
+          : "SANDBOX_UNAVAILABLE: Bubblewrap executable was not found; generated execution will fail closed");
+    }
+  } else {
+    add("secure-filesystem-flags", "skipped", `Linux-specific O_NOFOLLOW check skipped on ${platform}`);
+    add("sandbox-runtime", "skipped", `Bubblewrap runtime check skipped on ${platform}`);
   }
 
   const failures = checks.filter(check => check.status === "failed").length;
