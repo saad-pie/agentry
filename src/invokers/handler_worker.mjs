@@ -380,7 +380,7 @@ export async function runGeneratedHandler({
   if (!["run", "accept"].includes(mode)) throw workerError("VALIDATION_FAILED", "generated-handler mode is invalid");
   if (typeof context.invoke !== "function") throw workerError("HANDLER_CONTEXT_INVALID", "generated-handler execution requires the trusted invoke bridge");
   const allowed = validateWorkerRequirements(capability, context.graph);
-  const sessionId = session || (typeof input.session === "string" ? input.session : capability.id.replace(/[^A-Za-z0-9._-]/g, "_") + "-default");
+  const sessionId = resolveGeneratedSessionId(session ?? input?.session, capability.id);
   const sessionRecord = resolveSession(sessionId, context);
   const { path: stageDir, fd: stageDirFd } = createStageDirectory(sessionRecord.root);
   let stagedPath;
