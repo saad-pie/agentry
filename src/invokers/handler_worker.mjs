@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { createInterface } from "node:readline";
 import { randomBytes } from "node:crypto";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { spawnSandboxed } from "../kernel/sandbox.mjs";
 import { SessionStore } from "../kernel/sessions.mjs";
@@ -246,58 +246,80 @@ export async function runGeneratedHandler({
     throw workerError("VALIDATION_FAILED", "generated-handler capability is required");
   }
   if (!["run", "accept"].includes(mode)) throw workerError("VALIDATION_FAILED", "generated-handler mode is invalid");
+  if (typeof context.invoke !== "function") throw workerError("HANDLER_CONTEXT_INVALID", "generated-handler execution requires the trusted invoke bridge");
   const sessionId = session || (typeof input.session === "string" ? input.session : capability.id.replace(/[^A-Za-z0-9._-]/g, "_") + "-default");
   const sessionRecord = resolveSession(sessionId, context);
-  const stagedPath = stageHandler(handlerPath || capability.handler_file, sessionRecord.root);
-  const stagedSkillRunner = capability.kind === "agent_skill" ? stageTrustedSkillRunner(sessionRecord.root) : null;
-  const workspacePath = "/workspace/.agentry-generated/" + stagedPath.split(/[\\/]/).pop();
-  const workspaceSkillRunner = stagedSkillRunner ? "/workspace/.agentry-generated/" + stagedSkillRunner.split(/[\\/]/).pop() : null;
-  const allowed = new Set(Array.isArray(capability.requires?.capability) ? capability.requires.capability : []);
-  const publicCapability = {
-    id: capability.id,
-    kind: capability.kind,
-    accepts: capability.accepts || {},
-    produces: capability.produces || {},
-    requires: capability.requires || {},
-  };
-  const child = spawnSandboxed(process.execPath, ["--input-type=module", "-e", WORKER_SOURCE], {
-    sessionRoot: sessionRecord.root,
-    cwd: sessionRecord.root,
-    env: { LANG: "C.UTF-8" },
-    stdio: ["pipe", "pipe", "pipe", "pipe"],
-  });
-
-  let stdout = "";
-  let stderr = "";
-  let protocolResult = null;
-  let protocolFailure = null;
-  const collect = (stream, target) => stream?.on("data", chunk => {
-    const value = chunk.toString("utf8");
-    if (target === "stdout") stdout = (stdout + value).slice(-16_384);
-    else stderr = (stderr + value).slice(-16_384);
-  });
-  collect(child.stdout, "stdout");
-  collect(child.stderr, "stderr");
-
-  const protocol = createInterface({ input: child.stdio[3] });
-  const timeoutMs = Math.max(1_000, Math.min(Number(capability.timeout_ms) || WORKER_TIMEOUT_MS, WORKER_TIMEOUT_MS));
+  let stagedPath;
+  let stagedSkillRunner;
+  let child;
+  let protocol;
   let timer;
-  let closed = false;
   try {
+    stagedPath = stageHandler(handlerPath || capability.handler_file, sessionRecord.root);
+    stagedSkillRunner = capability.kind === "agent_skill" ? stageTrustedSkillRunner(sessionRecord.root) : null;
+    const workspacePath = "/workspace/.agentry-generated/" + basename(stagedPath);
+    const workspaceSkillRunner = stagedSkillRunner ? "/workspace/.agentry-generated/" + basename(stagedSkillRunner) : null;
+
+    const declared = Array.isArray(capability.requires?.capability) ? capability.requires.capability : [];
+    const supported = new Set(["agentry.os", "llm.openai_compat"]);
+    const unsupported = declared.filter(id => !supported.has(id));
+    if (unsupported.length) {
+      throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requests unsupported capabilities: " + unsupported.slice(0, 8).join(", "));
+    }
+    const allowed = new Set(declared);
+    if (capability.kind === "agent_skill" && (!allowed.has("agentry.os") || !allowed.has("llm.openai_compat"))) {
+      throw workerError("HANDLER_CAPABILITY_DENIED", "agent_skill requires explicit agentry.os and llm.openai_compat grants");
+    }
+
+    const publicCapability = {
+      id: capability.id,
+      kind: capability.kind,
+      accepts: capability.accepts || {},
+      produces: capability.produces || {},
+      requires: capability.requires || {},
+    };
+    child = spawnSandboxed(process.execPath, ["--input-type=module", "-e", WORKER_SOURCE], {
+      sessionRoot: sessionRecord.root,
+      cwd: sessionRecord.root,
+      env: { LANG: "C.UTF-8" },
+      stdio: ["pipe", "pipe", "pipe", "pipe"],
+    });
+
+    let stderr = "";
+    child.stderr?.on("data", chunk => {
+      stderr = (stderr + chunk.toString("utf8")).slice(-16_384);
+    });
+    protocol = createInterface({ input: child.stdio[3] });
+    const timeoutMs = Math.max(1_000, Math.min(Number(capability.timeout_ms) || WORKER_TIMEOUT_MS, WORKER_TIMEOUT_MS));
+    let protocolResult;
+    let hasProtocolResult = false;
+    let protocolFailure = null;
+    let protocolBytes = 0;
     const completed = new Promise((resolve, reject) => {
       timer = setTimeout(() => {
         child.kill("SIGKILL");
         reject(workerError("HANDLER_WORKER_TIMEOUT", "generated handler exceeded its execution time limit"));
       }, timeoutMs);
       child.once("error", error => reject(workerError("HANDLER_WORKER_FAILED", "generated-handler worker could not start", error)));
+      child.stdio[3].on("data", chunk => {
+        protocolBytes += chunk.length;
+        if (protocolBytes > MAX_OUTPUT_BYTES * 2) {
+          child.kill("SIGKILL");
+          reject(workerError("HANDLER_OUTPUT_LIMIT", "generated-handler worker exceeded its total output limit"));
+        }
+      });
       child.once("close", code => {
-        closed = true;
-        if (protocolResult !== null) resolve(protocolResult);
+        if (hasProtocolResult) resolve(protocolResult);
         else if (protocolFailure) reject(workerError(protocolFailure.code || "HANDLER_EXECUTION_FAILED", protocolFailure.message));
         else reject(workerError("HANDLER_WORKER_FAILED", "generated-handler worker exited without a result (exit " + code + ")"
           + (stderr ? ": " + redactSensitiveText(stderr).slice(0, 1000) : "")));
       });
       protocol.on("line", async line => {
+        if (Buffer.byteLength(line) > MAX_OUTPUT_BYTES) {
+          child.kill("SIGKILL");
+          reject(workerError("HANDLER_OUTPUT_LIMIT", "generated-handler worker output exceeded the size limit"));
+          return;
+        }
         let message;
         try { message = JSON.parse(line); }
         catch {
@@ -305,19 +327,13 @@ export async function runGeneratedHandler({
           reject(workerError("HANDLER_PROTOCOL_INVALID", "generated-handler worker returned invalid protocol data"));
           return;
         }
-        if (Buffer.byteLength(line) > MAX_OUTPUT_BYTES) {
-          child.kill("SIGKILL");
-          reject(workerError("HANDLER_OUTPUT_LIMIT", "generated-handler worker output exceeded the size limit"));
-          return;
-        }
         if (message.type === "result") {
           protocolResult = message.result;
-          if (closed) resolve(protocolResult);
+          hasProtocolResult = true;
           return;
         }
         if (message.type === "failure") {
           protocolFailure = message.error || {};
-          if (closed) reject(workerError(protocolFailure.code || "HANDLER_EXECUTION_FAILED", protocolFailure.message || "generated handler failed"));
           return;
         }
         if (message.type === "rpc" && Number.isInteger(message.id)) {
@@ -350,8 +366,11 @@ export async function runGeneratedHandler({
     return await completed;
   } finally {
     clearTimeout(timer);
-    protocol.close();
-    try { unlinkSync(stagedPath); } catch {}
+    protocol?.close();
+    if (child && child.exitCode === null && child.signalCode === null) {
+      try { child.kill("SIGKILL"); } catch {}
+    }
+    if (stagedPath) { try { unlinkSync(stagedPath); } catch {} }
     if (stagedSkillRunner) { try { unlinkSync(stagedSkillRunner); } catch {} }
   }
 }
