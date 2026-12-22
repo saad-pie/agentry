@@ -96,7 +96,7 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
     if (value === undefined) continue;
     safeEnv[key] = mapPath(String(value), root);
   }
-  const limits = "set -eu; ulimit -t 300; ulimit -v 2097152; ulimit -n 256; ulimit -f 102400; exec \"$@\"";
+  const limits = "set -eu; ulimit -t 300; ulimit -v 2097152; ulimit -u 128; ulimit -n 256; ulimit -f 102400; exec \"$@\"";
   argv.push("--", "/bin/sh", "-c", limits, "agentry-sandbox", mapPath(cmd, root), ...args.map(value => mapPath(value, root)));
   return { command: bwrap, args: argv, sessionRoot: root, env: safeEnv };
 }
