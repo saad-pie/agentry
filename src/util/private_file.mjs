@@ -20,15 +20,17 @@ export function ensurePrivateDirectory(directory) {
 
 export function writePrivateFile(filePath, content, { rootDirectory, mode = 0o600 } = {}) {
   const target = resolve(filePath);
-  const directory = ensurePrivateDirectory(dirname(target));
-  if (rootDirectory) {
-    const root = ensurePrivateDirectory(rootDirectory);
+  const root = rootDirectory ? ensurePrivateDirectory(rootDirectory) : null;
+  if (root) {
     const rel = relative(root, target);
     if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsoluteRelative(rel)) {
       const error = new Error("private file path escapes its configured storage directory");
       error.code = "STORAGE_PATH_DENIED";
       throw error;
     }
+  }
+  const directory = ensurePrivateDirectory(dirname(target));
+  if (root) {
     const parentRel = relative(root, directory);
     if (parentRel === ".." || parentRel.startsWith(".." + sep) || isAbsoluteRelative(parentRel)) {
       const error = new Error("private file parent escapes its configured storage directory");

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderHandlerFromPlan, withWorkerCapabilityGrants } from "../src/handlers/agentry.build_from_plan.mjs";
@@ -72,8 +72,10 @@ test("private writer enforces an explicit storage root", t => {
     rmSync(root, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
   });
+  const escapedParent = join(outside, "must-not-be-created");
   assert.throws(
-    () => writePrivateFile(join(outside, "escape.json"), "{}", { rootDirectory: root }),
+    () => writePrivateFile(join(escapedParent, "escape.json"), "{}", { rootDirectory: root }),
     error => error.code === "STORAGE_PATH_DENIED"
   );
+  assert.equal(existsSync(escapedParent), false);
 });
