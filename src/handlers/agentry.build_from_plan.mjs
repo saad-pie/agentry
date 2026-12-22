@@ -51,7 +51,15 @@ function renderHandlerFromPlan(spec) {
   const script = parts.join("\n");
 
   const envMap = glue && glue.env_map ? glue.env_map : deriveEnvMap(capability.accepts);
-  const requires = capability.requires || { npm: [], pip: [], post_install: null, capability: [] };
+  const baseRequires = capability.requires || { npm: [], pip: [], post_install: null, capability: [] };
+  const requires = {
+    ...baseRequires,
+    capability: Array.from(new Set([
+      ...(Array.isArray(baseRequires.capability) ? baseRequires.capability : []),
+      "agentry.os",
+      ...Object.values(glue?.pre_invoke || {}).map(item => item?.capability).filter(Boolean),
+    ])),
+  };
 
   const out = [];
   out.push("// agentry — handler from DSH plan for " + capability.id);
@@ -72,8 +80,6 @@ function renderHandlerFromPlan(spec) {
   out.push("async function run(input, ctx, opts = {}) {");
   out.push("  const session = opts.session || input.session || (CAP_ID + \"-default\");");
   out.push("  if (typeof ctx.invoke !== \"function\") throw new Error(CAP_ID + \" requires ctx.invoke\");");
-  out.push("  const { prepareSession } = await import(\"/tmp/home/.dsh/node_modules/agentry/src/runtime/installer.mjs\");");
-  out.push("  await prepareSession(ctx, { capId: CAP_ID, session, requires_override: REQUIRES });");
   out.push("  await ctx.invoke(\"agentry.os\", { action: \"session.create\", id: session });");
   out.push("  const env = {};");
   out.push("  for (const [envKey, inputKey] of Object.entries(ENV_MAP)) {");
@@ -96,8 +102,6 @@ function renderHandlerFromPlan(spec) {
   out.push("");
   out.push("export async function accept(deps, opts = {}) {");
   out.push("  const session = opts.session || (CAP_ID + \"-accept\");");
-  out.push("  const { prepareSession } = await import(\"/tmp/home/.dsh/node_modules/agentry/src/runtime/installer.mjs\");");
-  out.push("  await prepareSession(deps, { capId: CAP_ID, session, requires_override: REQUIRES });");
   out.push("  const FIXTURES = " + JSON.stringify(spec.accept_spec?._fixtures || {}) + ";");
   out.push("  if (Object.keys(FIXTURES).length > 0) {");
   out.push("    const fs = await import(\"node:fs\"); const path = await import(\"node:path\");");
@@ -167,7 +171,14 @@ export default async function agentryBuildFromPlan(input, ctx) {
       kind: plan_spec.kind || "tool",
       accepts: plan_spec.accepts,
       produces: plan_spec.produces,
-      requires: plan_spec.requires || { npm: [], pip: [], post_install: null, capability: [] },
+      requires: {
+        ...(plan_spec.requires || { npm: [], pip: [], post_install: null, capability: [] }),
+        capability: Array.from(new Set([
+          ...(Array.isArray(plan_spec.requires?.capability) ? plan_spec.requires.capability : []),
+          "agentry.os",
+          ...Object.values(plan_spec.glue?.pre_invoke || {}).map(item => item?.capability).filter(Boolean),
+        ])),
+      },
     },
     plan,
     accept_spec: plan_spec.accept_spec || { input: {}, min_bytes: 0 },
