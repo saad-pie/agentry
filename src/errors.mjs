@@ -19,6 +19,9 @@ export class AgentryError extends Error {
       error: {
         code: this.code,
         message: this.message,
+        ...(this.retryable !== undefined ? { retryable: this.retryable } : {}),
+        ...(this.retry_after_ms !== undefined ? { retry_after_ms: this.retry_after_ms } : {}),
+        ...(this.status !== undefined ? { status: this.status } : {}),
         ...(Object.keys(this.meta).length ? { meta: this.meta } : {}),
       },
     };
