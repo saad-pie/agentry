@@ -350,7 +350,7 @@ function stageHandler(handlerPath, stageDir, stageDirFd) {
 function stageTrustedSkillRunner(stageDir, stageDirFd) {
   const sourcePath = fileURLToPath(new URL("../runtime/skill_runner.mjs", import.meta.url));
   const sourceStat = lstatSync(sourcePath);
-  if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.size > MAX_HANDLER_BYTES) {
+  if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.nlink > 1 || sourceStat.size > MAX_HANDLER_BYTES) {
     throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner is not a regular bounded file");
   }
   const sourceFd = openSync(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW);

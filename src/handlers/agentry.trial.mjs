@@ -338,9 +338,9 @@ export default async function agentryTrial(input, ctx) {
           _failures.push(key + ": symlink_outside_trial_workspace"); continue;
         }
         const lst = fsCheck.lstatSync(abs);
-        if (lst.isSymbolicLink()) { _failures.push(key + ": symlink_not_allowed"); continue; }
+        if (lst.isSymbolicLink() || lst.nlink > 1) { _failures.push(key + ": symlink_or_hardlink_not_allowed"); continue; }
         const st = fsCheck.statSync(real);
-        if (!st.isFile()) { _failures.push(key + ": not_a_file"); continue; }
+        if (!st.isFile() || st.nlink > 1) { _failures.push(key + ": not_a_regular_unlinked_file"); continue; }
         if (st.size === 0) { _failures.push(key + ": file_empty"); continue; }
         const _fd = fsCheck.openSync(real, fsCheck.constants.O_RDONLY | fsCheck.constants.O_NOFOLLOW);
         const _buf = Buffer.alloc(8);
