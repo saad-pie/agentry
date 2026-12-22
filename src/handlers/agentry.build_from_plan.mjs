@@ -1,5 +1,5 @@
 // agentry/src/handlers/agentry.build_from_plan.mjs
-// v0.58.6 Ã¢ÂÂ strong-model fast path. DSH writes the plan, agentry wraps + trials.
+// v0.58.6 — strong-model fast path. DSH writes the plan, agentry wraps + trials.
 
 import { unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -70,8 +70,8 @@ export function renderHandlerFromPlan(spec) {
   );
 
   const out = [];
-  out.push("// agentry Ã¢ÂÂ handler from DSH plan for " + capability.id);
-  out.push("// v0.58.6 Ã¢ÂÂ built via agentry.build_from_plan (strong-model fast path)");
+  out.push("// agentry — handler from DSH plan for " + capability.id);
+  out.push("// v0.58.6 — built via agentry.build_from_plan (strong-model fast path)");
   out.push("");
   out.push("const CAP_ID = " + JSON.stringify(capability.id) + ";");
   out.push("const CAP_KIND = " + JSON.stringify(capability.kind || "tool") + ";");
@@ -96,15 +96,15 @@ export function renderHandlerFromPlan(spec) {
   out.push("  }");
   out.push("  try { env.__AGENTRY_INPUT_JSON = JSON.stringify(input || {}); } catch (e) { env.__AGENTRY_INPUT_JSON = \"{}\"; }");
   out.push("  const res = await ctx.invoke(\"agentry.os\", { action: KERNEL_ACTION, session, code: KERNEL_SCRIPT, env, timeout_ms: input.timeout_ms || DEFAULT_TIMEOUT_MS });");
-  out.push("  if (!res.ok) throw new Error(CAP_ID + \": kernel failed Ã¢ÂÂ \" + res.error.code + \": \" + res.error.message);");
+  out.push("  if (!res.ok) throw new Error(CAP_ID + \": kernel failed — \" + res.error.code + \": \" + res.error.message);");
   out.push("  const r = res.output.result || res.output;");
   out.push("  const exitCode = r.exit_code ?? r.exitCode ?? 0;");
-  out.push("  if (exitCode !== 0) throw new Error(CAP_ID + \": exit \" + exitCode + \" Ã¢ÂÂ \" + String(r.stderr || \"\").slice(0, 300));");
+  out.push("  if (exitCode !== 0) throw new Error(CAP_ID + \": exit \" + exitCode + \" — \" + String(r.stderr || \"\").slice(0, 300));");
   out.push("  const stdout = String(r.stdout || \"\").trim();");
   out.push("  if (!stdout) throw new Error(CAP_ID + \": no stdout\");");
   out.push("  let parsed;");
   out.push("  try { parsed = JSON.parse(stdout); }");
-  out.push("  catch (e) { throw new Error(CAP_ID + \": stdout not JSON Ã¢ÂÂ \" + e.message); }");
+  out.push("  catch (e) { throw new Error(CAP_ID + \": stdout not JSON — \" + e.message); }");
   out.push("  return { output: parsed };");
   out.push("}");
   out.push("");
@@ -192,10 +192,10 @@ export default async function agentryBuildFromPlan(input, ctx) {
     plan,
     accept_spec: plan_spec.accept_spec || { input: {}, min_bytes: 0 },
     kernel_language: plan_spec.kernel_language || "node",
-    // v0.60.0-phase2.3.2 Ã¢ÂÂ default output_map from produces keys.
+    // v0.60.0-phase2.3.2 — default output_map from produces keys.
     // Prior version left output_map empty, so produces fields with no
     // path-shaped key (e.g. {y: "string"}) never got populated from raw
-    // stdout Ã¢ÂÂ accept's produces check failed with "y: undefined".
+    // stdout → accept's produces check failed with "y: undefined".
     glue: plan_spec.glue || {
       env_map: deriveEnvMap(plan_spec.accepts),
       output_map: Object.fromEntries(Object.keys(plan_spec.produces || {}).map(k => [k, k])),
@@ -228,7 +228,7 @@ export default async function agentryBuildFromPlan(input, ctx) {
     };
   }
 
-  // v0.58.6d Ã¢ÂÂ write seed BEFORE trial. Trial reads `requires` from the seed
+  // v0.58.6d — write seed BEFORE trial. Trial reads `requires` from the seed
   // file via seed_path. Prior version wrote it AFTER trial, so trial saw
   // empty requires, installed nothing, kernel failed with "Cannot find
   // package 'cbor-x'". This order fix makes install work correctly.
@@ -278,7 +278,7 @@ export default async function agentryBuildFromPlan(input, ctx) {
     };
   }
 
-  // v0.58.6d Ã¢ÂÂ seed already written before trial; just add graph node
+  // v0.58.6d — seed already written before trial; just add graph node
   graph.putCapability({
     id: capId,
     kind: spec.capability.kind,
