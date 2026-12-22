@@ -514,62 +514,59 @@ export default async function agentryAgentDsh(input, ctx) {
   const discovered_files = [];
   const seen = new Set();
   const cutoff = started - 1000;
-
+  const skippedDirs = new Set(["node_modules", ".git", ".venv", ".tmp"]);
   try {
-    const fs = await import("node:fs");
-    const path = await import("node:path");
-
-    const addFile = (p) => {
-      if (!p || seen.has(p)) return;
+    let scannedDirs = 0;
+    const walkSession = async (dir, depth) => {
+      if (depth > 3 || scannedDirs >= 100 || discovered_files.length >= 100) return;
+      scannedDirs++;
+      let listing;
       try {
-        const st = fs.statSync(p);
-        if (!st.isFile() || st.size === 0) return;
-        if (st.mtimeMs < cutoff) return;
-        const magic = fs.readFileSync(p).slice(0, 8).toString("hex");
-        discovered_files.push({ path: p, bytes: st.size, magic });
-        seen.add(p);
-      } catch {}
-    };
-
-    // Source 1: explicit paths in tool_calls
-    const explicitPaths = new Set();
-    for (const tc of structured.tool_calls || []) {
-      if (!tc.input) continue;
-      if (tc.input.file_path) explicitPaths.add(String(tc.input.file_path));
-      if (tc.input.path) explicitPaths.add(String(tc.input.path));
-      if (tc.tool === "bash" && typeof tc.input.command === "string") {
-        const cmd = tc.input.command;
-        for (const m of cmd.matchAll(/(\/tmp\/[^\s"'`;|&<>)]+\.(?:pdf|png|jpg|jpeg|txt|json|csv|md|py|js|sh|html|mp4|mp3|wav))/g)) {
-          explicitPaths.add(m[1]);
+        listing = await ctx.invoke("agentry.os", {
+          action: "fs.list", session: ksess, path: dir,
+        }, { by: "agentry.agent.dsh" });
+      } catch { return; }
+      if (!listing?.ok) return;
+      const entries = listing.output?.result?.entries || [];
+      for (const entry of entries) {
+        if (discovered_files.length >= 100) break;
+        if (entry.type === "dir") {
+          if (skippedDirs.has(entry.name) || entry.name.startsWith(".agentry-generated-")) continue;
+          await walkSession(entry.path, depth + 1);
+          continue;
         }
-      }
-    }
-    for (const p of explicitPaths) addFile(p);
-
-    // Source 2 & 3: directory walks
-    const scanDirs = new Set();
-    if (structured.session_info.cwd) scanDirs.add(structured.session_info.cwd);
-    scanDirs.add("/tmp/agentry-scratch");
-
-    const walk = (dir, depth) => {
-      if (depth > 3) return;
-      let entries;
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const e of entries) {
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) { walk(full, depth + 1); continue; }
-        if (e.isFile()) addFile(full);
+        if (entry.type !== "file" || !entry.size || !Number.isFinite(entry.mtime) || entry.mtime < cutoff) continue;
+        const relativePath = String(entry.path || "");
+        if (!relativePath || relativePath.startsWith("/")
+            || relativePath.split("/").some(part => !part || part === "." || part === "..")) continue;
+        if (seen.has(relativePath)) continue;
+        seen.add(relativePath);
+        try {
+          const head = await ctx.invoke("agentry.os", {
+            action: "fs.head", session: ksess, path: relativePath, bytes: 8,
+          }, { by: "agentry.agent.dsh" });
+          if (!head?.ok) continue;
+          const meta = head.output?.result || {};
+          discovered_files.push({
+            path: "/workspace/" + relativePath,
+            relative_path: relativePath,
+            bytes: meta.size ?? entry.size,
+            magic: meta.hex || "",
+          });
+        } catch {}
       }
     };
-    for (const dir of scanDirs) walk(dir, 0);
-
+    await walkSession(".", 0);
     ctx.events.emit("agent.dsh.files_discovered", {
       ksess,
       count: discovered_files.length,
-      paths: discovered_files.map(f => f.path),
+      paths: discovered_files.map(file => file.path),
     });
-  } catch (e) {
-    ctx.events.emit("agent.dsh.discover_files_failed", { error: e.message });
+  } catch (error) {
+    ctx.events.emit("agent.dsh.discover_files_failed", {
+      error_code: error.code || "FILE_DISCOVERY_FAILED",
+      error: error.message,
+    });
   }
 
   return {
