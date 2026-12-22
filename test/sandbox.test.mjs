@@ -39,6 +39,10 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
   const tmpMount = invocation.args.findIndex((value, index) => value === privateTmp && invocation.args[index - 1] === "--bind");
   assert.notEqual(tmpMount, -1, "sandbox /tmp must be backed by the private per-session temporary directory");
   assert.equal(invocation.args.includes("--tmpfs"), false);
+  const fdInvocation = buildSandboxInvocation({ cmd: "/usr/bin/node", args: ["-v"], cwd: root, sessionRoot: root, preserveFds: 1 });
+  const preserveIndex = fdInvocation.args.indexOf("--preserve-fds");
+  assert.notEqual(preserveIndex, -1);
+  assert.equal(fdInvocation.args[preserveIndex + 1], "1");
   assert.ok(invocation.args.includes("/tmp"));
   assert.ok(invocation.args.includes("--bind"));
   assert.ok(invocation.args.includes("/workspace"));

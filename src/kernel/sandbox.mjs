@@ -98,8 +98,9 @@ export function getSandboxTempRoot(sessionRoot) {
 }
 
 export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionRoot, preserveFds = 0 }) {
-  if (typeof cmd !== "string" || !cmd || !Array.isArray(args) || args.some(v => typeof v !== "string")) {
-    throw sandboxError("VALIDATION_FAILED", "sandbox command and arguments are invalid");
+  if (typeof cmd !== "string" || !cmd || !Array.isArray(args) || args.some(v => typeof v !== "string")
+      || !Number.isInteger(preserveFds) || preserveFds < 0 || preserveFds > 64) {
+    throw sandboxError("VALIDATION_FAILED", "sandbox command, arguments, or preserved descriptor count are invalid");
   }
   const root = checkedRoot(sessionRoot);
   const workdir = cwd ? realpathSync(cwd) : root;
