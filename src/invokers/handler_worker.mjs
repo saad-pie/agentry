@@ -159,6 +159,15 @@ function createStageDirectory(sessionRoot) {
   throw workerError("HANDLER_WORKSPACE_BUSY", "could not allocate a private generated-handler staging directory");
 }
 
+function assertStageDirectory(stageDir, stageDirFd) {
+  const pathStat = lstatSync(stageDir);
+  const fdStat = fstatSync(stageDirFd);
+  if (pathStat.isSymbolicLink() || !pathStat.isDirectory()
+      || pathStat.dev !== fdStat.dev || pathStat.ino !== fdStat.ino) {
+    throw workerError("HANDLER_WORKSPACE_INVALID", "generated-handler staging directory changed before worker launch");
+  }
+}
+
 function writeStagedFile(stageDir, stageDirFd, name, source) {
   const descriptorPath = "/proc/self/fd/" + stageDirFd + "/" + name;
   const fd = openSync(descriptorPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
@@ -182,6 +191,11 @@ function stageHandler(handlerPath, stageDir, stageDirFd) {
   }
   if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.size > MAX_HANDLER_BYTES) {
     throw workerError("HANDLER_FILE_INVALID", "generated handler must be a regular file no larger than 1 MiB");
+  }
+  const handlersRootStat = lstatSync(HANDLERS_DIR);
+  if (handlersRootStat.isSymbolicLink() || !handlersRootStat.isDirectory()
+      || realpathSync(HANDLERS_DIR) !== resolve(HANDLERS_DIR)) {
+    throw workerError("HANDLER_DIRECTORY_INVALID", "configured generated-handler directory must be a real directory");
   }
   const sourceReal = realpathSync(handlerPath);
   const handlersRoot = realpathSync(HANDLERS_DIR);
@@ -296,6 +310,7 @@ export async function runGeneratedHandler({
     const workspacePath = workspaceBase + "/" + basename(stagedPath);
     const workspaceSkillRunner = stagedSkillRunner ? workspaceBase + "/" + basename(stagedSkillRunner) : null;
 
+    assertStageDirectory(stageDir, stageDirFd);
     const publicCapability = {
       id: capability.id,
       kind: capability.kind,
