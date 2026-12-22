@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handlerIsolationError } from "../src/invokers/handler_policy.mjs";
 import { loadHandlerFromFile } from "../src/invokers/in_process_js.mjs";
-import { runGeneratedHandler } from "../src/invokers/handler_worker.mjs";
+import { runGeneratedHandler, validateWorkerRequirements } from "../src/invokers/handler_worker.mjs";
 
 test("legacy in-process generated-handler loading remains disabled", () => {
   const error = handlerIsolationError("candidate.one", "/tmp/generated/candidate.one.mjs");
