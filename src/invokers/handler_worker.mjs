@@ -602,16 +602,21 @@ export async function runGeneratedHandler({
     }
     for (const pid of childProcesses) {
       try {
-        const cleanup = context.invoke("agentry.os", { action: "shell.kill", session: sessionId, pid }, {
-          tenant: context.principal?.tenant_id || context.tenant || "local",
-          principal: context.principal || null,
-          task_id: context.task_id || null,
-          by: "generated-handler-cleanup:" + capability.id,
-        });
-        await Promise.race([
-          cleanup,
-          new Promise(resolve => setTimeout(resolve, 2_000)),
+        const cleanup = await Promise.race([
+          context.invoke("agentry.os", { action: "shell.kill", session: sessionId, pid }, {
+            tenant: context.principal?.tenant_id || context.tenant || "local",
+            principal: context.principal || null,
+            task_id: context.task_id || null,
+            by: "generated-handler-cleanup:" + capability.id,
+          }),
+          new Promise(resolve => setTimeout(() => resolve(null), 2_000)),
         ]);
+        if (cleanup?.ok === false
+            && !["PROCESS_NOT_FOUND", "PROCESS_ALREADY_EXITED"].includes(cleanup.error?.code)) {
+          context.events?.emit("handler.worker_process_cleanup_failed", {
+            capability_id: capability.id, pid, error_code: cleanup.error?.code || "PROCESS_CLEANUP_FAILED",
+          });
+        }
       } catch (error) {
         context.events?.emit("handler.worker_process_cleanup_failed", {
           capability_id: capability.id,
