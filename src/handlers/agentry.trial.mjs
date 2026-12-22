@@ -17,13 +17,34 @@
 // Does NOT copy the handler into src/handlers. The handler lives at
 // handler_file; the runtime lazy-loads it via the in_process_js patch.
 //
-// v0.15.25 Ã¢ÂÂ composition pre-check.
+// v0.15.25 ÃÂ¢ÃÂÃÂ composition pre-check.
 
 import { constants, readFileSync, openSync, closeSync, fstatSync, lstatSync, realpathSync } from "node:fs";
 import { getGeneratedHandlerSessionRoot, getGeneratedHandlerTempRoot, runGeneratedHandler } from "../invokers/handler_worker.mjs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { SEEDS_DIR } from "./synthesize/config.mjs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
+
+export function resolveTrialArtifactPath(value, workspaceRoot) {
+  if (typeof value !== "string" || !value.trim()) {
+    const error = new Error("trial artifact path must be a non-empty string");
+    error.code = "ARTIFACT_PATH_INVALID";
+    throw error;
+  }
+  const root = resolve(workspaceRoot);
+  const candidate = value === "/workspace"
+    ? root
+    : value.startsWith("/workspace/")
+      ? resolve(root, value.slice("/workspace/".length))
+      : isAbsolute(value) ? resolve(value) : resolve(root, value);
+  const rel = relative(root, candidate);
+  if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+    const error = new Error("trial artifact path is outside the session workspace");
+    error.code = "ARTIFACT_PATH_DENIED";
+    throw error;
+  }
+  return candidate;
+}
 
 const MAX_SEED_BYTES = 256 * 1024;
 
@@ -91,7 +112,7 @@ export default async function agentryTrial(input, ctx) {
 
   events.emit("trial.started", { capability_id, handler_path, session: trialSession });
 
-  // Ã¢ÂÂÃ¢ÂÂ 1. Trial node (needed for prepareSession to read `requires`) Ã¢ÂÂÃ¢ÂÂ
+  // ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ 1. Trial node (needed for prepareSession to read `requires`) ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ
   let seedSpec = null;
   if (seed_path) {
     try { seedSpec = readSeedSpec(seed_path); }
@@ -114,7 +135,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // v0.60.0-phase2.3.2 Ã¢ÂÂ preserve existing handler_file. Prior version
+  // v0.60.0-phase2.3.2 ÃÂ¢ÃÂÃÂ preserve existing handler_file. Prior version
   // overwrote it with handler_path, which during promote points to the
   // STAGED file (deleted after promote commits). Cap became unusable.
   const _existingForTrial = graph.getCapability(capability_id);
@@ -151,9 +172,9 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
-  // Ã¢ÂÂÃ¢ÂÂ 1b. Composition pre-check Ã¢ÂÂÃ¢ÂÂ
+  // ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ 1b. Composition pre-check ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ
   // If this capability declares composed dependencies, verify they all
-  // exist in the graph. Missing inner Ã¢ÂÂ record the gap against the inner
+  // exist in the graph. Missing inner ÃÂ¢ÃÂÃÂ record the gap against the inner
   // id and fail this trial with a phase adopt can name.
   const composed = Array.isArray(trialNode.requires?.capability)
     ? trialNode.requires.capability
@@ -199,7 +220,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // Ã¢ÂÂÃ¢ÂÂ 2. Prepare session Ã¢ÂÂÃ¢ÂÂ
+  // ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ 2. Prepare session ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ
   try {
     const { prepareSession } = await import("../runtime/installer.mjs");
     const prep = await prepareSession(ctx, { capId: capability_id, session: trialSession });
@@ -267,7 +288,7 @@ export default async function agentryTrial(input, ctx) {
   const trialWorkspaceRoot = getGeneratedHandlerSessionRoot(trialSession, ctx);
   const trialTempRoot = getGeneratedHandlerTempRoot(trialSession, ctx);
 
-  // Ã¢ÂÂÃ¢ÂÂ 4.5 v0.56.18 Ã¢ÂÂ magic-byte verification Ã¢ÂÂÃ¢ÂÂ
+  // ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ 4.5 v0.56.18 ÃÂ¢ÃÂÃÂ magic-byte verification ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ
   {
     const _MAGIC = {
       pdf: "25504446", png: "89504e470d0a1a0a", jpg: "ffd8ff", jpeg: "ffd8ff",
@@ -337,7 +358,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // Ã¢ÂÂÃ¢ÂÂ 5. Pass. Clear the trial marker. Ã¢ÂÂÃ¢ÂÂ
+  // ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ 5. Pass. Clear the trial marker. ÃÂ¢ÃÂÃÂÃÂ¢ÃÂÃÂ
   try {
     graph.putCapability({
       id: capability_id,

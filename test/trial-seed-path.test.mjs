@@ -47,3 +47,12 @@ test("trial seed reader rejects non-object JSON and oversized files", t => {
   writeFileSync(largeFile, " ".repeat(256 * 1024 + 1));
   assert.throws(() => readSeedSpec(largeFile, root), error => error.code === "SEED_FILE_INVALID");
 });
+
+test("trial artifact paths map workspace paths and reject escapes", async () => {
+  const { resolveTrialArtifactPath } = await import("../src/handlers/agentry.trial.mjs");
+  const root = "/tmp/agentry-session/work";
+  assert.equal(resolveTrialArtifactPath("output/report.pdf", root), "/tmp/agentry-session/work/output/report.pdf");
+  assert.equal(resolveTrialArtifactPath("/workspace/output/report.pdf", root), "/tmp/agentry-session/work/output/report.pdf");
+  assert.throws(() => resolveTrialArtifactPath("../outside.pdf", root), error => error.code === "ARTIFACT_PATH_DENIED");
+  assert.throws(() => resolveTrialArtifactPath("/etc/passwd", root), error => error.code === "ARTIFACT_PATH_DENIED");
+});
