@@ -17,12 +17,67 @@
 // Does NOT copy the handler into src/handlers. The handler lives at
 // handler_file; the runtime lazy-loads it via the in_process_js patch.
 //
-// v0.15.25 — composition pre-check.
+// v0.15.25 â composition pre-check.
 
-import { readFileSync } from "node:fs";
+import { constants, readFileSync, openSync, closeSync, fstatSync, lstatSync, realpathSync } from "node:fs";
 import { getGeneratedHandlerSessionRoot, getGeneratedHandlerTempRoot, runGeneratedHandler } from "../invokers/handler_worker.mjs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { SEEDS_DIR } from "./synthesize/config.mjs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
+
+const MAX_SEED_BYTES = 256 * 1024;
+
+function readSeedSpec(seedPath) {
+  if (typeof seedPath !== "string" || !isAbsolute(seedPath)) {
+    const error = new Error("seed path must be an absolute path inside the configured seeds directory");
+    error.code = "SEED_PATH_INVALID";
+    throw error;
+  }
+  const seedRoot = realpathSync(SEEDS_DIR);
+  const absolute = resolve(seedPath);
+  const relativePath = relative(seedRoot, absolute);
+  if (!relativePath || relativePath === ".." || relativePath.startsWith(".." + sep) || isAbsolute(relativePath)) {
+    const error = new Error("seed path is outside the configured seeds directory");
+    error.code = "SEED_PATH_DENIED";
+    throw error;
+  }
+  const linkStat = lstatSync(absolute);
+  if (linkStat.isSymbolicLink() || !linkStat.isFile() || linkStat.size > MAX_SEED_BYTES) {
+    const error = new Error("seed must be a regular file no larger than 256 KiB");
+    error.code = "SEED_FILE_INVALID";
+    throw error;
+  }
+  const real = realpathSync(absolute);
+  const realRelative = relative(seedRoot, real);
+  if (realRelative === ".." || realRelative.startsWith(".." + sep) || isAbsolute(realRelative)) {
+    const error = new Error("seed resolves outside the configured seeds directory");
+    error.code = "SEED_PATH_DENIED";
+    throw error;
+  }
+  if (!Number.isInteger(constants.O_NOFOLLOW)) {
+    const error = new Error("filesystem does not support O_NOFOLLOW for seed reads");
+    error.code = "STORAGE_NOFOLLOW_UNAVAILABLE";
+    throw error;
+  }
+  const fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.size > MAX_SEED_BYTES) {
+      const error = new Error("seed changed or is not a regular bounded file");
+      error.code = "SEED_FILE_INVALID";
+      throw error;
+    }
+    const parsed = JSON.parse(readFileSync(fd, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      const error = new Error("seed document must contain a JSON object");
+      error.code = "SEED_VALIDATION_FAILED";
+      throw error;
+    }
+    return parsed;
+  } finally {
+    closeSync(fd);
+  }
+}
 
 export default async function agentryTrial(input, ctx) {
   const { capability_id, handler_path, seed_path, session } = input || {};
@@ -36,14 +91,30 @@ export default async function agentryTrial(input, ctx) {
 
   events.emit("trial.started", { capability_id, handler_path, session: trialSession });
 
-  // ── 1. Trial node (needed for prepareSession to read `requires`) ──
+  // ââ 1. Trial node (needed for prepareSession to read `requires`) ââ
   let seedSpec = null;
   if (seed_path) {
-    try { seedSpec = JSON.parse(readFileSync(seed_path, "utf8")); }
-    catch (e) { events.emit("trial.seed_read_failed", { seed_path, error: e.message }); }
+    try { seedSpec = readSeedSpec(seed_path); }
+    catch (e) {
+      events.emit("trial.seed_read_failed", {
+        seed_path,
+        error_code: e.code || "SEED_READ_FAILED",
+        error: e.message,
+      });
+      return {
+        output: {
+          ok: false,
+          phase: "seed_read",
+          error_code: e.code || "SEED_READ_FAILED",
+          error: e.message,
+          session: trialSession,
+        },
+        cost: { time_ms: Date.now() - started },
+      };
+    }
   }
 
-  // v0.60.0-phase2.3.2 — preserve existing handler_file. Prior version
+  // v0.60.0-phase2.3.2 â preserve existing handler_file. Prior version
   // overwrote it with handler_path, which during promote points to the
   // STAGED file (deleted after promote commits). Cap became unusable.
   const _existingForTrial = graph.getCapability(capability_id);
@@ -80,9 +151,9 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
-  // ── 1b. Composition pre-check ──
+  // ââ 1b. Composition pre-check ââ
   // If this capability declares composed dependencies, verify they all
-  // exist in the graph. Missing inner → record the gap against the inner
+  // exist in the graph. Missing inner â record the gap against the inner
   // id and fail this trial with a phase adopt can name.
   const composed = Array.isArray(trialNode.requires?.capability)
     ? trialNode.requires.capability
@@ -128,7 +199,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ── 2. Prepare session ──
+  // ââ 2. Prepare session ââ
   try {
     const { prepareSession } = await import("../runtime/installer.mjs");
     const prep = await prepareSession(ctx, { capId: capability_id, session: trialSession });
@@ -196,7 +267,7 @@ export default async function agentryTrial(input, ctx) {
   const trialWorkspaceRoot = getGeneratedHandlerSessionRoot(trialSession, ctx);
   const trialTempRoot = getGeneratedHandlerTempRoot(trialSession, ctx);
 
-  // ── 4.5 v0.56.18 — magic-byte verification ──
+  // ââ 4.5 v0.56.18 â magic-byte verification ââ
   {
     const _MAGIC = {
       pdf: "25504446", png: "89504e470d0a1a0a", jpg: "ffd8ff", jpeg: "ffd8ff",
@@ -264,7 +335,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ── 5. Pass. Clear the trial marker. ──
+  // ââ 5. Pass. Clear the trial marker. ââ
   try {
     graph.putCapability({
       id: capability_id,
