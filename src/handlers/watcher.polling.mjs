@@ -9,12 +9,15 @@ export function clearWatches() { watches.clear(); }
 export function isPersistedWatchAuthorized(watch) {
   if (!watch || watch.kind !== "watch_instance" || watch.tenant_id !== "local") return false;
   if (watch.created_by_system === true) return true;
+  if (watch.created_by_tenant_id !== "local") return false;
   return Array.isArray(watch.created_by_roles)
     && watch.created_by_roles.some(role => ["owner", "admin", "service"].includes(role));
 }
 
 export function canCreateBackgroundWatch(principal, context = {}) {
   if (!principal) return context.tenant == null || context.tenant === "local";
+  const tenantId = principal.tenant_id || context.tenant || "local";
+  if (tenantId !== "local") return false;
   return Array.isArray(principal.roles)
     && principal.roles.some(role => ["owner", "admin", "service"].includes(role));
 }
