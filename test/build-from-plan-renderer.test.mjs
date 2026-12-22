@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { renderHandlerFromPlan } from "../src/handlers/agentry.build_from_plan.mjs";
 
 test("build_from_plan renders worker-compatible handlers without host installer imports", () => {
@@ -18,4 +21,36 @@ test("build_from_plan renders worker-compatible handlers without host installer 
   assert.match(source, /"helper\.one"/);
   assert.match(source, /"helper\.two"/);
   assert.match(source, /ctx\.invoke\("agentry\.os"/);
+});
+
+test("generated plan artifact writes replace symlinks instead of following them", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-build-write-"));
+  const outside = mkdtempSync(join(tmpdir(), "agentry-build-outside-"));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+  const victim = join(outside, "victim.txt");
+  const link = join(root, "handler.mjs");
+  writeFileSync(victim, "keep-me");
+  symlinkSync(victim, link);
+  writePrivateFile(link, "export default async () => ({ output: true });");
+  assert.equal(readFileSync(victim, "utf8"), "keep-me");
+  assert.equal(lstatSync(link).isSymbolicLink(), false);
+  assert.equal(lstatSync(link).mode & 0o777, 0o600);
+});
+
+test("generated plan artifact writes reject symlinked parent directories", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-build-write-"));
+  const outside = mkdtempSync(join(tmpdir(), "agentry-build-outside-"));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+  const alias = join(root, "alias");
+  symlinkSync(outside, alias);
+  assert.throws(
+    () => writePrivateFile(join(alias, "candidate.json"), "{}"),
+    error => error.code === "STORAGE_PATH_INVALID"
+  );
 });
