@@ -35,6 +35,7 @@ test("member invocations fail closed without tenant and user identity", () => {
 
 test("unknown or malformed verified roles never inherit privileged access", () => {
   assert.equal(principalAccessClass(null), "system");
+  assert.equal(principalAccessClass(null, "tenant-a"), "denied");
   assert.equal(principalAccessClass({ roles: ["owner"] }), "privileged");
   assert.equal(principalAccessClass({ roles: ["service"] }), "privileged");
   assert.equal(principalAccessClass({ roles: ["member"] }), "member");

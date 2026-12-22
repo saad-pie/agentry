@@ -83,8 +83,8 @@ export function inheritInvokeContext(parent = {}, requested = {}) {
   };
 }
 
-export function principalAccessClass(principal) {
-  if (!principal) return "system";
+export function principalAccessClass(principal, tenant = "local") {
+  if (!principal) return tenant == null || tenant === "local" ? "system" : "denied";
   if (!Array.isArray(principal.roles)) return "denied";
   if (principal.roles.some(role => ["owner", "admin", "service"].includes(role))) return "privileged";
   if (principal.roles.includes("member")) return "member";
@@ -126,7 +126,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
   const startedAt = Date.now();
 
   // 1. Enforce a recognized verified principal before resolving or invoking a capability.
-  const accessClass = principalAccessClass(context.principal);
+  const accessClass = principalAccessClass(context.principal, context.tenant);
   const cap = graph.getCapability(capabilityId);
   if (accessClass === "denied"
       || (accessClass === "member" && !isMemberCapabilityAllowed(graph, context.principal, capabilityId))) {
