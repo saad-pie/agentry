@@ -15,9 +15,11 @@
 
 import { spawnSync } from "node:child_process";
 import { spawnSyncSandboxed } from "../sandbox.mjs";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { buildSessionChildEnv } from "../child_env.mjs";
+import { fsWrite, fsMkdir, fsStat } from "../fs.mjs";
+
 
 const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
@@ -69,7 +71,7 @@ function ensureVenv(sessions, session) {
   const cwd = sessionRoot(sessions, session);
   const env = buildSessionChildEnv({ sessionEnv: s.env, sessionRoot: s.root });
 
-  mkdirSync(vp, { recursive: true });
+  fsMkdir(sessions, { session, path: vp });
   const r = runSync("python3", ["-m", "venv", vp], {
     cwd, env, timeout: VENV_TIMEOUT_MS, sessionRoot: s.root,
   });
@@ -108,13 +110,14 @@ export function pythonRun(sessions, shell, { session, code, file, args = [], cwd
   let scriptPath;
   if (code) {
     const dir = sessions.resolvePath(session, ".agentry_scripts");
-    mkdirSync(dir, { recursive: true });
+    fsMkdir(sessions, { session, path: dir });
     const fname = `script_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}.py`;
     scriptPath = join(dir, fname);
-    writeFileSync(scriptPath, code);
+    fsWrite(sessions, { session, path: scriptPath, content: code });
   } else {
     scriptPath = sessions.resolvePath(session, file);
-    if (!existsSync(scriptPath)) {
+    const scriptStat = fsStat(sessions, { session, path: scriptPath });
+    if (scriptStat.type !== "file") {
       const e = new Error(`script not found: ${file}`);
       e.code = "NOT_FOUND";
       throw e;

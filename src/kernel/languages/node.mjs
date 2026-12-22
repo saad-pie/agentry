@@ -4,9 +4,10 @@
 // runs npx. Uses the same Node binary that runs the kernel.
 
 import { spawnSyncSandboxed } from "../sandbox.mjs";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildSessionChildEnv } from "../child_env.mjs";
+import { fsWrite, fsMkdir, fsStat } from "../fs.mjs";
+
 
 const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
@@ -23,13 +24,14 @@ export function nodeRun(sessions, { session, code, file, args = [], cwd, env = {
   let scriptPath;
   if (code) {
     const dir = sessions.resolvePath(session, ".agentry_scripts");
-    mkdirSync(dir, { recursive: true });
+    fsMkdir(sessions, { session, path: dir });
     const fname = `script_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}.mjs`;
     scriptPath = join(dir, fname);
-    writeFileSync(scriptPath, code);
+    fsWrite(sessions, { session, path: scriptPath, content: code });
   } else {
     scriptPath = sessions.resolvePath(session, file);
-    if (!existsSync(scriptPath)) {
+    const scriptStat = fsStat(sessions, { session, path: scriptPath });
+    if (scriptStat.type !== "file") {
       const e = new Error(`script not found: ${file}`);
       e.code = "NOT_FOUND";
       throw e;
@@ -77,13 +79,16 @@ export function nodeInstall(sessions, { session, packages = [], dev = false, tim
   // Bootstrap package.json if it doesn't exist.
   const cwd = sessions.resolvePath(session, ".");
   const pkgPath = join(cwd, "package.json");
-  if (!existsSync(pkgPath)) {
-    writeFileSync(pkgPath, JSON.stringify({
+  let packageExists = true;
+  try { fsStat(sessions, { session, path: pkgPath }); }
+  catch (error) { if (error.code === "NOT_FOUND") packageExists = false; else throw error; }
+  if (!packageExists) {
+    fsWrite(sessions, { session, path: pkgPath, content: JSON.stringify({
       name: `agentry-session-${session}`,
       version: "1.0.0",
       type: "module",
       private: true,
-    }, null, 2));
+    }, null, 2) });
   }
 
   const args = ["install", "--no-audit", "--no-fund"];
