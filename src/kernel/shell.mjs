@@ -5,7 +5,7 @@
 // tracked per-session so the session's shell history can be listed
 // and (later) killed on session expiry.
 
-import { spawn } from "node:child_process";
+import { spawnSandboxed } from "./sandbox.mjs";
 import { randomBytes } from "node:crypto";
 import { buildSessionChildEnv, collectSecretValues, redactSensitiveText } from "./child_env.mjs";
 import { signalProcessTree } from "./process_tree.mjs";
@@ -50,9 +50,10 @@ export class ShellStore {
     const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
     const secretValues = collectSecretValues(mergedEnv);
 
-    const child = spawn(cmd, args, {
+    const child = spawnSandboxed(cmd, args, {
       cwd: absCwd,
       env: mergedEnv,
+      sessionRoot: s.root,
       stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
     });

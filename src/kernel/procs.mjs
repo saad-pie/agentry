@@ -5,7 +5,7 @@
 // process that lives until explicitly stopped. Logs are retained and
 // streamed on demand. Restart policies supported.
 
-import { spawn } from "node:child_process";
+import { spawnSandboxed } from "./sandbox.mjs";
 import { randomBytes } from "node:crypto";
 import { buildSessionChildEnv, collectSecretValues, redactSensitiveText } from "./child_env.mjs";
 import { signalProcessTree } from "./process_tree.mjs";
@@ -96,7 +96,7 @@ export class ProcStore {
 
     const rec = {
       id, session, tenant_id: s.tenant_id || "local", user_id: s.user_id || null, name: name || cmd,
-      cmd, args, cwd: absCwd, env: mergedEnv, secretValues,
+      cmd, args, cwd: absCwd, env: mergedEnv, session_root: s.root, secretValues,
       restart,
       max_restarts: Math.max(0, Math.min(50, Number(max_restarts) || 0)),
       restart_delay_ms: Math.max(100, Math.min(30000, Number(restart_delay_ms) || 1000)),
@@ -115,8 +115,8 @@ export class ProcStore {
 
     const launch = () => {
       rec.logCarry = { stdout: "", stderr: "" };
-      const child = spawn(rec.cmd, rec.args, {
-        cwd: rec.cwd, env: rec.env, stdio: ["pipe", "pipe", "pipe"],
+      const child = spawnSandboxed(rec.cmd, rec.args, {
+        cwd: rec.cwd, env: rec.env, sessionRoot: rec.session_root, stdio: ["pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
       });
       rec.child = child;

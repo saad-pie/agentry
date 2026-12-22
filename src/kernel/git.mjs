@@ -3,7 +3,7 @@
 // Git primitives. Clone, status, commit, log. Uses the system git
 // binary. All operations are confined to the session's root.
 
-import { spawnSync } from "node:child_process";
+import { spawnSyncSandboxed } from "./sandbox.mjs";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -14,8 +14,9 @@ function git(sessions, session, args, { cwd, timeout_ms = DEFAULT_TIMEOUT_MS } =
   const s = sessions.get(session);
   if (!s) { const e = new Error(`unknown session: ${session}`); e.code = "NOT_FOUND"; throw e; }
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const r = spawnSync("git", args, {
+  const r = spawnSyncSandboxed("git", args, {
     cwd: absCwd,
+    sessionRoot: s.root,
     env: {
       ...process.env,
       ...s.env,
