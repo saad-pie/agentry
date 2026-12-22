@@ -47,10 +47,10 @@ export function recordRun(graph, run) {
     cost: run.cost || null,
     at: Date.now(),
   };
-  try {
-    appendFileSync(runsPath(graph), JSON.stringify(rec) + "\n");
-    maybeTruncate(graph);
-  } catch (e) {}
+  // Let persistence failures reach invoke(), which records
+  // invoke.run_record_failed instead of silently claiming the run was saved.
+  appendFileSync(runsPath(graph), JSON.stringify(rec) + "\n");
+  maybeTruncate(graph);
   return rec;
 }
 
