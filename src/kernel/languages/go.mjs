@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildSessionChildEnv } from "../child_env.mjs";
 
 const DEFAULT_TIMEOUT_MS = 180000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
@@ -31,10 +32,10 @@ export function goRun(sessions, { session, code, file, args = [], cwd, env = {},
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
   mergedEnv.PATH = "/usr/local/go/bin:" + (mergedEnv.PATH || "");
   mergedEnv.GO111MODULE = "on";
-  if (!mergedEnv.GOCACHE) mergedEnv.GOCACHE = "/tmp/home/.cache/go-build";
+  if (!mergedEnv.GOCACHE) mergedEnv.GOCACHE = join(s.root, ".cache", "go-build");
 
   const initR = runSync("go", ["mod", "init", "agentry_synth_" + Date.now().toString(36)], { cwd: absCwd, env: mergedEnv, timeout: 30000, sessionRoot: s.root });
   const tidied = runSync("go", ["mod", "tidy"], { cwd: absCwd, env: mergedEnv, timeout: 90000, sessionRoot: s.root });

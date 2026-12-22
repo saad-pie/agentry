@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildSessionChildEnv } from "../child_env.mjs";
 
 const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
@@ -66,7 +67,7 @@ function ensureVenv(sessions, session) {
 
   const s = sessions.get(session);
   const cwd = sessionRoot(sessions, session);
-  const env = { ...process.env, ...s.env };
+  const env = buildSessionChildEnv({ sessionEnv: s.env, sessionRoot: s.root });
 
   mkdirSync(vp, { recursive: true });
   const r = runSync("python3", ["-m", "venv", vp], {
@@ -121,7 +122,7 @@ export function pythonRun(sessions, shell, { session, code, file, args = [], cwd
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessionRoot(sessions, session);
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
   const python = choosePython(sessions, session);
 
   const r = spawnSyncSandboxed(python, [scriptPath, ...args], {

@@ -2,7 +2,7 @@
 // Fail closed: never fall back to host child_process execution.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, sep, join } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 import { buildSessionChildEnv } from "./child_env.mjs";
 
 const SYSTEM_DIRS = ["/usr", "/bin", "/lib", "/lib64"];
@@ -80,7 +80,7 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
   argv.push("--bind", root, "/workspace", "--chdir", relCwd ? "/workspace/" + relCwd.split(sep).join("/") : "/workspace");
 
   const safeEnv = buildSessionChildEnv({ hostEnv: {}, explicitEnv: env, sessionRoot: root });
-  safeEnv.PATH = "/workspace/node_modules/.bin:/workspace/.venv/bin:/usr/local/bin:/usr/bin:/bin";
+  safeEnv.PATH = "/workspace/node_modules/.bin:/workspace/.venv/bin:/workspace/.cargo/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin";
   safeEnv.HOME = "/workspace";
   safeEnv.USERPROFILE = "/workspace";
   safeEnv.TMPDIR = "/tmp";

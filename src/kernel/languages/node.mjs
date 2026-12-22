@@ -6,6 +6,7 @@
 import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildSessionChildEnv } from "../child_env.mjs";
 
 const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
@@ -36,7 +37,7 @@ export function nodeRun(sessions, { session, code, file, args = [], cwd, env = {
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
 
   const r = spawnSyncSandboxed(process.execPath, [scriptPath, ...args], {
     cwd: absCwd,
@@ -91,7 +92,7 @@ export function nodeInstall(sessions, { session, packages = [], dev = false, tim
 
   const r = spawnSyncSandboxed("npm", args, {
     cwd,
-    env: { ...process.env, ...s.env },
+    env: buildSessionChildEnv({ sessionEnv: s.env, sessionRoot: s.root }),
     sessionRoot: s.root,
     timeout: timeout_ms,
     encoding: "utf8",

@@ -42,7 +42,7 @@ export function javaRun(sessions, { session, code, file, args = [], cwd, env = {
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
 
   const cmp = runSync("javac", [scriptPath], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms, sessionRoot: s.root });
   if (cmp.exit_code !== 0) {
@@ -52,7 +52,7 @@ export function javaRun(sessions, { session, code, file, args = [], cwd, env = {
   // (the scripts dir), not absCwd (session root). Prior version
   // passed -cp absCwd, java couldn't find Main.class, exit 1 empty stdout.
   const scriptDir = dirname(scriptPath);
-  const ex = runSync("java", ["-cp", scriptDir, mainClass, ...args], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms });
+  const ex = runSync("java", ["-cp", scriptDir, mainClass, ...args], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms, sessionRoot: s.root });
   return { stdout: ex.stdout, stderr: ex.stderr, exit_code: ex.exit_code, signal: ex.signal, script_path: code ? scriptPath.replace(s.root + "/", "") : file, lang: "java", runner: "java", main_class: mainClass, class_dir: scriptDir, error: ex.error };
 }
 

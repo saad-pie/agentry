@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildSessionChildEnv } from "../child_env.mjs";
 
 const DEFAULT_TIMEOUT_MS = 180000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
@@ -44,8 +45,8 @@ export function rustRun(sessions, { session, code, file, args = [], cwd, env = {
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
-  const mergedEnv = { ...process.env, ...s.env, ...env };
-  mergedEnv.PATH = "/root/.cargo/bin:" + (mergedEnv.PATH || "");
+  const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
+  mergedEnv.PATH = "/workspace/.cargo/bin:" + (mergedEnv.PATH || "");
 
   // Prefer rust-script (handles inline cargo deps). Fallback to plain rustc.
   const rs = runSync("rust-script", [scriptPath, ...args], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms, sessionRoot: s.root });
@@ -55,7 +56,7 @@ export function rustRun(sessions, { session, code, file, args = [], cwd, env = {
 
   // Fallback: plain rustc compile then run
   const binPath = scriptPath.replace(/\.rs$/, "");
-  const cmp = runSync("rustc", [scriptPath, "-o", binPath], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms });
+  const cmp = runSync("rustc", [scriptPath, "-o", binPath], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms, sessionRoot: s.root });
   if (cmp.exit_code !== 0) return { stdout: cmp.stdout, stderr: cmp.stderr, exit_code: cmp.exit_code, script_path: code ? scriptPath.replace(s.root + "/", "") : file, lang: "rust", runner: "rustc", error: cmp.error };
   const ex = runSync(binPath, args, { cwd: absCwd, env: mergedEnv, timeout: timeout_ms });
   return { stdout: ex.stdout, stderr: ex.stderr, exit_code: ex.exit_code, signal: ex.signal, script_path: code ? scriptPath.replace(s.root + "/", "") : file, lang: "rust", runner: "rustc", error: ex.error };

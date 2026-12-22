@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { spawnSyncSandboxed } from "../sandbox.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildSessionChildEnv } from "../child_env.mjs";
 
 const DEFAULT_TIMEOUT_MS = 240000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
@@ -33,7 +34,7 @@ export async function dotnetRun(sessions, { session, code, file, args = [], cwd,
     source = fs.readFileSync(filePath, "utf8");
   }
 
-  const mergedEnv = { ...process.env, ...s.env, ...env };
+  const mergedEnv = buildSessionChildEnv({ sessionEnv: s.env, explicitEnv: env, sessionRoot: s.root });
   mergedEnv.DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = "1";
   mergedEnv.DOTNET_CLI_TELEMETRY_OPTOUT = "1";
   mergedEnv.DOTNET_NOLOGO = "1";

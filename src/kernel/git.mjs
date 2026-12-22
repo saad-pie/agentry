@@ -6,6 +6,7 @@
 import { spawnSyncSandboxed } from "./sandbox.mjs";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { buildSessionChildEnv } from "../child_env.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
