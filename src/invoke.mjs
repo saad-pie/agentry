@@ -39,7 +39,7 @@ export function listInvokers() {
  * @returns {Promise<{ ok:boolean, output?:any, error?:AgentryError, cost?:object, ms:number }>}
  */
 const MEMBER_DENIED_CAPABILITIES = new Set([
-  "agentry.adopt", "agentry.approval_http", "agentry.build",
+  "agentry.adopt", "agentry.agent.dsh", "agentry.approval_http", "agentry.build",
   "agentry.build_from_candidate", "agentry.build_from_plan",
   "agentry.checkpoint", "agentry.discover", "agentry.ensure",
   "agentry.mature", "agentry.promote", "agentry.proposal",

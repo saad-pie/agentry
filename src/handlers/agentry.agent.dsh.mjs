@@ -266,6 +266,13 @@ function _isFallbackableStderr(stderr, exit_code = null, final_text = null) {
 }
 
 export default async function agentryAgentDsh(input, ctx) {
+  const roles = Array.isArray(ctx?.principal?.roles) ? ctx.principal.roles : [];
+  const localSystem = !ctx?.principal && (ctx?.tenant == null || ctx.tenant === "local");
+  if (!localSystem && !roles.some(role => ["owner", "admin", "service"].includes(role))) {
+    const error = new Error("headless DSH execution requires owner, admin or service authorization");
+    error.code = "PERMISSION_DENIED";
+    throw error;
+  }
   const { prompt, timeout_ms, session_id, model_tier } = input || {};
   if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
     throw new Error("agentry.agent.dsh requires prompt (non-empty string)");
