@@ -68,6 +68,6 @@ test("MCP permits a member only the generic invoke tool for an exact granted cap
     assert.equal((await deniedTool.json()).error.code, -32003);
     assert.equal(calls, 1);
   } finally {
-    await new Promise(resolve => server.close(error => error ? reject(error) : resolve()));
+    await new Promise(resolve => server.close(resolve));
   }
 });
