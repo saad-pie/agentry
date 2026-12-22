@@ -25,7 +25,7 @@ import { pathToFileURL } from "node:url";
 const pending = new Map();
 let nextId = 0;
 function send(value) {
-  writeSync(3, Buffer.from(JSON.stringify(value) + "\\n", "utf8"));
+  writeSync(3, Buffer.from(JSON.stringify(value) + "\n", "utf8"));
 }
 function rpc(method, payload) {
   const id = ++nextId;
