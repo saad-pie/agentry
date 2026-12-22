@@ -254,7 +254,7 @@ export function fsList(sessions, { session, path = "." }) {
   const dirFd = openSessionDirectory(resolved.root, resolved.parts);
   try {
     const dirPath = "/proc/self/fd/" + dirFd;
-    const displayBase = path === "." || path === "" ? "" : (path.endsWith("/") ? path.slice(0, -1) : path);
+    const displayBase = resolved.parts.join("/");
     const displayPrefix = displayBase ? displayBase + "/" : "";
     const entries = readdirSync(dirPath).map(name => {
       let stat;
