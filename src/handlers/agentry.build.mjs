@@ -1,5 +1,5 @@
 // agentry/src/handlers/agentry.build.mjs
-// v0.56.51 â fire-and-forget single-gap build.
+// v0.56.51 — fire-and-forget single-gap build.
 // Bypasses the discovery loop's 30s poll cycle. chat fires this for each
 // missing capability in its plan and returns immediately.
 
@@ -74,7 +74,7 @@ export default async function agentryBuild(input, ctx) {
   }
 
   if (!adopted) {
-    // v0.56.56 â grab the last adoption failure reason so debug doesn't require
+    // v0.56.56 — grab the last adoption failure reason so debug doesn't require
     // grepping adoption.trial_failed separately.
     let _lastErr = null;
     let _lastPhase = null;
@@ -103,7 +103,7 @@ export default async function agentryBuild(input, ctx) {
         events.emit("chat.assistant_turn", {
           conversation_id: _originConvF,
           agent_id: null,
-          message: "[agentry] build failed: " + capId + " â could not adopt. Gap stays open; next discovery cycle will retry.",
+          message: "[agentry] build failed: " + capId + " — could not adopt. Gap stays open; next discovery cycle will retry.",
           task_id: null,
           state: "failed",
         });
@@ -119,14 +119,14 @@ export default async function agentryBuild(input, ctx) {
     ms: Date.now() - started,
   });
 
-  // v0.56.54 â notify the origin conversation (chat thread that requested the gap)
+  // v0.56.54 — notify the origin conversation (chat thread that requested the gap)
   const _originConv = gap.origin_conversation_id || null;
   if (_originConv) {
     try {
       events.emit("chat.assistant_turn", {
         conversation_id: _originConv,
         agent_id: null,
-        message: "[agentry] build succeeded: " + (adopted.capability_id || capId) + " â retry your request now.",
+        message: "[agentry] build succeeded: " + (adopted.capability_id || capId) + " — retry your request now.",
         task_id: null,
         state: "ready",
       });

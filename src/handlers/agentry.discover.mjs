@@ -1,10 +1,10 @@
 // agentry/src/handlers/agentry.discover.mjs
 //
-// v0.17.3 â discover returns raw results, grouped by source. No
+// v0.17.3 — discover returns raw results, grouped by source. No
 // scoring, no ranking, no recommendation. The LLM reads the results
 // and decides what to name.
 //
-// v0.18.0 â local and npm sources migrated to the adapter registry
+// v0.18.0 — local and npm sources migrated to the adapter registry
 // (src/adapters/). New sources drop into that directory as files
 // and are picked up automatically. github / web / mcp stay inline
 // for now and will migrate in later rounds.
@@ -20,7 +20,7 @@ const MCP_REGISTRY_CANDIDATES = [
 const DEFAULT_LIMIT = 10;
 const DEFAULT_SOURCES = ["local", "npm", "pypi", "crates", "maven", "nuget", "gomod", "clawhub", "hermes_atlas", "agentskills_code", "dsh_plugins", "github", "web"];
 
-// âââ Inline adapters not yet migrated to the registry âââ
+// ─── Inline adapters not yet migrated to the registry ───
 // These will move to src/adapters/ in subsequent rounds.
 
 async function searchMcp(query, limit) {
@@ -125,7 +125,7 @@ async function searchWeb(ctx, query, limit) {
   }
 }
 
-// âââ Main handler âââ
+// ─── Main handler ───
 
 export default async function agentryDiscover(input, ctx) {
   const started = Date.now();
@@ -141,7 +141,7 @@ export default async function agentryDiscover(input, ctx) {
 
   events.emit("discover.started", { query, sources, limit });
 
-  // ââ Adapter-backed sources (registry) ââ
+  // ── Adapter-backed sources (registry) ──
   const REGISTRY_SOURCES = ["local", "npm", "pypi", "crates", "maven", "nuget", "gomod", "clawhub", "hermes_atlas", "agentskills_code", "dsh_plugins"];
   const adapterSources = sources.filter(s => REGISTRY_SOURCES.includes(s));
   const adapterRun = adapterSources.length
@@ -151,7 +151,7 @@ export default async function agentryDiscover(input, ctx) {
   const results = { ...adapterRun.results };
   const errors = { ...adapterRun.errors };
 
-  // ââ Inline sources (still in this file) ââ
+  // ── Inline sources (still in this file) ──
   const inlineNames = [];
   const inlinePromises = [];
 
