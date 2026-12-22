@@ -1,6 +1,6 @@
 // agentry/src/runtime/skill_runner.mjs
 //
-// v0.20.0 â the skill execution engine. Shared by every agent_skill
+// v0.20.0 — the skill execution engine. Shared by every agent_skill
 // wrapper. Runs the LLM in a tool loop so a SKILL.md can actually do
 // work (write files, run shell, execute node) instead of narrating.
 //
@@ -201,7 +201,7 @@ export function defaultPreamble() {
     "You are executing a skill. The skill's instructions follow at the end of this system message.",
     "",
     "You have tools: write_file, read_file, list_files, run_shell, run_node, run_python.",
-    "USE THEM. If the skill says to save a file, call write_file. If it says to run code, call run_node or run_shell. Do NOT narrate actions you could take â take them.",
+    "USE THEM. If the skill says to save a file, call write_file. If it says to run code, call run_node or run_shell. Do NOT narrate actions you could take — take them.",
     "",
     "MULTI-TURN BEHAVIOR:",
     "If the skill needs more information from the user before it can complete, ask for exactly what you need and, when you stop calling tools, reply with ONLY this JSON:",
@@ -216,7 +216,7 @@ export function defaultPreamble() {
   ].join("\n");
 }
 
-// v0.20.2 â provider chain. Groq rate limits are real and long. If
+// v0.20.2 — provider chain. Groq rate limits are real and long. If
 // the primary throws rate_limited (or any hard fail), try the next
 // provider in the chain. Same model family if possible.
 function buildChain(provider, model) {
@@ -224,7 +224,7 @@ function buildChain(provider, model) {
   if (provider && model) chain.push({ provider, model });
   // Fallback order: gemini via the atria proxy, then back to groq
   // with a smaller model. Skip duplicates.
-  // v0.60.0-phase2.1 â Coarena last (tool loop; would burn rpm as primary).
+  // v0.60.0-phase2.1 — Coarena last (tool loop; would burn rpm as primary).
   const extra = [
     { provider: "orcarouter", model: "tencent/hy4-preview-free" },
     { provider: "groq", model: "openai/gpt-oss-20b" },
@@ -253,14 +253,14 @@ export async function runSkill({
 }) {
   if (typeof ctx.invoke !== "function") throw new Error(capId + " requires ctx.invoke");
 
-  // v0.20.3 â create the kernel session before running the tool loop.
+  // v0.20.3 — create the kernel session before running the tool loop.
   // fs.write, shell.spawn, node.run all fail NOT_FOUND without it.
   // session.create is idempotent, so calling it every turn is safe.
   const sessionCreate = await ctx.invoke("agentry.os", {
     action: "session.create", id: session,
   }, { by: capId });
   if (!sessionCreate.ok) {
-    throw new Error(capId + ": session.create failed â " + sessionCreate.error.code + ": " + sessionCreate.error.message);
+    throw new Error(capId + ": session.create failed — " + sessionCreate.error.code + ": " + sessionCreate.error.message);
   }
 
   const messages = [
@@ -285,14 +285,14 @@ export async function runSkill({
       const code = r.error.code || "";
       const msg = String(r.error.message || "");
       const isRateLimit = code === "rate_limited" || /rate limit|429/i.test(msg);
-      // v0.20.4 â Groq/qwen silently breaks on tool calls whose
+      // v0.20.4 — Groq/qwen silently breaks on tool calls whose
       // arguments contain multi-line strings (run_python with code
       // containing newlines is the classic case). The provider returns
       // tool_use_failed with a failed_generation snippet. Same fix as
       // rate limits: fall over to gemini, which parses multi-line
       // tool-arg JSON cleanly.
       const isToolUseFailed = /tool_use_failed|Failed to parse tool call/i.test(msg);
-      // v0.20.2 â fail over to the next provider on rate limit or
+      // v0.20.2 — fail over to the next provider on rate limit or
       // transient failures. Non-transient (invalid spec, missing key)
       // still throw.
       const canFailOver = isRateLimit
@@ -314,7 +314,7 @@ export async function runSkill({
         turn -= 1;
         continue;
       }
-      throw new Error(capId + ": LLM call failed â " + code + ": " + msg);
+      throw new Error(capId + ": LLM call failed — " + code + ": " + msg);
     }
 
     const toolCalls = Array.isArray(r.output.tool_calls) ? r.output.tool_calls : [];

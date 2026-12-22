@@ -8,7 +8,7 @@
 //
 // Batch 14 (the adoption pipeline) reuses this verbatim.
 //
-// v0.15.25 â composition.
+// v0.15.25 — composition.
 // A capability may declare `requires.capability: [<id>, ...]`. Before
 // installing its own npm/pip/post_install, prepareSession recursively
 // prepares each named inner capability in the same session. The inner's
@@ -16,11 +16,11 @@
 // them (and, via glue.pre_invoke, invoke the inner capability directly).
 //
 // Two structured failure modes are named so callers can react:
-//   err.phase === "composed_dep_missing"  â an inner capability is not
+//   err.phase === "composed_dep_missing"  — an inner capability is not
 //                                            in the graph. err carries
 //                                            missing_capability_id and
 //                                            outer_capability_id.
-//   err.phase === "composed_dep_cycle"    â a capability transitively
+//   err.phase === "composed_dep_cycle"    — a capability transitively
 //                                            requires itself. err carries
 //                                            cycle (array of ids).
 //
@@ -32,7 +32,7 @@ const PREPARE_KEY = (capId) => `prepared:${capId}`;
 export async function prepareSession(deps, { capId, session, stack = [], requires_override = null }) {
   const { graph, events, invoke } = deps;
   const cap = graph.getCapability(capId);
-  // v0.52.10 â accept() (inside trial) calls this BEFORE adopt writes the
+  // v0.52.10 — accept() (inside trial) calls this BEFORE adopt writes the
   // capability node to the graph. requires_override lets the caller pass
   // the requires block inline so prepareSession can run without the node.
   if (!cap && !requires_override) throw new Error(`prepareSession: unknown capability ${capId}`);
@@ -53,9 +53,9 @@ export async function prepareSession(deps, { capId, session, stack = [], require
     : (cap?.requires || {});
 
   // Ensure the session exists before we try to install into it.
-  // session.create is idempotent â returns { created: false } if it
+  // session.create is idempotent — returns { created: false } if it
   // already exists.
-  // v0.52.13 â retry with backoff. Under concurrent trial load, the kernel
+  // v0.52.13 — retry with backoff. Under concurrent trial load, the kernel
   // can serialize the fs writes and one caller's request hits the 60s
   // agentry.os timeout. Two retries with 1s/3s backoff clears the transient
   // case without changing kernel semantics.
@@ -85,7 +85,7 @@ export async function prepareSession(deps, { capId, session, stack = [], require
   }
   if (!createRes || !createRes.ok) {
     throw new Error(
-      `installer: session.create failed â ${createRes?.error?.code || "unknown"}: ${createRes?.error?.message || "unknown"}`
+      `installer: session.create failed — ${createRes?.error?.code || "unknown"}: ${createRes?.error?.message || "unknown"}`
     );
   }
 
@@ -98,7 +98,7 @@ export async function prepareSession(deps, { capId, session, stack = [], require
 
   const steps = [];
 
-  // ââ Composition: prepare inner capabilities first ââ
+  // ── Composition: prepare inner capabilities first ──
   const composed = Array.isArray(requires.capability) ? requires.capability : [];
   for (const innerId of composed) {
     const inner = graph.getCapability(innerId);
@@ -123,7 +123,7 @@ export async function prepareSession(deps, { capId, session, stack = [], require
     steps.push({ step: "composed", ok: true, inner_capability_id: innerId });
   }
 
-  // ââ npm ââ
+  // ── npm ──
   if (Array.isArray(requires.npm) && requires.npm.length) {
     events.emit("installer.npm_starting", { capId, session, packages: requires.npm });
     const res = await invoke(
@@ -133,14 +133,14 @@ export async function prepareSession(deps, { capId, session, stack = [], require
     );
     if (!res.ok) {
       throw new Error(
-        `installer: node.install failed â ${res.error.code}: ${res.error.message}`
+        `installer: node.install failed — ${res.error.code}: ${res.error.message}`
       );
     }
     steps.push({ step: "node.install", ok: true, packages: requires.npm });
     events.emit("installer.npm_complete", { capId, session, packages: requires.npm });
   }
 
-  // ââ pip ââ
+  // ── pip ──
   if (Array.isArray(requires.pip) && requires.pip.length) {
     events.emit("installer.pip_starting", { capId, session, packages: requires.pip });
     const res = await invoke(
@@ -150,14 +150,14 @@ export async function prepareSession(deps, { capId, session, stack = [], require
     );
     if (!res.ok) {
       throw new Error(
-        `installer: python.install failed â ${res.error.code}: ${res.error.message}`
+        `installer: python.install failed — ${res.error.code}: ${res.error.message}`
       );
     }
     steps.push({ step: "python.install", ok: true, packages: requires.pip });
     events.emit("installer.pip_complete", { capId, session, packages: requires.pip });
   }
 
-  // ââ post_install â a shell command run once after packages are installed. ââ
+  // ── post_install — a shell command run once after packages are installed. ──
   if (typeof requires.post_install === "string" && requires.post_install.length) {
         const _piCmd = String(requires.post_install || "");
         let _piDefault = 300000;
@@ -173,7 +173,7 @@ export async function prepareSession(deps, { capId, session, stack = [], require
       cmd: requires.post_install,
     });
 
-    // v0.31.8 â persistent cargo cache env so repeat installs skip
+    // v0.31.8 — persistent cargo cache env so repeat installs skip
     // recompilation. CARGO_HOME and RUSTUP_HOME match Dockerfile ENV.
     try {
       await invoke("agentry.os", { action: "shell.spawn", session, cmd: "sh", args: ["-c", "mkdir -p /tmp/home/.cargo-target"], timeout_ms: 5000 }, { by: "installer" });
@@ -196,11 +196,11 @@ export async function prepareSession(deps, { capId, session, stack = [], require
     );
     if (!res.ok) {
       throw new Error(
-        `installer: post_install spawn failed â ${res.error.code}: ${res.error.message}`
+        `installer: post_install spawn failed — ${res.error.code}: ${res.error.message}`
       );
     }
     const pid = res.output.result.pid;
-    // v0.56.44 â poll until exit. shell.read caps wait_ms at 30s internally,
+    // v0.56.44 — poll until exit. shell.read caps wait_ms at 30s internally,
     // so long installs (cargo install, apt-get) returned exit_code:null after
     // 30s and got treated as killed. Poll in a loop until done or timeout.
     const _pollStart = Date.now();
@@ -222,7 +222,7 @@ export async function prepareSession(deps, { capId, session, stack = [], require
       }
     }
     if (!out) {
-      throw new Error("installer: post_install timed out after " + _postInstallTimeout + "ms â " + String(_accErr || _accOut).slice(-400));
+      throw new Error("installer: post_install timed out after " + _postInstallTimeout + "ms — " + String(_accErr || _accOut).slice(-400));
     }
     if (out.exit_code !== 0) {
       const _sig = out.signal ? (" signal=" + out.signal) : "";
@@ -230,15 +230,15 @@ export async function prepareSession(deps, { capId, session, stack = [], require
         ? "killed (likely timeout after " + _postInstallTimeout + "ms" + _sig + ")"
         : ("exited " + out.exit_code);
       throw new Error(
-        `installer: post_install ${_exitLabel} â ${String(out.stderr || "").slice(0, 400)}`
+        `installer: post_install ${_exitLabel} — ${String(out.stderr || "").slice(0, 400)}`
       );
     }
     steps.push({ step: "post_install", ok: true, cmd: requires.post_install });
     events.emit("installer.post_install_complete", { capId, session });
   }
 
-  // ââ dsh_plugin â install DSH plugins via the stable binary ââ
-  // v0.56.3 â uses /tmp/home/.dsh-cli/bin/dsh (fixed prefix). Handles
+  // ── dsh_plugin — install DSH plugins via the stable binary ──
+  // v0.56.3 — uses /tmp/home/.dsh-cli/bin/dsh (fixed prefix). Handles
   // allowBuilds and minimumReleaseAge silent-failure classes explicitly.
   if (requires.dsh_plugin) {
     const _raw = requires.dsh_plugin;
@@ -256,7 +256,7 @@ export async function prepareSession(deps, { capId, session, stack = [], require
           capId, spec: _spec, profile: _profile,
           reason: _r.reason, detail: _r.detail, retried: _r.retried,
         });
-        throw new Error(`installer: dsh_plugin "${_spec}" failed â ${_r.reason}${_r.detail ? ": " + String(_r.detail).slice(0, 300) : ""}`);
+        throw new Error(`installer: dsh_plugin "${_spec}" failed — ${_r.reason}${_r.detail ? ": " + String(_r.detail).slice(0, 300) : ""}`);
       }
       steps.push({ step: "dsh_plugin", ok: true, spec: _spec, profile: _profile, reason: _r.reason, retried: _r.retried || false });
       events.emit("installer.dsh_plugin_complete", {

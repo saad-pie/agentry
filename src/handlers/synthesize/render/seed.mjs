@@ -1,5 +1,5 @@
 // agentry/src/handlers/synthesize/render/seed.mjs
-// v0.53.3 â extracted from agentry.synthesize.mjs.
+// v0.53.3 — extracted from agentry.synthesize.mjs.
 
 export function renderSeed(spec, handlerPath) {
   const { capability } = spec;
@@ -32,7 +32,7 @@ export function renderSeed(spec, handlerPath) {
   };
 }
 
-// v0.23.1 â repair raw control characters inside JSON string literals.
+// v0.23.1 — repair raw control characters inside JSON string literals.
 // LLMs sometimes emit SKILL.md bodies with literal newlines inside a
 // JSON string value; strict JSON.parse rejects that. Walk the text,
 // track string boundaries, escape only inside strings.
