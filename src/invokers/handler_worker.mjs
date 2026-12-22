@@ -86,6 +86,45 @@ input.on("line", line => {
 });
 `;
 
+export function validateWorkerRequirements(capability, graph) {
+  const allowed = validateWorkerRequirements(capability, context.graph);
+  if (!graph || typeof graph.getCapability !== "function") {
+    throw workerError("HANDLER_CONTEXT_INVALID", "generated-handler dependency validation requires the capability graph");
+  }
+  const visited = new Set();
+  const visit = current => {
+    if (!current || typeof current.id !== "string" || visited.has(current.id)) return;
+    visited.add(current.id);
+    const requires = current.requires && typeof current.requires === "object" ? current.requires : {};
+    for (const [key, value] of Object.entries(requires)) {
+      if (key === "capability" || key === "post_install_timeout_ms") continue;
+      const nonempty = Array.isArray(value) ? value.length > 0
+        : typeof value === "string" ? value.length > 0
+        : value !== null && value !== undefined && value !== false;
+      if (nonempty) {
+        throw workerError("HANDLER_DEPENDENCY_UNSUPPORTED", "generated handlers cannot install or execute host-level dependencies: " + key);
+      }
+    }
+    for (const innerId of Array.isArray(requires.capability) ? requires.capability : []) {
+      if (!WORKER_CAPABILITIES.has(innerId)) {
+        throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested an unsupported capability: " + innerId);
+      }
+      const inner = graph.getCapability(innerId);
+      if (!inner) {
+        const error = workerError("COMPOSED_DEPENDENCY_MISSING", "generated handler dependency is missing: " + innerId);
+        error.phase = "composed_dep_missing";
+        error.missing_capability_id = innerId;
+        error.outer_capability_id = current.id;
+        throw error;
+      }
+      validateWorkerCapabilityGrants(inner);
+      visit(inner);
+    }
+  };
+  visit(capability);
+  return allowed;
+}
+
 export function validateWorkerCapabilityGrants(capability) {
   const declared = capability?.requires?.capability;
   if (!Array.isArray(declared) || declared.length > 64

@@ -222,6 +222,8 @@ export default async function agentryTrial(input, ctx) {
 
   // ── 2. Prepare session ──
   try {
+    const { validateWorkerRequirements } = await import("../invokers/handler_worker.mjs");
+    validateWorkerRequirements(trialNode, graph);
     const { prepareSession } = await import("../runtime/installer.mjs");
     const prep = await prepareSession(ctx, { capId: capability_id, session: trialSession });
     events.emit("trial.prepared", { capability_id, session: trialSession, prep });

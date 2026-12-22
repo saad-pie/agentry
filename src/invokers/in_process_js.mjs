@@ -10,7 +10,7 @@
 import { errors } from "../errors.mjs";
 import { registerInvoker } from "../invoke.mjs";
 import { handlerIsolationError } from "./handler_policy.mjs";
-import { runGeneratedHandler } from "./handler_worker.mjs";
+import { runGeneratedHandler, validateWorkerRequirements } from "./handler_worker.mjs";
 
 /**
  * A handler is: async (input, ctx) → { output, cost? } | throws
@@ -40,6 +40,7 @@ export async function loadHandlerFromFile(id, filePath) {
 async function inProcessJsInvoker(cap, input, context) {
   const handlerId = cap.handler || cap.id;
   let fn = HANDLERS.get(handlerId);
+  let generatedHandler = false;
 
   // ── BATCH 14: lazy handler load ──────────────────────────────
   // Synthesized handlers are written to disk by one process (the
@@ -49,6 +50,7 @@ async function inProcessJsInvoker(cap, input, context) {
   // `handler_file` pointer, load it on first miss and cache it.
   // After the first invoke, this is a plain map lookup.
   if (!fn && typeof cap.handler_file === "string" && cap.handler_file.length > 0) {
+    generatedHandler = true;
     context.events?.emit("invoker.handler_worker_started", {
       capability_id: cap.id,
       handler_id: handlerId,
@@ -87,12 +89,28 @@ async function inProcessJsInvoker(cap, input, context) {
   // is cheap after the first call. Makes "capability self-contained"
   // true for seeds too, not just for synthesized handlers whose
   // template already bakes the call in.
-  if (cap.requires && typeof cap.requires === "object") {
+  if (generatedHandler) {
+    try {
+      validateWorkerRequirements(cap, context.graph);
+    } catch (e) {
+      context.events?.emit("invoker.generated_dependency_rejected", {
+        capability_id: cap.id,
+        error_code: e.code || "HANDLER_DEPENDENCY_UNSUPPORTED",
+        error: e.message,
+      });
+      throw errors.invokerFailed(cap.invoked_via, e, {
+        capability_id: cap.id,
+        phase: "generated_dependency_validation",
+        cause_code: e.code || "HANDLER_DEPENDENCY_UNSUPPORTED",
+      });
+    }
+  } else if (cap.requires && typeof cap.requires === "object") {
     const hasAny =
       (Array.isArray(cap.requires.npm) && cap.requires.npm.length > 0) ||
       (Array.isArray(cap.requires.pip) && cap.requires.pip.length > 0) ||
       (typeof cap.requires.post_install === "string" && cap.requires.post_install.length > 0) ||
-      (Array.isArray(cap.requires.capability) && cap.requires.capability.length > 0);
+      (Array.isArray(cap.requires.capability) && cap.requires.capability.length > 0) ||
+      Boolean(cap.requires.dsh_plugin);
     if (hasAny) {
       const prepSession = input?.session || (cap.id + "-default");
       try {
@@ -115,6 +133,7 @@ async function inProcessJsInvoker(cap, input, context) {
         throw errors.invokerFailed(cap.invoked_via, e, {
           capability_id: cap.id,
           phase: "prepareSession",
+          cause_code: e.code || null,
         });
       }
     }

