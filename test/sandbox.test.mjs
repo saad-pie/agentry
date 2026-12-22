@@ -123,3 +123,20 @@ test("sandbox temporary storage is stable, private and outside the writable work
   assert.notEqual(first, join(root, ".tmp"));
   assert.equal(statSync(first).mode & 0o777, 0o700);
 });
+
+test("sandbox rejects a symlink configured as the bubblewrap executable", t => {
+  const { root, sessionRoot } = setup(t);
+  const link = join(root, "bwrap-link");
+  symlinkSync("/bin/true", link);
+  const previous = process.env.AGENTRY_BWRAP_PATH;
+  process.env.AGENTRY_BWRAP_PATH = link;
+  try {
+    assert.throws(
+      () => buildSandboxInvocation({ cmd: "/usr/bin/true", sessionRoot }),
+      error => error.code === "CONFIG_INVALID"
+    );
+  } finally {
+    if (previous === undefined) delete process.env.AGENTRY_BWRAP_PATH;
+    else process.env.AGENTRY_BWRAP_PATH = previous;
+  }
+});

@@ -36,7 +36,11 @@ function runtimePath() {
     if (!isAbsolute(configured) || !existsSync(configured)) {
       throw sandboxError("CONFIG_INVALID", "AGENTRY_BWRAP_PATH must point to an existing absolute executable");
     }
-    return configured;
+    const configuredStat = lstatSync(configured);
+    if (configuredStat.isSymbolicLink() || !configuredStat.isFile()) {
+      throw sandboxError("CONFIG_INVALID", "AGENTRY_BWRAP_PATH must be a regular non-symlink executable");
+    }
+    return realpathSync(configured);
   }
   for (const candidate of ["/usr/bin/bwrap", "/bin/bwrap"]) {
     if (existsSync(candidate)) return candidate;
