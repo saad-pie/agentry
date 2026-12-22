@@ -6,7 +6,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionStore } from "../src/kernel/sessions.mjs";
-import { fsRead, fsWrite, fsList } from "../src/kernel/fs.mjs";
+import { fsRead, fsWrite, fsList, fsMkdir, fsStat } from "../src/kernel/fs.mjs";
 
 function setup(t) {
   const root = mkdtempSync(join(tmpdir(), "agentry-kernel-fs-"));
@@ -18,9 +18,12 @@ function setup(t) {
 
 test("session filesystem supports descriptor-anchored nested reads, writes and lists", t => {
   const { sessions } = setup(t);
+  fsMkdir(sessions, { session: "fs-test", path: "nested" });
   const write = fsWrite(sessions, { session: "fs-test", path: "nested/deep/file.txt", content: "hello" });
   assert.equal(write.bytes_written, 5);
   assert.equal(fsRead(sessions, { session: "fs-test", path: "nested/deep/file.txt" }).content, "hello");
+  assert.equal(fsStat(sessions, { session: "fs-test", path: "nested/deep/file.txt" }).type, "file");
+  assert.equal(fsStat(sessions, { session: "fs-test", path: "nested/deep" }).type, "dir");
   const entries = fsList(sessions, { session: "fs-test", path: "nested/deep" }).entries;
   assert.deepEqual(entries.map(entry => entry.name), ["file.txt"]);
   assert.equal(entries[0].type, "file");
@@ -36,6 +39,10 @@ test("session filesystem refuses symlink files and parent directories", t => {
   symlinkSync(session.root, join(session.root, "parent-link"));
   assert.throws(
     () => fsRead(sessions, { session: "fs-test", path: "link.txt" }),
+    error => error.code === "SYMLINK_NOT_ALLOWED"
+  );
+  assert.throws(
+    () => fsStat(sessions, { session: "fs-test", path: "link.txt" }),
     error => error.code === "SYMLINK_NOT_ALLOWED"
   );
   assert.throws(
