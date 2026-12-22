@@ -216,7 +216,16 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
   o.push("const CAP_KIND = " + JSON.stringify(v1Cap.kind) + ";");
   o.push("const ACCEPTS = " + JSON.stringify(v1Cap.accepts || {}, null, 2) + ";");
   o.push("const PRODUCES = " + JSON.stringify(v1Cap.produces || {}, null, 2) + ";");
-  o.push("const REQUIRES = " + JSON.stringify(v1Cap.requires || {}, null, 2) + ";");
+  const baseRequires = v1Cap.requires || {};
+  const requires = {
+    ...baseRequires,
+    capability: Array.from(new Set([
+      ...(Array.isArray(baseRequires.capability) ? baseRequires.capability : []),
+      "agentry.os",
+      ...Object.values(spec.glue?.pre_invoke || {}).map(item => item?.capability).filter(Boolean),
+    ])),
+  };
+  o.push("const REQUIRES = " + JSON.stringify(requires, null, 2) + ";");
   o.push("const ENV_MAP = " + JSON.stringify((spec.glue && spec.glue.env_map) || {}, null, 2) + ";");
   o.push("const OUTPUT_MAP = " + JSON.stringify((spec.glue && spec.glue.output_map) || {}, null, 2) + ";");
   o.push("const RESULT_PARSE = " + JSON.stringify((spec.glue && spec.glue.result_parse) || "stdout_json") + ";");
@@ -229,8 +238,6 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
   o.push("");
   o.push("export async function accept(deps, opts = {}) {");
   o.push("  const session = opts.session || (CAP_ID + \"-accept-test\");");
-  o.push("  const { prepareSession } = await import(" + JSON.stringify(INSTALLER_PATH) + ");");
-  o.push("  await prepareSession(deps, { capId: CAP_ID, session });");
   o.push("  const probe = await run(" + JSON.stringify((spec.accept_spec && spec.accept_spec.input) || {}) + ", deps, { session });");
   o.push("  const out = probe.output || probe;");
   o.push("  if (out.status === \"awaiting_input\") throw new Error(\"accept: awaiting_input is not a trial pass\");");
@@ -239,8 +246,6 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
   o.push("");
   o.push("async function run(input, ctx, opts = {}) {");
   o.push("  const session = opts.session || input.session || (CAP_ID + \"-default\");");
-  o.push("  const { prepareSession } = await import(" + JSON.stringify(INSTALLER_PATH) + ");");
-  o.push("  await prepareSession(ctx, { capId: CAP_ID, session });");
   o.push("  await ctx.invoke(\"agentry.os\", { action: \"session.create\", id: session }, { tenant: \"local\", by: CAP_ID });");
   o.push("  const env = {};");
   o.push("  for (const [envKey, inputKey] of Object.entries(ENV_MAP)) {");
@@ -405,11 +410,20 @@ export default async function agentryMature(input, ctx) {
   const v2SeedPath = join(SEEDS_DIR, v2Id + ".json");
   mkdirSync(HANDLERS_DIR, { recursive: true });
   mkdirSync(SEEDS_DIR, { recursive: true });
-  writeFileSync(v2HandlerPath, renderV2Handler({ v2Id, v1Cap: cap, spec: v2Spec }));
+  const v2Requires = {
+    ...(cap.requires || {}),
+    capability: Array.from(new Set([
+      ...(Array.isArray(cap.requires?.capability) ? cap.requires.capability : []),
+      "agentry.os",
+      ...Object.values(v2Spec.glue?.pre_invoke || {}).map(item => item?.capability).filter(Boolean),
+    ])),
+  };
+  const v2Capability = { ...cap, requires: v2Requires };
+  writeFileSync(v2HandlerPath, renderV2Handler({ v2Id, v1Cap: v2Capability, spec: v2Spec }));
   const v2Seed = {
     id: v2Id, kind: cap.kind, invoked_via: "invoker.in_process_js",
     handler: v2Id, handler_file: v2HandlerPath,
-    accepts: cap.accepts, produces: cap.produces, requires: cap.requires,
+    accepts: cap.accepts, produces: cap.produces, requires: v2Requires,
     plan: v2Plan, accept_spec: { input: probeIn },
     kernel_language: v2Spec.kernel_language,
     glue: v2Spec.glue,
