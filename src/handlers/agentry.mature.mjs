@@ -222,6 +222,7 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
     capability: Array.from(new Set([
       ...(Array.isArray(baseRequires.capability) ? baseRequires.capability : []),
       "agentry.os",
+      ...(v1Cap.kind === "agent_skill" ? ["llm.openai_compat"] : []),
       ...Object.values(spec.glue?.pre_invoke || {}).map(item => item?.capability).filter(Boolean),
     ])),
   };

@@ -214,6 +214,7 @@ export default async function agentryBuildFromPlan(input, ctx) {
         capability: Array.from(new Set([
           ...(Array.isArray(plan_spec.requires?.capability) ? plan_spec.requires.capability : []),
           "agentry.os",
+          ...(plan_spec.kind === "agent_skill" ? ["llm.openai_compat"] : []),
           ...Object.values(plan_spec.glue?.pre_invoke || {}).map(item => item?.capability).filter(Boolean),
         ])),
       },

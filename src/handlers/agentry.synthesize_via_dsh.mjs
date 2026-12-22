@@ -119,6 +119,7 @@ function renderHandler(spec, capability_id) {
     post_install: null,
     capability: Array.from(new Set([
       "agentry.os",
+      ...(spec.kind === "agent_skill" ? ["llm.openai_compat"] : []),
       ..._composedCaps,
       ...Object.values(_preInvoke).map(item => item?.capability).filter(Boolean),
     ])),

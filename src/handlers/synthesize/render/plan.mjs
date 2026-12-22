@@ -169,7 +169,7 @@ export function renderHandler(spec) {
   out.push("const CAP_KIND = " + JSON.stringify(capability.kind) + ";");
   out.push("const ACCEPTS = " + JSON.stringify(capability.accepts || {}, null, 2) + ";");
   out.push("const PRODUCES = " + JSON.stringify(capability.produces || {}, null, 2) + ";");
-  out.push("const REQUIRES = " + JSON.stringify({ ...(capability.requires || {}), capability: Array.from(new Set([...(Array.isArray(capability.requires?.capability) ? capability.requires.capability : []), "agentry.os", ...Object.values(glue.pre_invoke || {}).map(item => item?.capability).filter(Boolean)])) }, null, 2) + ";");
+  out.push("const REQUIRES = " + JSON.stringify({ ...(capability.requires || {}), capability: Array.from(new Set([...(Array.isArray(capability.requires?.capability) ? capability.requires.capability : []), "agentry.os", ...(capability.kind === "agent_skill" ? ["llm.openai_compat"] : []), ...Object.values(glue.pre_invoke || {}).map(item => item?.capability).filter(Boolean)])) }, null, 2) + ";");
   out.push("const ENV_MAP = " + JSON.stringify(glue.env_map || {}, null, 2) + ";");
   out.push("const PRE_INVOKE = " + JSON.stringify(glue.pre_invoke || {}, null, 2) + ";");
   out.push("const OUTPUT_MAP = " + JSON.stringify(glue.output_map || {}, null, 2) + ";");
