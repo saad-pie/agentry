@@ -32,8 +32,8 @@ export default async function agentryTrial(input, ctx) {
 
   // Never import synthesized code into the trusted Agentry process. Trials
   // stay fail-closed until the isolated handler executor is installed.
-  if (typeof ctx.executeIsolatedHandler !== "function") {
-    const error = new Error("HANDLER_ISOLATION_UNAVAILABLE: generated handler trials require the isolated executor");
+  {
+    const error = new Error("HANDLER_ISOLATION_UNAVAILABLE: generated handler trials are disabled until the isolated executor is installed");
     error.code = "HANDLER_ISOLATION_UNAVAILABLE";
     ctx.events?.emit("trial.isolation_unavailable", { capability_id, handler_path, error_code: error.code });
     return {
