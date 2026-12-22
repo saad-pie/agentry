@@ -36,7 +36,7 @@
 import { recordGap } from "./agentry.capability_gap.mjs";
 import { supportFor, synthesizableSources, unsynthesizableSources } from "../adapters/_synthesis_support.mjs";
 
-// v0.56.45 â AnyRouter primary (large ctx, free). Groq fallback.
+// v0.56.45 — AnyRouter primary (large ctx, free). Groq fallback.
 const PROVIDER = process.env.AGENTRY_DEEP_PROVIDER || "groq";
 const MODEL = process.env.AGENTRY_DEEP_MODEL || "openai/gpt-oss-120b";
 const FALLBACK_PROVIDER = process.env.AGENTRY_DEEP_FALLBACK_PROVIDER || "groq";
@@ -44,7 +44,7 @@ const FALLBACK_MODEL = process.env.AGENTRY_DEEP_FALLBACK_MODEL || "qwen/qwen3.8-
 const MAX_TURNS = Number(process.env.AGENTRY_DEEP_MAX_TURNS || "5");
 const MAX_TOOL_CALLS_PER_TURN = 4;
 
-// v0.32.0 â repair uses a larger-context model by default. Groq's 8K
+// v0.32.0 — repair uses a larger-context model by default. Groq's 8K
 // TPM is overrun by handler code + spec + error in a single input;
 // Gemini 2.5 flash takes it comfortably. Overridable per env.
 const REPAIR_PROVIDER = process.env.AGENTRY_REPAIR_PROVIDER || "google";
@@ -147,7 +147,7 @@ function systemPrompt(graph) {
     "    (most to least reliable for our pipeline):\n" +
     "      agentskills_code > npm > pypi > crates > gomod > github > clawhub > web\n" +
     "\n" +
-    "    CRITICAL â synthesis support boundary:\n" +
+    "    CRITICAL — synthesis support boundary:\n" +
     "    Sources that CANNOT be synthesized (no runtime kernel, roadmap only):\n" +
     "      " + unsynthesizableSources().join(", ") + "\n" +
     "    If a candidate from one of those sources looks perfect, do NOT pick it.\n" +
@@ -388,7 +388,7 @@ async function executeTool(ctx, call) {
   }
 }
 
-// ââ v0.32.0 â repair mode helpers ââââââââââââââââââââââââââââââ
+// ── v0.32.0 — repair mode helpers ──────────────────────────────
 // Disjoint from the reasoning path. Different output contract, different
 // model default, different prompt. Does not touch tools, does not touch
 // graph state, does not write gaps.
@@ -396,23 +396,23 @@ async function executeTool(ctx, call) {
 function repairSystemPrompt() {
   return "You are agentry's repair engineer. A synthesized handler failed trial.\n\n" +
     "Return exactly one of four decisions.\n\n" +
-    "REWRITE_HANDLER â the failure is a fixable bug:\n" +
+    "REWRITE_HANDLER — the failure is a fixable bug:\n" +
     "  * wrong API call shape\n" +
     "  * wrong arg order or missing arg\n" +
     "  * wrong module import name (e.g. 'pdf-lib' vs 'pdf-lib/cjs')\n" +
     "  * logic error (wrong variable, wrong loop bound, wrong cast)\n" +
     "  * missing null check, unhandled error path, wrong JSON shape on emit\n" +
     "  Return the FULL corrected handler in patched_handler_code.\n\n" +
-    "DIFFERENT_CANDIDATE â the library/tool itself is wrong:\n" +
+    "DIFFERENT_CANDIDATE — the library/tool itself is wrong:\n" +
     "  * needs a remote API or credentials\n" +
     "  * needs a runtime we don't have (GPU, browser, wasm)\n" +
     "  * output shape is fundamentally incompatible with what the spec wants\n" +
     "  * the fix would require a DIFFERENT npm/pip/crates dependency\n" +
-    "  (Do NOT return rewrite_handler if the fix requires changing deps â\n" +
+    "  (Do NOT return rewrite_handler if the fix requires changing deps —\n" +
     "   trial installs deps from the seed file BEFORE importing your code;\n" +
     "   a dep change won't take effect and the retrial will fail identically.)\n\n" +
-    "UNSOLVABLE â no candidate from this source could satisfy the spec.\n\n" +
-    "NONE â no clear repair path; err toward this when uncertain.\n\n" +
+    "UNSOLVABLE — no candidate from this source could satisfy the spec.\n\n" +
+    "NONE — no clear repair path; err toward this when uncertain.\n\n" +
     "PRESERVATION RULES for rewrite_handler (violating these guarantees retrial failure):\n" +
     "  * Preserve ALL THREE exports exactly:\n" +
     "      export const capability = {...}\n" +
@@ -421,8 +421,8 @@ function repairSystemPrompt() {
     "  * Preserve every top-level const declaration (CAP_ID, ACCEPTS, PRODUCES,\n" +
     "    REQUIRES, ENV_MAP, PRE_INVOKE, OUTPUT_MAP, RESULT_PARSE, KERNEL_ACTION,\n" +
     "    KERNEL_SCRIPT / SKILL_BODY / LLM_*, REQUIRES). Do not delete any.\n" +
-    "  * Preserve the prepareSession call â installer wiring must survive.\n" +
-    "  * Preserve the artifact_magic verification block â Phase 1 honesty\n" +
+    "  * Preserve the prepareSession call — installer wiring must survive.\n" +
+    "  * Preserve the artifact_magic verification block — Phase 1 honesty\n" +
     "    invariant. If the original handler checks magic bytes, the repaired\n" +
     "    one must too.\n" +
     "  * Change ONLY the code inside functions and the KERNEL_SCRIPT body\n" +
@@ -443,7 +443,7 @@ function repairSystemPrompt() {
     "- Prefer rewrite_handler when the failure names a specific API/arg/import/logic bug.\n" +
     "- Use different_candidate only when the whole library is unfit.\n" +
     "- Do NOT invent API surface. If you are unsure how the library's API works,\n" +
-    "  return 'none' rather than guessing â guessing guarantees another failure.\n" +
+    "  return 'none' rather than guessing — guessing guarantees another failure.\n" +
     "- Do not include ``` fences inside patched_handler_code.\n" +
     "- Output only the JSON object as your final message.";
 }
@@ -482,13 +482,13 @@ function stripFences(code) {
 export default async function agentryReasonDeep(input, ctx) {
   const { failure, intent, workspace_id, session_id, repair_context } = input || {};
 
-  // ââ v0.32.0 â repair mode branch ââ
+  // ── v0.32.0 — repair mode branch ──
   // Separate from the reasoning path entirely. No tools, no graph
   // state, no gap recording. Different model default (large context).
   if (repair_context) {
     if (typeof ctx.invoke !== "function") throw new Error("agentry.reason.deep requires ctx.invoke");
     const repairStarted = Date.now();
-    // v0.32.3 â repair generates a full patched handler (up to ~8KB,
+    // v0.32.3 — repair generates a full patched handler (up to ~8KB,
     // ~2000 tokens) on top of processing the failing handler + spec in
     // the input. The default 30s timeout in llm.openai_compat aborts at
     // ~half the budget gemini-flash needs through the antigravity proxy.
@@ -535,7 +535,7 @@ export default async function agentryReasonDeep(input, ctx) {
       cost: { time_ms: Date.now() - repairStarted, http_calls: 1 },
     };
   }
-  // ââ end repair mode ââ
+  // ── end repair mode ──
 
   if (!failure && !intent) throw new Error("agentry.reason.deep requires failure or intent");
   if (typeof ctx.invoke !== "function") throw new Error("agentry.reason.deep requires ctx.invoke");
@@ -555,7 +555,7 @@ export default async function agentryReasonDeep(input, ctx) {
   if (FALLBACK_MODEL && (FALLBACK_MODEL !== MODEL || FALLBACK_PROVIDER !== PROVIDER)) {
     modelChain.push({ provider: FALLBACK_PROVIDER, model: FALLBACK_MODEL });
   }
-  // v0.60.0-phase2.1 â Coarena last resort (tool loop; would burn rpm).
+  // v0.60.0-phase2.1 — Coarena last resort (tool loop; would burn rpm).
   modelChain.push({ provider: "coarena", model: "claude-haiku-5-5" });
 
   outer:
@@ -671,7 +671,7 @@ export default async function agentryReasonDeep(input, ctx) {
 
   const rawMissing = parsed.missing;
 
-  // v0.31.9 â deterministic kind from wanted_id prefix. The LLM's
+  // v0.31.9 — deterministic kind from wanted_id prefix. The LLM's
   // kind enum (bua|cua|mua|memory|tool|notify|web|harness|unknown) is
   // undefined in the prompt, so it guesses. img2pdf got "cua" because
   // "image" pattern-matched "computer use" -> getShape("cua") returned

@@ -28,8 +28,8 @@ import { randomBytes } from "node:crypto";
 import { link, RELATIONS } from "../graph/edges.mjs";
 import { isSynthesizable, supportFor } from "../adapters/_synthesis_support.mjs";
 
-// v0.56.45 â AnyRouter primary
-// v0.60.0-phase2.1 â Coarena primary (Opus). No user content in prompt.
+// v0.56.45 — AnyRouter primary
+// v0.60.0-phase2.1 — Coarena primary (Opus). No user content in prompt.
 const MODEL_CHAIN = [
   { provider: "coarena", model: "claude-opus-5-5" },
   { provider: "groq", model: "openai/gpt-oss-120b" },
@@ -46,8 +46,8 @@ function systemPrompt() {
   return `You are a capability reviewer for an autonomous agent.
 
 You will be given:
-1. A "gap" â something the agent tried to do and could not.
-2. A list of "candidates" â each is either:
+1. A "gap" — something the agent tried to do and could not.
+2. A list of "candidates" — each is either:
    - kind "repo":       a GitHub repository with stars, language,
                         pushed_at, license.
    - kind "web_result": a web search result with title, url,
@@ -85,7 +85,7 @@ Rules:
 - Return every input candidate exactly once, in the same order.`;
 }
 
-// v0.23.8 â rank candidates by installable prefix.
+// v0.23.8 — rank candidates by installable prefix.
 // Discovery returns 200+ candidates from all 14 adapters. Sending all to
 // the LLM blows context (proposal.created with candidates:207, model_used:null
 // because every LLM call failed). Cap to top 15 installable-first.
@@ -97,10 +97,10 @@ const PREFIX_RANK = {
 };
 
 export function rankCandidates(candidates, intent) {
-  // v0.24.3 â skip type-only packages before scoring.
-  // v0.52.11 â also skip browser-only packages (-wasm, worker). Those need
+  // v0.24.3 — skip type-only packages before scoring.
+  // v0.52.11 — also skip browser-only packages (-wasm, worker). Those need
   // Worker/WebAssembly globals Node doesn't provide; trial always fails.
-  // v0.56.44 â direction-aware ranking
+  // v0.56.44 — direction-aware ranking
   const _targetWord = (() => {
     const _h = String(intent || "").toLowerCase();
     const _m = _h.match(/(?:to|into|as)\s+([a-z][a-z0-9]{2,15})\b/);
@@ -119,7 +119,7 @@ export function rankCandidates(candidates, intent) {
     }
     const stars = Number(c.stars) || 0;
     const _synth = isSynthesizable(c);
-    // v0.29.1 â synthesizable candidates rank above unsynthesizable at every
+    // v0.29.1 — synthesizable candidates rank above unsynthesizable at every
     // prefix level. A crates candidate with 1000 stars still loses to any
     // synthesizable candidate. Prevents stall on unbuildable sources.
     let _bonus = 0;
@@ -130,7 +130,7 @@ export function rankCandidates(candidates, intent) {
     }
     const _desc = String(c.description || "");
     if (_desc && _READER_ONLY.test(_desc) && !_WRITER_WORD.test(_desc)) _bonus -= 30;
-    // v0.56.54 â SKILL.md is natural-language instructions, not concrete code.
+    // v0.56.54 — SKILL.md is natural-language instructions, not concrete code.
     // Penalize for converter intents so packages win.
     const _idLower = id.toLowerCase();
     const _intentLower = String(intent || "").toLowerCase();
@@ -149,12 +149,12 @@ export function rankCandidates(candidates, intent) {
   return scored.map(x => x.c);
 }
 
-// v0.56.45 â raise 15 -> 30. 15-cap silently pruned crates/gomod/maven/nuget.
+// v0.56.45 — raise 15 -> 30. 15-cap silently pruned crates/gomod/maven/nuget.
 // 30 candidates x ~200 tokens = 6K input, still safe under groq's 8K TPM if
 // fallback triggers. AnyRouter's 1M context handles it trivially.
 const MAX_LLM_CANDIDATES = 30;
 
-// v0.24.3 â filter type-only packages (@types/*, types-*) before ranking.
+// v0.24.3 — filter type-only packages (@types/*, types-*) before ranking.
 // They have no runtime code, only .d.ts files, so synthesis produces a
 // handler that "passes" trial against an empty implementation. This bit
 // us when types_react-native-pdf-lib got adopted as a capability.
@@ -167,7 +167,7 @@ function isTypeOnlyPackage(id) {
   return false;
 }
 
-// v0.52.11 â browser-only packages. Contain Web Worker or WebAssembly
+// v0.52.11 — browser-only packages. Contain Web Worker or WebAssembly
 // APIs that Node doesn't provide (no Worker global, no browser wasm loader).
 // Trial fails with `Worker is not defined` on every attempt. Reject before
 // the LLM sees them, or before fallbackPicks.
@@ -222,7 +222,7 @@ function parseProposalJSON(text) {
 
 function fallbackProposal(gap, candidates) {
   const ranked = rankCandidates(candidates, gap.wanted_description || gap.wanted_id || "");
-  // v0.52.11 â filter by isSynthesizable before auto-pick. Prior version chose
+  // v0.52.11 — filter by isSynthesizable before auto-pick. Prior version chose
   // via PREFIX_RANK alone, which still qualified hermes_atlas (rank 80) even
   // after isSynthesizable was marked false. Result: fallback picked a skill
   // candidate that always threw skill_body_missing.
@@ -241,7 +241,7 @@ function fallbackProposal(gap, candidates) {
       risks: [],
     })),
     recommended_id: installable?.id || null,
-    summary: `Found ${candidates.length} candidate(s) for gap "${gap.wanted_kind || gap.id}". LLM analysis unavailable â ` +
+    summary: `Found ${candidates.length} candidate(s) for gap "${gap.wanted_kind || gap.id}". LLM analysis unavailable — ` +
              (installable
                ? `auto-picking installable candidate "${installable.id}" for trial (trial will verify).`
                : "sending raw candidates for review."),
@@ -305,15 +305,15 @@ function approvalTemplates() {
   };
 }
 
-// v0.51.0 â always auto-decide. The approval gate is gone. Every proposal
+// v0.51.0 — always auto-decide. The approval gate is gone. Every proposal
 // is written in state "decided" with the reasoner's recommended candidate
-// pre-approved. Trial is the safety net â a bad pick fails synth or trial,
+// pre-approved. Trial is the safety net — a bad pick fails synth or trial,
 // candidate marked failed, gap stays open, next tick retries. The user
 // gets one notification per adoption attempt with candidates + outcome.
 //
 // If the LLM returned no viable candidate (recommended_id null), the
 // proposal is still "decided" but with empty decisions. adopt() then
-// writes it as rejected without an attempt, and skips the email â no
+// writes it as rejected without an attempt, and skips the email — no
 // notification for "nothing found" gaps, only for actual attempts.
 function buildDecisions(analysis) {
   if (!analysis || !analysis.recommended_id) return { recommended: null, decisions: {} };
@@ -321,9 +321,9 @@ function buildDecisions(analysis) {
   const rec = candidates.find(c => c.id === analysis.recommended_id);
   if (!rec) return { recommended: null, decisions: {} };
 
-  // v0.56.56 â approve top N, not just top 1. Adopt iterates only over approved
+  // v0.56.56 — approve top N, not just top 1. Adopt iterates only over approved
   // candidates. Approving 1 candidate means if it fails trial, adopt gives up.
-  // The trace showed "82 candidates considered, 1 adopted attempt, fail" â because
+  // The trace showed "82 candidates considered, 1 adopted attempt, fail" — because
   // decisions only had 1 entry. This makes adopt try up to 5 candidates before
   // giving up.
   const decisions = {
@@ -362,12 +362,12 @@ function renderEmail({ gap, analysis, perCandidateTokens, approveBase }) {
   lines.push("");
   lines.push(analysis.summary || "(no summary)");
   lines.push("");
-  lines.push("âââ Candidates âââ");
+  lines.push("─── Candidates ───");
   lines.push("");
 
   for (const c of analysis.candidates) {
     const raw = (gap._candidatesById && gap._candidatesById[c.id]) || {};
-    lines.push(`â¢ ${c.id}`);
+    lines.push(`• ${c.id}`);
     if (raw.kind)     lines.push(`  kind: ${raw.kind}`);
     if (raw.name && raw.name !== c.id) lines.push(`  name: ${raw.name}`);
     if (raw.url)      lines.push(`  url:  ${raw.url}`);
@@ -399,7 +399,7 @@ export default async function agentryProposal(input, ctx) {
     throw new Error("agentry.proposal requires non-empty candidates array");
   }
   if (typeof ctx.invoke !== "function") {
-    throw new Error("agentry.proposal requires ctx.invoke â was it invoked through the runtime?");
+    throw new Error("agentry.proposal requires ctx.invoke — was it invoked through the runtime?");
   }
 
   // Dedupe: at most one open proposal per gap.
@@ -431,7 +431,7 @@ export default async function agentryProposal(input, ctx) {
     };
   }
 
-  // v0.29.1 â if every candidate comes from a search-only source, reject
+  // v0.29.1 — if every candidate comes from a search-only source, reject
   // the proposal early. Prevents wasting 5-10s on a synthesis attempt for a
   // candidate that has no runtime kernel. Reasoner will retry with a
   // different query on the next gap tick.
@@ -477,7 +477,7 @@ export default async function agentryProposal(input, ctx) {
   gap._candidatesById = candidatesById;
   gap._proposalId = proposalId;
 
-  // v0.51.0 â always auto-decide. Every proposal goes to state "decided".
+  // v0.51.0 — always auto-decide. Every proposal goes to state "decided".
   const { recommended: chosen, decisions: proposalDecisions } = buildDecisions(analysis);
   const now = Date.now();
 
@@ -531,7 +531,7 @@ export default async function agentryProposal(input, ctx) {
     auto_approved: Boolean(chosen),
   });
 
-  // v0.51.0 â no notification from proposal. adopt() sends the single
+  // v0.51.0 — no notification from proposal. adopt() sends the single
   // notification per decision (candidates + chosen + outcome). Prior
   // version sent a "pending" email that never got actioned.
   const notified = false;
