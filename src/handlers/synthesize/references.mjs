@@ -4,9 +4,10 @@
 // model copies the working pattern (await import, env vars, stdout JSON) instead
 // of inventing its own from npm READMEs (which are often CJS).
 
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { HANDLERS_DIR, SEEDS_DIR } from "./config.mjs";
+import { readPrivateFile } from "../../util/private_file.mjs";
 
 function tokenize(s) {
   return String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length > 2);
@@ -25,20 +26,19 @@ function score(c, tokens, kind) {
 }
 
 export function pickReferenceHandlers(intent, kind, max = 2) {
-  if (!existsSync(SEEDS_DIR)) return [];
+  try { const st = lstatSync(SEEDS_DIR); if (st.isSymbolicLink() || !st.isDirectory()) return []; } catch { return []; }
   let files = [];
   try { files = readdirSync(SEEDS_DIR).filter(f => f.endsWith(".json")); } catch { return []; }
   const candidates = [];
   for (const f of files) {
     let seed;
-    try { seed = JSON.parse(readFileSync(join(SEEDS_DIR, f), "utf8")); } catch { continue; }
+    try { seed = JSON.parse(readPrivateFile(join(SEEDS_DIR, f), { rootDirectory: SEEDS_DIR, maxBytes: 2 * 1024 * 1024 })); } catch { continue; }
     if (!seed.id || !seed.handler_file) continue;
     // v0.60.0-phase2 — accept all synthesized sources.
     const _srcSource = String(seed.source || "");
     if (!/^(dsh_synth:|synthesized:|matured:)/.test(_srcSource)) continue;
-    if (!existsSync(seed.handler_file)) continue;
     let _src = "";
-    try { _src = readFileSync(seed.handler_file, "utf8"); } catch { continue; }
+    try { _src = readPrivateFile(seed.handler_file, { rootDirectory: HANDLERS_DIR, maxBytes: 1024 * 1024 }); } catch { continue; }
     // v0.56.38 — kernel-string-aware globalThis check
     const _bodyNoKernel = _src.replace(/const KERNEL_SCRIPT = "(?:[^"\\]|\\.)*";/g, "");
     if (_bodyNoKernel.includes("globalThis.")) continue;
@@ -52,6 +52,7 @@ export function pickReferenceHandlers(intent, kind, max = 2) {
   }
   const tokens = tokenize(intent);
   if (tokens.length === 0) return [];
+  max = Math.max(0, Math.min(10, Number(max) || 2));
   const scored = candidates.map(c => ({
     c, s: score(c, tokens, kind),
     real: tokens.some(t => tokenize(c.id).includes(t) || tokenize(c.accepts.join(" ")).includes(t)),
@@ -61,16 +62,14 @@ export function pickReferenceHandlers(intent, kind, max = 2) {
   for (const { c } of scored) {
     if (picked.length >= max) break;
     try {
-      let src = readFileSync(c.handler_file, "utf8");
+      let src = readPrivateFile(c.handler_file, { rootDirectory: HANDLERS_DIR, maxBytes: 1024 * 1024 });
       const lines = src.split("\n");
       if (lines.length > 140) src = lines.slice(0, 140).join("\n") + "\n// ... (truncated)";
       let reqNpm = [];
       try {
         const seedPath = join(SEEDS_DIR, c.filename.replace(/\.mjs$/, ".json"));
-        if (existsSync(seedPath)) {
-          const seedData = JSON.parse(readFileSync(seedPath, "utf8"));
-          reqNpm = (seedData.requires && Array.isArray(seedData.requires.npm)) ? seedData.requires.npm : [];
-        }
+        const seedData = JSON.parse(readPrivateFile(seedPath, { rootDirectory: SEEDS_DIR, maxBytes: 2 * 1024 * 1024 }));
+        reqNpm = (seedData.requires && Array.isArray(seedData.requires.npm)) ? seedData.requires.npm : [];
       } catch {}
       picked.push({ id: c.id, filename: c.filename, kind: c.kind,
         accepts: c.accepts, produces: c.produces, requires_npm: reqNpm, source: src });

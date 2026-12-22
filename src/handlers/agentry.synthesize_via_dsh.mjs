@@ -21,7 +21,7 @@
 
 import { unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { ensurePrivateDirectory, writePrivateFile } from "../util/private_file.mjs";
+import { ensurePrivateDirectory, readPrivateFile, writePrivateFile } from "../util/private_file.mjs";
 import { spawnSync } from "node:child_process";
 import { isBuiltin } from "node:module";
 import { extractJson } from "./synthesize/validate/json.mjs";
@@ -802,9 +802,12 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
     };
     // v0.56.34 — attach handler source + event timeline for enriched email
     try {
-      const _fsTrace = await import("node:fs");
-      if (_fsTrace.existsSync(handlerPath)) {
-        _tracePayload.handler_source_preview = _fsTrace.readFileSync(handlerPath, "utf8");
+      try {
+        _tracePayload.handler_source_preview = readPrivateFile(handlerPath, {
+          rootDirectory: HANDLERS_DIR, maxBytes: 64 * 1024,
+        });
+      } catch (error) {
+        if (error.code !== "FILE_NOT_FOUND") throw error;
       }
       const _all = events.all();
       const _tStart = started - 2000;
