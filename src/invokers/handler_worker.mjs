@@ -356,7 +356,7 @@ function stageTrustedSkillRunner(stageDir, stageDirFd) {
   const sourceFd = openSync(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const opened = fstatSync(sourceFd);
-    if (!opened.isFile() || opened.size > MAX_HANDLER_BYTES
+    if (!opened.isFile() || opened.nlink > 1 || opened.size > MAX_HANDLER_BYTES
         || opened.dev !== sourceStat.dev || opened.ino !== sourceStat.ino) {
       throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner changed during staging");
     }
