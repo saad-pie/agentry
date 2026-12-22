@@ -153,6 +153,7 @@ export function appendPrivateFile(filePath, content, { rootDirectory, mode = 0o6
   }
   let fd;
   let originalSize = 0;
+  let canRollback = false;
   try {
     fd = openSync(target, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, mode);
     const opened = fstatSync(fd);
@@ -162,6 +163,7 @@ export function appendPrivateFile(filePath, content, { rootDirectory, mode = 0o6
       throw error;
     }
     originalSize = opened.size;
+    canRollback = true;
     fchmodSync(fd, mode);
     const payload = Buffer.from(String(content), "utf8");
     let offset = 0;
@@ -173,7 +175,7 @@ export function appendPrivateFile(filePath, content, { rootDirectory, mode = 0o6
     fsyncSync(fd);
     return { path: target, bytes: payload.length };
   } catch (error) {
-    if (fd !== undefined) {
+    if (fd !== undefined && canRollback) {
       try { ftruncateSync(fd, originalSize); fsyncSync(fd); } catch {}
     }
     throw error;
