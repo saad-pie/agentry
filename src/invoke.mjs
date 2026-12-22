@@ -70,6 +70,15 @@ export function isMemberCapabilityAllowed(graph, principal, requestedCapabilityI
   return false;
 }
 
+export function inheritInvokeContext(parent = {}, requested = {}) {
+  return {
+    tenant: parent.principal?.tenant_id ?? parent.tenant ?? "local",
+    principal: parent.principal || null,
+    task_id: parent.task_id || null,
+    by: typeof requested.by === "string" ? requested.by.slice(0, 128) : (parent.by || null),
+  };
+}
+
 export function createScopedEventLog(eventLog, context = {}) {
   const principal = context.principal || null;
   const roles = Array.isArray(principal?.roles) ? principal.roles : [];
@@ -155,12 +164,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       // Self-reference so composite handlers (proposal, task, ...) can
       // invoke other capabilities through the same boundary.
       invoke: (otherCapId, otherInput, otherCtx = {}) =>
-        invoke(deps, otherCapId, otherInput, {
-          ...otherCtx,
-          tenant: context.principal?.tenant_id ?? context.tenant ?? "local",
-          principal: context.principal || null,
-          task_id: context.task_id || null,
-        }),
+        invoke(deps, otherCapId, otherInput, inheritInvokeContext(context, otherCtx)),
     });
     result = { ...ok(raw?.output ?? raw), cost: raw?.cost ?? {} };
   } catch (e) {
