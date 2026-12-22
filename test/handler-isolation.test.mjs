@@ -59,6 +59,31 @@ test("worker capability grants are explicit and limited to the supported bridge"
     }),
     error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
+  const safeHelperGraph = {
+    getCapability(id) {
+      return id === "helper.parse" ? {
+        id, kind: "tool", invoked_via: "invoker.in_process_js",
+        handler_file: "/app/src/handlers/generated/helper.parse.mjs", requires: {},
+      } : null;
+    },
+  };
+  assert.deepEqual(
+    Array.from(validateWorkerCapabilityGrants({
+      id: "plan.with-helper", kind: "tool",
+      requires: { capability: ["agentry.os", "helper.parse"] },
+    }, safeHelperGraph)).sort(),
+    ["agentry.os", "helper.parse"]
+  );
+  assert.throws(
+    () => validateWorkerCapabilityGrants({
+      id: "plan.privileged", kind: "tool",
+      requires: { capability: ["agentry.os", "helper.admin"] },
+    }, { getCapability: id => ({
+      id, kind: "tool", invoked_via: "invoker.in_process_js",
+      handler_file: "/app/src/handlers/generated/helper.admin.mjs",
+    }) }),
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
+  );
   assert.throws(
     () => validateWorkerCapabilityGrants({
       id: "plan.missing-os", kind: "tool",
@@ -154,12 +179,15 @@ test("generated-handler dependency policy rejects host and package installation"
 test("worker grants include transitive declared dependencies but reject host installs", async () => {
   const { validateWorkerRequirements } = await import("../src/invokers/handler_worker.mjs");
   const caps = new Map([
-    ["root", { id: "root", requires: { capability: ["agentry.os", "llm.openai_compat"] } }],
+    ["root", { id: "root", kind: "tool", requires: { capability: ["agentry.os", "helper.one"] } }],
     ["agentry.os", { id: "agentry.os", requires: {} }],
-    ["llm.openai_compat", { id: "llm.openai_compat", requires: {} }],
+    ["helper.one", { id: "helper.one", kind: "tool", invoked_via: "invoker.in_process_js",
+      handler_file: "/app/src/handlers/generated/helper.one.mjs", requires: { capability: ["helper.two"] } }],
+    ["helper.two", { id: "helper.two", kind: "tool", invoked_via: "invoker.in_process_js",
+      handler_file: "/app/src/handlers/generated/helper.two.mjs", requires: {} }],
   ]);
   const allowed = validateWorkerRequirements(caps.get("root"), { getCapability: id => caps.get(id) || null });
-  assert.deepEqual(Array.from(allowed).sort(), ["agentry.os", "llm.openai_compat"]);
+  assert.deepEqual(Array.from(allowed).sort(), ["agentry.os", "helper.one", "helper.two"]);
   assert.throws(
     () => validateWorkerRequirements({
       id: "root.npm",
@@ -170,9 +198,10 @@ test("worker grants include transitive declared dependencies but reject host ins
   assert.throws(
     () => validateWorkerRequirements({
       id: "root.missing",
-      requires: { capability: ["agentry.os", "llm.openai_compat"] },
+      kind: "tool",
+      requires: { capability: ["agentry.os", "helper.missing"] },
     }, { getCapability: id => id === "agentry.os" ? caps.get(id) : null }),
-    error => error.code === "COMPOSED_DEPENDENCY_MISSING"
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
 });
 

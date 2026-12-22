@@ -20,9 +20,19 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_RPC_CALLS = 1000;
 const MAX_RPC_IN_FLIGHT = 16;
 const WORKER_TIMEOUT_MS = 180_000;
-// Only parent-mediated OS operations and the approved LLM bridge are callable.
-// New capability IDs require an explicit security review before being added.
-const WORKER_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat"]);
+// Core bridges are always explicit. Other grants are limited to generated
+// helper tools, which are recursively validated and run in their own worker.
+const WORKER_CORE_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat"]);
+
+function isWorkerCapabilityAllowed(id, graph) {
+  if (WORKER_CORE_CAPABILITIES.has(id)) return true;
+  if (typeof id !== "string" || !id.startsWith("helper.") || !graph
+      || typeof graph.getCapability !== "function") return false;
+  const dependency = graph.getCapability(id);
+  return Boolean(dependency && dependency.id === id && dependency.kind === "tool"
+    && dependency.invoked_via === "invoker.in_process_js"
+    && typeof dependency.handler_file === "string" && dependency.handler_file.length > 0);
+}
 const WORKER_SOURCE = String.raw`
 import { writeSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -92,7 +102,7 @@ input.on("line", line => {
 `;
 
 export function validateWorkerRequirements(capability, graph) {
-  const allowed = validateWorkerCapabilityGrants(capability);
+  const allowed = validateWorkerCapabilityGrants(capability, graph);
   if (!graph || typeof graph.getCapability !== "function") {
     throw workerError("HANDLER_CONTEXT_INVALID", "generated-handler dependency validation requires the capability graph");
   }
@@ -140,7 +150,7 @@ export function validateWorkerRequirements(capability, graph) {
     }
     for (const innerId of dependencies || []) {
       if (typeof innerId !== "string" || !innerId.trim() || innerId.length > 256
-          || !WORKER_CAPABILITIES.has(innerId)) {
+          || !isWorkerCapabilityAllowed(innerId, graph)) {
         throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested an unsupported capability dependency");
       }
       allowed.add(innerId);
@@ -159,14 +169,14 @@ export function validateWorkerRequirements(capability, graph) {
   return allowed;
 }
 
-export function validateWorkerCapabilityGrants(capability) {
+export function validateWorkerCapabilityGrants(capability, graph = null) {
   const declared = capability?.requires?.capability;
   if (!Array.isArray(declared) || declared.length > 64
       || declared.some(id => typeof id !== "string" || !id.trim() || id.length > 256)) {
     throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler capability grants must be a bounded list of capability IDs");
   }
 
-  if (declared.some(id => !WORKER_CAPABILITIES.has(id))) {
+  if (declared.some(id => !isWorkerCapabilityAllowed(id, graph))) {
     throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested a capability outside the worker allowlist");
   }
   const allowed = new Set(declared);
