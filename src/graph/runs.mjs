@@ -36,12 +36,14 @@ function assertRegularLedger(path) {
   try {
     const stat = lstatSync(path);
     if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1) {
-      const error = new Error("run ledger must be a regular non-symlink file");
+      const error = new Error("run ledger must be a single-link regular non-symlink file");
       error.code = "STORAGE_PATH_INVALID";
       throw error;
     }
+    return false;
   } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
+    if (error?.code === "ENOENT") return true;
+    throw error;
   }
 }
 
@@ -168,13 +170,13 @@ export function recordRun(graph, run) {
   };
   const path = runsPath(graph);
   withFileLockSync(path, () => {
-    assertRegularLedger(path);
+    const created = assertRegularLedger(path);
     let fd;
     try {
       fd = openLedger(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT, 0o600);
       writeAll(fd, Buffer.from(JSON.stringify(rec) + "\n", "utf8"));
       fsyncSync(fd);
-      syncDirectory(graph.dir);
+      if (created) syncDirectory(graph.dir);
     } finally {
       if (fd !== undefined) closeSync(fd);
     }
