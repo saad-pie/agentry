@@ -64,3 +64,16 @@ test("build_from_plan persists transitive worker grants for seed and runtime", (
   assert.deepEqual(requires.capability.sort(), ["agentry.os", "helper.one", "helper.two"]);
   assert.deepEqual(requires.npm, ["left-pad"]);
 });
+
+test("private writer enforces an explicit storage root", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-private-root-"));
+  const outside = mkdtempSync(join(tmpdir(), "agentry-private-outside-"));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+  assert.throws(
+    () => writePrivateFile(join(outside, "escape.json"), "{}", { rootDirectory: root }),
+    error => error.code === "STORAGE_PATH_DENIED"
+  );
+});
