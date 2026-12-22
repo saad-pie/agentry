@@ -2,7 +2,7 @@
 // declared capability calls cross the RPC boundary; app state and secrets
 // are never mounted into the worker.
 import {
-  constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync,
+  constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, rmdirSync,
   readFileSync, realpathSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { createInterface } from "node:readline";
@@ -132,11 +132,46 @@ export function getGeneratedHandlerSessionRoot(sessionId, context = {}) {
   return resolveSession(sessionId, context).root;
 }
 
-function stageHandler(handlerPath, sessionRoot) {
+function createStageDirectory(sessionRoot) {
+  if (!Number.isInteger(constants.O_DIRECTORY) || !Number.isInteger(constants.O_NOFOLLOW)) {
+    throw workerError("STORAGE_NOFOLLOW_UNAVAILABLE", "filesystem lacks safe directory descriptor support");
+  }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const stageDir = join(sessionRoot, ".agentry-generated-" + randomBytes(16).toString("hex"));
+    try { mkdirSync(stageDir, { mode: 0o700 }); }
+    catch (error) { if (error?.code === "EEXIST") continue; throw error; }
+    let fd;
+    try {
+      fd = openSync(stageDir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      if (!fstatSync(fd).isDirectory()) throw workerError("HANDLER_WORKSPACE_INVALID", "generated-handler staging path is not a directory");
+      return { path: stageDir, fd };
+    } catch (error) {
+      if (fd !== undefined) closeSync(fd);
+      try { rmdirSync(stageDir); } catch {}
+      throw error;
+    }
+  }
+  throw workerError("HANDLER_WORKSPACE_BUSY", "could not allocate a private generated-handler staging directory");
+}
+
+function writeStagedFile(stageDir, stageDirFd, name, source) {
+  const descriptorPath = "/proc/self/fd/" + stageDirFd + "/" + name;
+  const fd = openSync(descriptorPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  try { writeFileSync(fd, source); }
+  finally { closeSync(fd); }
+  return join(stageDir, name);
+}
+
+function stageHandler(handlerPath, stageDir, stageDirFd) {
   if (typeof handlerPath !== "string" || !isAbsolute(handlerPath)) {
     throw workerError("HANDLER_PATH_INVALID", "generated handler path must be absolute");
   }
-  const sourceStat = lstatSync(handlerPath);
+  let sourceStat;
+  try { sourceStat = lstatSync(handlerPath); }
+  catch (cause) {
+    if (cause?.code === "ENOENT") throw workerError("FILE_NOT_FOUND", "generated handler file was not found", cause);
+    throw workerError("FILE_READ_FAILED", "generated handler file could not be inspected", cause);
+  }
   if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.size > MAX_HANDLER_BYTES) {
     throw workerError("HANDLER_FILE_INVALID", "generated handler must be a regular file no larger than 1 MiB");
   }
@@ -157,20 +192,25 @@ function stageHandler(handlerPath, sessionRoot) {
       throw workerError("HANDLER_FILE_INVALID", "generated handler changed or is not a regular file");
     }
     const source = readFileSync(sourceFd);
-    const stageDir = join(sessionRoot, ".agentry-generated");
-    try { mkdirSync(stageDir, { mode: 0o700 }); }
-    catch (error) { if (error?.code !== "EEXIST") throw error; }
-    const stageStat = lstatSync(stageDir);
-    if (stageStat.isSymbolicLink() || !stageStat.isDirectory()) {
-      throw workerError("HANDLER_WORKSPACE_INVALID", "generated-handler workspace is not a real directory");
-    }
-    const stagedPath = join(stageDir, randomBytes(16).toString("hex") + ".mjs");
-    const stagedFd = openSync(stagedPath, "wx", 0o600);
-    try { writeFileSync(stagedFd, source); }
-    finally { closeSync(stagedFd); }
-    return stagedPath;
+    return writeStagedFile(stageDir, stageDirFd, "handler-" + randomBytes(16).toString("hex") + ".mjs", source);
   } finally {
     if (sourceFd !== undefined) closeSync(sourceFd);
+  }
+}
+
+function stageTrustedSkillRunner(stageDir, stageDirFd) {
+  const sourcePath = fileURLToPath(new URL("../runtime/skill_runner.mjs", import.meta.url));
+  const sourceStat = lstatSync(sourcePath);
+  if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.size > MAX_HANDLER_BYTES) {
+    throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner is not a regular bounded file");
+  }
+  const sourceFd = openSync(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    if (!fstatSync(sourceFd).isFile()) throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner changed during staging");
+    const source = readFileSync(sourceFd);
+    return writeStagedFile(stageDir, stageDirFd, "skill-runner-" + randomBytes(12).toString("hex") + ".mjs", source);
+  } finally {
+    closeSync(sourceFd);
   }
 }
 
@@ -268,19 +308,20 @@ export async function runGeneratedHandler({
   if (typeof context.invoke !== "function") throw workerError("HANDLER_CONTEXT_INVALID", "generated-handler execution requires the trusted invoke bridge");
   const sessionId = session || (typeof input.session === "string" ? input.session : capability.id.replace(/[^A-Za-z0-9._-]/g, "_") + "-default");
   const sessionRecord = resolveSession(sessionId, context);
+  const { path: stageDir, fd: stageDirFd } = createStageDirectory(sessionRecord.root);
   let stagedPath;
   let stagedSkillRunner;
   let child;
   let protocol;
   let timer;
   try {
-    stagedPath = stageHandler(handlerPath || capability.handler_file, sessionRecord.root);
-    stagedSkillRunner = capability.kind === "agent_skill" ? stageTrustedSkillRunner(sessionRecord.root) : null;
-    const workspacePath = "/workspace/.agentry-generated/" + basename(stagedPath);
-    const workspaceSkillRunner = stagedSkillRunner ? "/workspace/.agentry-generated/" + basename(stagedSkillRunner) : null;
+    stagedPath = stageHandler(handlerPath || capability.handler_file, stageDir, stageDirFd);
+    stagedSkillRunner = capability.kind === "agent_skill" ? stageTrustedSkillRunner(stageDir, stageDirFd) : null;
+    const workspaceBase = "/workspace/" + relative(sessionRecord.root, stageDir).split(sep).join("/");
+    const workspacePath = workspaceBase + "/" + basename(stagedPath);
+    const workspaceSkillRunner = stagedSkillRunner ? workspaceBase + "/" + basename(stagedSkillRunner) : null;
 
     const allowed = validateWorkerCapabilityGrants(capability);
-
     const publicCapability = {
       id: capability.id,
       kind: capability.kind,
@@ -381,7 +422,9 @@ export async function runGeneratedHandler({
     if (child && child.exitCode === null && child.signalCode === null) {
       try { child.kill("SIGKILL"); } catch {}
     }
-    if (stagedPath) { try { unlinkSync(stagedPath); } catch {} }
-    if (stagedSkillRunner) { try { unlinkSync(stagedSkillRunner); } catch {} }
+    if (stagedPath) { try { unlinkSync("/proc/self/fd/" + stageDirFd + "/" + basename(stagedPath)); } catch {} }
+    if (stagedSkillRunner) { try { unlinkSync("/proc/self/fd/" + stageDirFd + "/" + basename(stagedSkillRunner)); } catch {} }
+    try { closeSync(stageDirFd); } catch {}
+    try { rmdirSync(stageDir); } catch {}
   }
 }
