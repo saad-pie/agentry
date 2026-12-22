@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSandboxed } from "../kernel/sandbox.mjs";
+import { getSandboxTempRoot, spawnSandboxed } from "../kernel/sandbox.mjs";
 import { SessionStore } from "../kernel/sessions.mjs";
 import { HANDLERS_DIR } from "../handlers/synthesize/config.mjs";
 import { redactSensitiveText } from "../kernel/child_env.mjs";
@@ -131,6 +131,10 @@ function resolveSession(sessionId, context) {
 
 export function getGeneratedHandlerSessionRoot(sessionId, context = {}) {
   return resolveSession(sessionId, context).root;
+}
+
+export function getGeneratedHandlerTempRoot(sessionId, context = {}) {
+  return getSandboxTempRoot(resolveSession(sessionId, context).root);
 }
 
 function createStageDirectory(sessionRoot) {

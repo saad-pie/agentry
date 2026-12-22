@@ -20,7 +20,7 @@
 // v0.15.25 — composition pre-check.
 
 import { readFileSync } from "node:fs";
-import { getGeneratedHandlerSessionRoot, runGeneratedHandler } from "../invokers/handler_worker.mjs";
+import { getGeneratedHandlerSessionRoot, getGeneratedHandlerTempRoot, runGeneratedHandler } from "../invokers/handler_worker.mjs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
 
@@ -194,6 +194,7 @@ export default async function agentryTrial(input, ctx) {
     };
   }
   const trialWorkspaceRoot = getGeneratedHandlerSessionRoot(trialSession, ctx);
+  const trialTempRoot = getGeneratedHandlerTempRoot(trialSession, ctx);
 
   // ── 4.5 v0.56.18 — magic-byte verification ──
   {
@@ -214,7 +215,16 @@ export default async function agentryTrial(input, ctx) {
       _checked.push({ key, path: val, ext });
       try {
         const fsCheck = await import("node:fs");
-        const abs = resolve(val);
+        const valuePath = String(val);
+        const abs = valuePath === "/tmp"
+          ? trialTempRoot
+          : valuePath.startsWith("/tmp/")
+            ? resolve(trialTempRoot, valuePath.slice(5))
+            : valuePath === "/workspace"
+              ? trialWorkspaceRoot
+              : valuePath.startsWith("/workspace/")
+                ? resolve(trialWorkspaceRoot, valuePath.slice(11))
+                : resolve(trialWorkspaceRoot, valuePath);
         const rel = relative(trialWorkspaceRoot, abs);
         if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
           _failures.push(key + ": path_outside_trial_workspace"); continue;

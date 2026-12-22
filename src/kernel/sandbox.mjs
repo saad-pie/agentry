@@ -74,9 +74,8 @@ function sessionTmpPath(root) {
     if (!fstatSync(fd).isDirectory()) throw sandboxError("SANDBOX_ROOT_INVALID", "session temporary path is not a directory");
     fchmodSync(fd, 0o700);
     const real = realpathSync(tmpPath);
-    const rel = relative(root, real);
-    if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
-      throw sandboxError("SANDBOX_ROOT_INVALID", "session temporary path escaped its workspace");
+    if (real !== tmpPath || dirname(real) !== dirname(root) || basename(real) !== ".agentry-tmp-" + basename(root)) {
+      throw sandboxError("SANDBOX_ROOT_INVALID", "session temporary path escaped its private parent directory");
     }
     return real;
   } finally {
