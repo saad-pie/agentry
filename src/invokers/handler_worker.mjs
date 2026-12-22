@@ -239,7 +239,7 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
     return null;
   }
 
-  const invokeAllowed = async (id, input = {}, otherContext = {}) => {
+  const invokeAllowed = async (id, input = {}) => {
     if (typeof id !== "string" || !allowed.has(id)) {
       throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler is not granted capability: " + String(id));
     }
@@ -256,10 +256,12 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
       if (action === "session.create") safeInput = { ...input, id: sessionId };
       else safeInput = { ...input, session: sessionId };
     }
+    // Do not accept caller-supplied tenant, principal, task or role context
+    // from generated code. The parent invocation owns these identity fields.
     return context.invoke(id, safeInput, {
-      ...otherContext,
       tenant: context.principal?.tenant_id || context.tenant || "local",
       principal: context.principal || null,
+      task_id: context.task_id || null,
       by: "generated-handler:" + capability.id,
     });
   };
@@ -269,7 +271,7 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
     if (!Array.isArray(args) || args.length < 1 || args.length > 3) {
       throw workerError("HANDLER_RPC_INVALID", "generated handler invoke arguments are invalid");
     }
-    return invokeAllowed(args[0], args[1] || {}, args[2] || {});
+    return invokeAllowed(args[0], args[1] || {});
   }
 
   throw workerError("HANDLER_RPC_DENIED", "unknown generated-handler RPC method");
@@ -339,7 +341,7 @@ export async function runGeneratedHandler({
       });
       child.once("close", code => {
         if (hasProtocolResult) resolve(protocolResult);
-        else if (protocolFailure) reject(workerError(protocolFailure.code || "HANDLER_EXECUTION_FAILED", protocolFailure.message));
+        else if (protocolFailure) reject(workerError(protocolFailure.code || "HANDLER_EXECUTION_FAILED", redactSensitiveText(String(protocolFailure.message || "generated handler failed"))));
         else reject(workerError("HANDLER_WORKER_FAILED", "generated-handler worker exited without a result (exit " + code + ")"
           + (stderr ? ": " + redactSensitiveText(stderr).slice(0, 1000) : "")));
       });
@@ -373,7 +375,7 @@ export async function runGeneratedHandler({
             });
             writeRpc(child, { type: "rpc_result", id: message.id, result });
           } catch (error) {
-            try { writeRpc(child, { type: "rpc_result", id: message.id, error: { code: error.code || "HANDLER_RPC_FAILED", message: String(error.message || error).slice(0, 1000) } }); }
+            try { writeRpc(child, { type: "rpc_result", id: message.id, error: { code: error.code || "HANDLER_RPC_FAILED", message: redactSensitiveText(String(error.message || error)).slice(0, 1000) } }); }
             catch { child.kill("SIGKILL"); }
           }
         }
@@ -387,7 +389,7 @@ export async function runGeneratedHandler({
         session: sessionId,
         capability: publicCapability,
         context: {
-          tenant: context.tenant || context.principal?.tenant_id || "local",
+          tenant: context.principal?.tenant_id || context.tenant || "local",
           task_id: context.task_id || null,
         },
       });
