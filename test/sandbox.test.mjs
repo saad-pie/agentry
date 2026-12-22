@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, chmodSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
 import { buildSandboxInvocation, getSandboxTempRoot } from "../src/kernel/sandbox.mjs";
@@ -125,18 +125,19 @@ test("sandbox temporary storage is stable, private and outside the writable work
 });
 
 test("sandbox rejects a symlink configured as the bubblewrap executable", t => {
-  const { root, sessionRoot } = setup(t);
+  const root = mkdtempSync(join(tmpdir(), "agentry-sandbox-config-"));
   const link = join(root, "bwrap-link");
-  symlinkSync("/bin/true", link);
   const previous = process.env.AGENTRY_BWRAP_PATH;
+  symlinkSync("/bin/true", link);
   process.env.AGENTRY_BWRAP_PATH = link;
   try {
     assert.throws(
-      () => buildSandboxInvocation({ cmd: "/usr/bin/true", sessionRoot }),
+      () => buildSandboxInvocation({ cmd: "/usr/bin/true", sessionRoot: root }),
       error => error.code === "CONFIG_INVALID"
     );
   } finally {
     if (previous === undefined) delete process.env.AGENTRY_BWRAP_PATH;
     else process.env.AGENTRY_BWRAP_PATH = previous;
+    rmSync(root, { recursive: true, force: true });
   }
 });
