@@ -197,7 +197,7 @@ export function normalizeWorkerOsInput(input, sessionId) {
   }
   const action = input.action;
   if (action === "session.create") return { action, id: sessionId };
-  const fields = WORKER_OS_FIELDS[action];
+  const fields = Object.hasOwn(WORKER_OS_FIELDS, action) ? WORKER_OS_FIELDS[action] : null;
   if (!fields) {
     throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested a disallowed operating-system action");
   }
