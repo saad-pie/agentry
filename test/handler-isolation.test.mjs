@@ -2,30 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handlerIsolationError } from "../src/invokers/handler_policy.mjs";
 import { loadHandlerFromFile } from "../src/invokers/in_process_js.mjs";
-import agentryTrial from "../src/handlers/agentry.trial.mjs";
+import { runGeneratedHandler } from "../src/invokers/handler_worker.mjs";
 
-test("generated handler execution fails closed with a stable isolation error", () => {
+test("legacy in-process generated-handler loading remains disabled", () => {
   const error = handlerIsolationError("candidate.one", "/tmp/generated/candidate.one.mjs");
   assert.equal(error.code, "HANDLER_ISOLATION_UNAVAILABLE");
   assert.match(error.message, /cannot execute inside the Agentry process/);
   assert.equal(error.capability_id, "candidate.one");
 });
 
-test("dynamic generated-handler loading is refused instead of importing into Agentry", async () => {
+test("direct dynamic import of generated handlers is refused", async () => {
   await assert.rejects(
     loadHandlerFromFile("candidate.one", "/tmp/generated/candidate.one.mjs"),
     error => error.code === "HANDLER_ISOLATION_UNAVAILABLE"
   );
 });
 
-test("trial refuses generated code before reading or importing the handler file", async () => {
-  const events = [];
-  const result = await agentryTrial(
-    { capability_id: "candidate.trial", handler_path: "/tmp/untrusted/candidate.mjs" },
-    { invoke: async () => ({ ok: true }), events: { emit: (name, data) => events.push({ name, data }) } },
+test("isolated worker validates capability and execution mode before touching files", async () => {
+  await assert.rejects(
+    runGeneratedHandler({}),
+    error => error.code === "VALIDATION_FAILED"
   );
-  assert.equal(result.output.ok, false);
-  assert.equal(result.output.phase, "isolation");
-  assert.equal(result.output.error_code, "HANDLER_ISOLATION_UNAVAILABLE");
-  assert.equal(events[0].name, "trial.isolation_unavailable");
+  await assert.rejects(
+    runGeneratedHandler({ capability: { id: "candidate.one" }, mode: "debug" }),
+    error => error.code === "VALIDATION_FAILED"
+  );
 });

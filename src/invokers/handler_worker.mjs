@@ -8,7 +8,7 @@ import {
 import { createInterface } from "node:readline";
 import { randomBytes } from "node:crypto";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 import { spawnSandboxed } from "../kernel/sandbox.mjs";
 import { SessionStore } from "../kernel/sessions.mjs";
 import { HANDLERS_DIR } from "../handlers/synthesize/config.mjs";
@@ -37,6 +37,9 @@ function rpc(method, payload) {
 async function execute(message) {
   try {
     const mod = await import(pathToFileURL(message.handlerPath).href + "?worker=" + Date.now());
+    const skillRunner = message.skillRunnerPath
+      ? await import(pathToFileURL(message.skillRunnerPath).href + "?worker=" + Date.now())
+      : null;
     const events = { emit: (name, payload) => rpc("event", { name, payload }) };
     const ctx = {
       capability: message.capability,
@@ -44,7 +47,14 @@ async function execute(message) {
       task_id: message.context.task_id,
       events,
       invoke: (...args) => rpc("invoke", { args }),
-      runSkill: args => rpc("runSkill", { args }),
+      runSkill: args => {
+        if (!skillRunner || typeof skillRunner.runSkill !== "function") {
+          throw Object.assign(new Error("skill runner is unavailable in this worker"), { code: "HANDLER_SKILL_RUNNER_UNAVAILABLE" });
+        }
+        return skillRunner.runSkill({
+          ...args, ctx, capId: message.capability.id, session: message.session,
+        });
+      },
     };
     const result = message.mode === "accept"
       ? await mod.accept(ctx, { session: message.session })
@@ -199,27 +209,34 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
     return invokeAllowed(args[0], args[1] || {}, args[2] || {});
   }
 
-  if (method === "runSkill") {
-    if (capability.kind !== "agent_skill" || !allowed.has("agentry.os") || !allowed.has("llm.openai_compat")) {
-      throw workerError("HANDLER_CAPABILITY_DENIED", "skill execution requires agent_skill kind and explicit OS/LLM grants");
-    }
-    const { runSkill } = await import("../runtime/skill_runner.mjs");
-    const args = payload?.args || {};
-    const bridgeContext = {
-      invoke: invokeAllowed,
-      events: {
-        emit: (name, data) => context.events?.emit("handler." + capability.id + "." + String(name).replace(/[^a-zA-Z0-9_.-]/g, "_").slice(0, 100), data),
-      },
-    };
-    return runSkill({
-      ...args,
-      ctx: bridgeContext,
-      capId: capability.id,
-      session: sessionId,
-    });
-  }
-
   throw workerError("HANDLER_RPC_DENIED", "unknown generated-handler RPC method");
+}
+
+function stageTrustedSkillRunner(sessionRoot) {
+  const sourcePath = fileURLToPath(new URL("../runtime/skill_runner.mjs", import.meta.url));
+  const sourceStat = lstatSync(sourcePath);
+  if (sourceStat.isSymbolicLink() || !sourceStat.isFile() || sourceStat.size > MAX_HANDLER_BYTES) {
+    throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner is not a regular bounded file");
+  }
+  const sourceFd = openSync(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    if (!fstatSync(sourceFd).isFile()) throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner changed during staging");
+    const source = readFileSync(sourceFd);
+    const stageDir = join(sessionRoot, ".agentry-generated");
+    try { mkdirSync(stageDir, { mode: 0o700 }); }
+    catch (error) { if (error?.code !== "EEXIST") throw error; }
+    const stageStat = lstatSync(stageDir);
+    if (stageStat.isSymbolicLink() || !stageStat.isDirectory()) {
+      throw workerError("HANDLER_WORKSPACE_INVALID", "generated-handler workspace is not a real directory");
+    }
+    const stagedPath = join(stageDir, "skill-runner-" + randomBytes(12).toString("hex") + ".mjs");
+    const stagedFd = openSync(stagedPath, "wx", 0o600);
+    try { writeFileSync(stagedFd, source); }
+    finally { closeSync(stagedFd); }
+    return stagedPath;
+  } finally {
+    closeSync(sourceFd);
+  }
 }
 
 export async function runGeneratedHandler({
@@ -232,7 +249,9 @@ export async function runGeneratedHandler({
   const sessionId = session || (typeof input.session === "string" ? input.session : capability.id.replace(/[^A-Za-z0-9._-]/g, "_") + "-default");
   const sessionRecord = resolveSession(sessionId, context);
   const stagedPath = stageHandler(handlerPath || capability.handler_file, sessionRecord.root);
+  const stagedSkillRunner = capability.kind === "agent_skill" ? stageTrustedSkillRunner(sessionRecord.root) : null;
   const workspacePath = "/workspace/.agentry-generated/" + stagedPath.split(/[\\/]/).pop();
+  const workspaceSkillRunner = stagedSkillRunner ? "/workspace/.agentry-generated/" + stagedSkillRunner.split(/[\\/]/).pop() : null;
   const allowed = new Set(Array.isArray(capability.requires?.capability) ? capability.requires.capability : []);
   const publicCapability = {
     id: capability.id,
@@ -318,6 +337,7 @@ export async function runGeneratedHandler({
         type: "start",
         mode,
         handlerPath: workspacePath,
+        skillRunnerPath: workspaceSkillRunner,
         input,
         session: sessionId,
         capability: publicCapability,
@@ -332,5 +352,6 @@ export async function runGeneratedHandler({
     clearTimeout(timer);
     protocol.close();
     try { unlinkSync(stagedPath); } catch {}
+    if (stagedSkillRunner) { try { unlinkSync(stagedSkillRunner); } catch {} }
   }
 }
