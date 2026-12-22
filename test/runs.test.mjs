@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { recordRun } from "../src/graph/runs.mjs";
+import { recordRun, readRuns } from "../src/graph/runs.mjs";
 
 test("recordRun persists a normalized run record", async () => {
   const dir = await mkdtemp(join(tmpdir(), "agentry-runs-"));
@@ -37,4 +37,37 @@ test("recordRun propagates persistence failures to its caller", () => {
 
 test("recordRun ignores records without a capability id", () => {
   assert.equal(recordRun({ dir: tmpdir() }, { ok: true }), null);
+});
+
+test("run ledger appends are serialized, durable, and private", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "agentry-runs-concurrent-"));
+  try {
+    for (let index = 0; index < 40; index++) {
+      recordRun({ dir }, { capability_id: "cap." + index, ok: index % 2 === 0 });
+    }
+    const records = readRuns({ dir });
+    assert.equal(records.length, 40);
+    assert.equal(new Set(records.map(record => record.id)).size, 40);
+    const mode = (await stat(join(dir, "runs.jsonl"))).mode & 0o777;
+    assert.equal(mode, 0o600);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("run ledger refuses a symlink target instead of writing outside the graph", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "agentry-runs-symlink-"));
+  const outside = join(dir, "outside.jsonl");
+  const target = join(dir, "runs.jsonl");
+  try {
+    await writeFile(outside, "sentinel\\n", { mode: 0o600 });
+    await symlink(outside, target);
+    assert.throws(
+      () => recordRun({ dir }, { capability_id: "cap.symlink", ok: true }),
+      error => error.code === "STORAGE_PATH_INVALID"
+    );
+    assert.equal(await readFile(outside, "utf8"), "sentinel\\n");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
