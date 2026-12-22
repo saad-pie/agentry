@@ -104,7 +104,7 @@ export class Runtime {
     watcher.clearWatches();
     let rejectedWatches = 0;
     for (const cap of this.graph.capabilities().values()) {
-      if (cap.kind !== "watch_instance") continue;
+      if (cap.kind !== "watch_instance" || cap.retired_at) continue;
       if (!watcher.isPersistedWatchAuthorized(cap)) {
         rejectedWatches++;
         try {
