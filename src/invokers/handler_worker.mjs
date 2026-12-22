@@ -301,6 +301,9 @@ function stageHandler(handlerPath, stageDir, stageDirFd) {
       throw workerError("HANDLER_FILE_INVALID", "generated handler changed or is not the inspected regular file");
     }
     const source = readFileSync(sourceFd);
+    if (source.byteLength > MAX_HANDLER_BYTES) {
+      throw workerError("HANDLER_FILE_INVALID", "generated handler grew beyond the staging size limit");
+    }
     return writeStagedFile(stageDir, stageDirFd, "handler-" + randomBytes(16).toString("hex") + ".mjs", source);
   } finally {
     if (sourceFd !== undefined) closeSync(sourceFd);
@@ -321,6 +324,9 @@ function stageTrustedSkillRunner(stageDir, stageDirFd) {
       throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner changed during staging");
     }
     const source = readFileSync(sourceFd);
+    if (source.byteLength > MAX_HANDLER_BYTES) {
+      throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner grew beyond the staging size limit");
+    }
     return writeStagedFile(stageDir, stageDirFd, "skill-runner-" + randomBytes(12).toString("hex") + ".mjs", source);
   } finally {
     closeSync(sourceFd);
