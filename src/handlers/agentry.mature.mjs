@@ -13,7 +13,6 @@
 
 import { readPrivateFile, writePrivateFile, ensurePrivateDirectory } from "../util/private_file.mjs";
 import { join, dirname, basename } from "node:path";
-import { ensurePrivateDirectory, writePrivateFile } from "../util/private_file.mjs";
 import { fileURLToPath } from "node:url";
 import { scoreOutput } from "../runtime/quality.mjs";
 import { resolveTier } from "../model_tiers.mjs";
@@ -248,7 +247,7 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
   o.push("");
   o.push("async function run(input, ctx, opts = {}) {");
   o.push("  const session = opts.session || input.session || (CAP_ID + \"-default\");");
-  o.push("  await ctx.invoke(\"agentry.os\", { action: \"session.create\", id: session }, { tenant: \"local\", by: CAP_ID });");
+  o.push("  await ctx.invoke(\"agentry.os\", { action: \"session.create\", id: session }, { by: CAP_ID });");
   o.push("  const env = {};");
   o.push("  for (const [envKey, inputKey] of Object.entries(ENV_MAP)) {");
   o.push("    const v = input[inputKey];");
@@ -282,7 +281,7 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
 }
 
 export default async function agentryMature(input, ctx) {
-  const { capability_id, rubric, probe_input, model_tier } = input || {};
+  const { capability_id, rubric, probe_input, model_tier, session: inputSession } = input || {};
   const _tierCfg = resolveTier(model_tier || "auto", { prompt: rubric });
   const _tierChain = _tierCfg.models;
   if (!capability_id) throw new Error("agentry.mature requires capability_id");
@@ -325,6 +324,37 @@ export default async function agentryMature(input, ctx) {
   const probeIn = probe_input && typeof probe_input === "object"
     ? probe_input
     : (v1Seed && v1Seed.accept_spec && v1Seed.accept_spec.input) || {};
+  const sessionId = ctx.session || inputSession || probeIn.session || null;
+  const readSessionArtifact = async artifactPath => {
+    if (!sessionId) {
+      const error = new Error("session-bound artifact reads require an invocation session");
+      error.code = "SESSION_REQUIRED";
+      throw error;
+    }
+    const rawPath = String(artifactPath || "").split(String.fromCharCode(92)).join("/");
+    const relativePath = rawPath.startsWith("/workspace/") ? rawPath.slice("/workspace/".length) : rawPath;
+    if (!relativePath || (rawPath.startsWith("/") && !rawPath.startsWith("/workspace/"))
+        || relativePath.split("/").some(part => !part || part === "." || part === "..")) {
+      const error = new Error("artifact path must remain inside the session workspace");
+      error.code = "OUTPUT_PATH_DENIED";
+      throw error;
+    }
+    const result = await invoke("agentry.os", {
+      action: "fs.read", session: sessionId, path: relativePath, encoding: "base64",
+    }, { by: "agentry.mature" });
+    if (!result?.ok) {
+      const error = new Error(result?.error?.message || "session artifact read failed");
+      error.code = result?.error?.code || "FILE_READ_FAILED";
+      throw error;
+    }
+    const payload = result.output?.result || result.output || {};
+    if (typeof payload.content !== "string") {
+      const error = new Error("session artifact reader returned no file content");
+      error.code = "RESPONSE_PARSE_FAILED";
+      throw error;
+    }
+    return Buffer.from(payload.content, "base64");
+  };
 
   if (!probeIn || Object.keys(probeIn).length === 0) {
     return { output: { matured: false, reason: "no_probe_input", capability_id }, cost: { time_ms: 0 } };
@@ -339,7 +369,7 @@ export default async function agentryMature(input, ctx) {
     if (!r.ok) {
       return { output: { matured: false, reason: "v1_invoke_failed", v1_error: r.error }, cost: { time_ms: 0 } };
     }
-    v1Quality = await scoreOutput(cap, r.output);
+    v1Quality = await scoreOutput(cap, r.output, { readFile: readSessionArtifact });
   } catch (e) {
     return { output: { matured: false, reason: "v1_probe_threw", v1_error: e.message }, cost: { time_ms: 0 } };
   }
@@ -462,7 +492,7 @@ export default async function agentryMature(input, ctx) {
     if (!r.ok) {
       return { output: { matured: false, reason: "v2_invoke_failed", v2_error: r.error, v1_quality: v1Quality, mutation_log: mutationLog }, cost: { time_ms: 0 } };
     }
-    v2Quality = await scoreOutput(cap, r.output);
+    v2Quality = await scoreOutput(cap, r.output, { readFile: readSessionArtifact });
   } catch (e) {
     return { output: { matured: false, reason: "v2_probe_threw", v2_error: e.message, v1_quality: v1Quality, mutation_log: mutationLog }, cost: { time_ms: 0 } };
   }

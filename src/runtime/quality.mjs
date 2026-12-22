@@ -89,7 +89,7 @@ export async function scorePNG(bytes) {
   return { score, width: w, height: h, bytes: buf.length };
 }
 
-export async function scoreOutput(cap, output) {
+export async function scoreOutput(cap, output, { readFile } = {}) {
   const produces = cap.produces || {};
   const o = output || {};
 
@@ -99,9 +99,13 @@ export async function scoreOutput(cap, output) {
   }
   if (produces.pdf_path) {
     if (!o.pdf_path) return { score: 0, reason: "no_pdf_path" };
-    const fs = await import("node:fs");
-    if (!fs.existsSync(o.pdf_path)) return { score: 0, reason: "pdf_path_missing", path: o.pdf_path };
-    return await scorePDF(fs.readFileSync(o.pdf_path));
+    if (typeof readFile !== "function") return { score: 0, reason: "pdf_path_requires_session_reader" };
+    try {
+      const bytes = await readFile(o.pdf_path);
+      return await scorePDF(bytes);
+    } catch (error) {
+      return { score: 0, reason: "pdf_path_unavailable", error_code: error.code || "FILE_READ_FAILED" };
+    }
   }
   if (produces.png_base64) {
     if (!o.png_base64) return { score: 0, reason: "no_png_base64" };
