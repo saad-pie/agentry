@@ -124,7 +124,7 @@ export function pythonRun(sessions, shell, { session, code, file, args = [], cwd
   const mergedEnv = { ...process.env, ...s.env, ...env };
   const python = choosePython(sessions, session);
 
-  const r = spawnSync(python, [scriptPath, ...args], {
+  const r = spawnSyncSandboxed(python, [scriptPath, ...args], {
     cwd: absCwd,
     env: mergedEnv,
     timeout: timeout_ms,
