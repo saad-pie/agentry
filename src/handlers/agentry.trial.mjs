@@ -17,7 +17,7 @@
 // Does NOT copy the handler into src/handlers. The handler lives at
 // handler_file; the runtime lazy-loads it via the in_process_js patch.
 //
-// v0.15.25 â composition pre-check.
+// v0.15.25 — composition pre-check.
 
 import { constants, readFileSync, openSync, closeSync, fstatSync, lstatSync, realpathSync } from "node:fs";
 import { getGeneratedHandlerSessionRoot, getGeneratedHandlerTempRoot, runGeneratedHandler } from "../invokers/handler_worker.mjs";
@@ -119,7 +119,7 @@ export default async function agentryTrial(input, ctx) {
 
   events.emit("trial.started", { capability_id, handler_path, session: trialSession });
 
-  // ââ 1. Trial node (needed for prepareSession to read `requires`) ââ
+  // ── 1. Trial node (needed for prepareSession to read `requires`) ──
   let seedSpec = null;
   if (seed_path) {
     try { seedSpec = readSeedSpec(seed_path); }
@@ -142,7 +142,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // v0.60.0-phase2.3.2 â preserve existing handler_file. Prior version
+  // v0.60.0-phase2.3.2 — preserve existing handler_file. Prior version
   // overwrote it with handler_path, which during promote points to the
   // STAGED file (deleted after promote commits). Cap became unusable.
   const _existingForTrial = graph.getCapability(capability_id);
@@ -179,9 +179,9 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
-  // ââ 1b. Composition pre-check ââ
+  // ── 1b. Composition pre-check ──
   // If this capability declares composed dependencies, verify they all
-  // exist in the graph. Missing inner â record the gap against the inner
+  // exist in the graph. Missing inner → record the gap against the inner
   // id and fail this trial with a phase adopt can name.
   const composed = Array.isArray(trialNode.requires?.capability)
     ? trialNode.requires.capability
@@ -227,7 +227,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ââ 2. Prepare session ââ
+  // ── 2. Prepare session ──
   try {
     const { validateWorkerRequirements } = await import("../invokers/handler_worker.mjs");
     validateWorkerRequirements(trialNode, graph);
@@ -297,7 +297,7 @@ export default async function agentryTrial(input, ctx) {
   const trialWorkspaceRoot = getGeneratedHandlerSessionRoot(trialSession, ctx);
   const trialTempRoot = getGeneratedHandlerTempRoot(trialSession, ctx);
 
-  // ââ 4.5 v0.56.18 â magic-byte verification ââ
+  // ── 4.5 v0.56.18 — magic-byte verification ──
   {
     const _MAGIC = {
       pdf: "25504446", png: "89504e470d0a1a0a", jpg: "ffd8ff", jpeg: "ffd8ff",
@@ -367,7 +367,7 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
-  // ââ 5. Pass. Clear the trial marker. ââ
+  // ── 5. Pass. Clear the trial marker. ──
   try {
     graph.putCapability({
       id: capability_id,
