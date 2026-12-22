@@ -1,10 +1,11 @@
 // agentry/src/handlers/synthesize/outcomes.mjs
-// v0.55.0 — write-only observation layer.
+// v0.55.0 â write-only observation layer.
 // Two logs: outcomes.jsonl (structured, quantitative) and references/<id>.json
-// (free-form, LLM-authored). Neither is read yet — data accumulates for v0.55.1.
+// (free-form, LLM-authored). Neither is read yet â data accumulates for v0.55.1.
 
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendPrivateFile, ensurePrivateDirectory, writePrivateFile } from "../../util/private_file.mjs";
+import { withFileLockSync } from "../../storage/file_lock.mjs";
+import { join, dirname } from "node:path";
 
 const OUTCOMES_FILE = process.env.AGENTRY_OUTCOMES_FILE
   || "/tmp/home/.dsh/agentry-synthesized/outcomes.jsonl";
@@ -62,7 +63,7 @@ export function formatTraceEmail(t) {
   return L.join("\n");
 }
 
-export function recordOutcome(rec) {
+export function recordOutcome(rec, { outcomesFile = OUTCOMES_FILE } = {}) {
   try {
     const line = JSON.stringify({
       at: Date.now(),
@@ -76,16 +77,21 @@ export function recordOutcome(rec) {
       error_class: rec.error_class || null,
       used_composition: rec.used_composition === true,
     });
-    appendFileSync(OUTCOMES_FILE, line + "\n");
+    const outcomesDir = ensurePrivateDirectory(dirname(outcomesFile));
+    withFileLockSync(outcomesFile, () => appendPrivateFile(outcomesFile, line + "\n", { rootDirectory: outcomesDir }));
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: e.message };
+    return { ok: false, error_code: e.code || "FILE_WRITE_FAILED", error: e.message };
   }
 }
 
-export function writeReference(rec) {
+export function writeReference(rec, { referencesDir = REFERENCES_DIR } = {}) {
   try {
-    mkdirSync(REFERENCES_DIR, { recursive: true });
+    if (typeof rec?.capability_id !== "string"
+        || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(rec.capability_id)) {
+      return { ok: false, error_code: "REFERENCE_ID_INVALID", error: "capability_id is not a safe reference filename" };
+    }
+    ensurePrivateDirectory(referencesDir);
     const doc = {
       capability_id: rec.capability_id,
       authored_by: "dsh_synth",
@@ -102,10 +108,10 @@ export function writeReference(rec) {
         used_composition: rec.used_composition === true,
       },
     };
-    const path = join(REFERENCES_DIR, rec.capability_id + ".json");
-    writeFileSync(path, JSON.stringify(doc, null, 2));
+    const path = join(referencesDir, rec.capability_id + ".json");
+    writePrivateFile(path, JSON.stringify(doc, null, 2), { rootDirectory: referencesDir });
     return { ok: true, path };
   } catch (e) {
-    return { ok: false, error: e.message };
+    return { ok: false, error_code: e.code || "FILE_WRITE_FAILED", error: e.message };
   }
 }
