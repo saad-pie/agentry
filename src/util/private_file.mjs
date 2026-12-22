@@ -7,6 +7,11 @@ import { randomBytes } from "node:crypto";
 
 export function ensurePrivateDirectory(directory) {
   const absolute = resolve(directory);
+  if (absolute === sep) {
+    const error = new Error("filesystem root cannot be used as private storage");
+    error.code = "STORAGE_PATH_INVALID";
+    throw error;
+  }
   let current = sep;
   for (const part of absolute.split(sep).filter(Boolean)) {
     current = join(current, part);
