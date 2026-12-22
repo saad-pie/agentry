@@ -128,6 +128,7 @@ test("generated-handler dependency policy rejects host and package installation"
 });
 
 test("worker grants include transitive declared dependencies but reject host installs", async () => {
+  const { validateWorkerRequirements } = await import("../src/invokers/handler_worker.mjs");
   const caps = new Map([
     ["root", { id: "root", requires: { capability: ["agentry.os", "helper.one"] } }],
     ["agentry.os", { id: "agentry.os", requires: {} }],
