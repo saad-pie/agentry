@@ -15,9 +15,10 @@
 // survives). Capability reliability is a periodic rollup over the
 // runs log.
 
-import { appendFileSync, readFileSync, existsSync, writeFileSync, statSync } from "node:fs";
+import { readFileSync, existsSync, writeSync, openSync, closeSync, fsyncSync, statSync, lstatSync, chmodSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { withFileLockSync } from "../storage/file_lock.mjs";
 
 const RUNS_FILE = "runs.jsonl";
 const MAX_RUNS_BYTES = 8 * 1024 * 1024;
@@ -29,6 +30,83 @@ function runsPath(graph) {
 
 function rid() {
   return "run_" + Date.now().toString(36) + "_" + randomBytes(4).toString("hex");
+}
+
+function assertRegularLedger(path) {
+  try {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      const error = new Error("run ledger must be a regular non-symlink file");
+      error.code = "STORAGE_PATH_INVALID";
+      throw error;
+    }
+    if ((stat.mode & 0o077) !== 0) chmodSync(path, 0o600);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+}
+
+function writeAll(fd, buffer) {
+  let offset = 0;
+  while (offset < buffer.length) {
+    const written = writeSync(fd, buffer, offset, buffer.length - offset, null);
+    if (!written) {
+      const error = new Error("run ledger write made no progress");
+      error.code = "FILE_WRITE_FAILED";
+      throw error;
+    }
+    offset += written;
+  }
+}
+
+function syncDirectory(directory) {
+  let fd;
+  try {
+    fd = openSync(directory, "r");
+    fsyncSync(fd);
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function compactLedger(path) {
+  const stat = statSync(path);
+  if (stat.size < MAX_RUNS_BYTES) return;
+  const lines = readFileSync(path, "utf8").split("\n").filter(Boolean);
+  const payload = Buffer.from(lines.slice(-KEEP_LINES).join("\n") + "\n", "utf8");
+  const temporary = path + ".tmp-" + process.pid + "-" + randomBytes(8).toString("hex");
+  let fd;
+  try {
+    fd = openSync(temporary, "wx", 0o600);
+    writeAll(fd, payload);
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    renameSync(temporary, path);
+    syncDirectory(join(path, ".."));
+  } catch (error) {
+    if (fd !== undefined) closeSync(fd);
+    try { unlinkSync(temporary); } catch {}
+    throw error;
+  }
+}
+
+function readRunsUnlocked(path) {
+  assertRegularLedger(path);
+  if (!existsSync(path)) return [];
+  const raw = readFileSync(path, "utf8");
+  const out = [];
+  const lines = raw.split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (!line) continue;
+    try {
+      out.push(JSON.parse(line));
+    } catch (error) {
+      console.error(`[runs] skipping malformed line in ${path} at line ${index + 1}: ${error.message}`);
+    }
+  }
+  return out;
 }
 
 export function recordRun(graph, run) {
@@ -47,39 +125,32 @@ export function recordRun(graph, run) {
     cost: run.cost || null,
     at: Date.now(),
   };
-  // Let persistence failures reach invoke(), which records
-  // invoke.run_record_failed instead of silently claiming the run was saved.
-  appendFileSync(runsPath(graph), JSON.stringify(rec) + "\n");
-  maybeTruncate(graph);
+  const path = runsPath(graph);
+  withFileLockSync(path, () => {
+    assertRegularLedger(path);
+    let fd;
+    try {
+      fd = openSync(path, "a", 0o600);
+      writeAll(fd, Buffer.from(JSON.stringify(rec) + "\n", "utf8"));
+      fsyncSync(fd);
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+    try { compactLedger(path); }
+    catch (cause) {
+      const error = new Error("run was persisted but ledger compaction failed: " + cause.message);
+      error.code = "RUN_LEDGER_COMPACTION_FAILED";
+      error.cause = cause;
+      throw error;
+    }
+  });
   return rec;
 }
 
-function maybeTruncate(graph) {
-  try {
-    const p = runsPath(graph);
-    if (!existsSync(p)) return;
-    if (statSync(p).size < MAX_RUNS_BYTES) return;
-    const lines = readFileSync(p, "utf8").split("\n").filter(Boolean);
-    writeFileSync(p, lines.slice(-KEEP_LINES).join("\n") + "\n");
-  } catch (e) {}
-}
-
 export function readRuns(graph) {
-  const p = runsPath(graph);
-  if (!existsSync(p)) return [];
-  const raw = readFileSync(p, "utf8");
-  const out = [];
-  const lines = raw.split("\n");
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    if (!line) continue;
-    try {
-      out.push(JSON.parse(line));
-    } catch (error) {
-      console.error(`[runs] skipping malformed line in ${p} at line ${index + 1}: ${error.message}`);
-    }
-  }
-  return out;
+  const path = runsPath(graph);
+  if (!existsSync(path)) return [];
+  return withFileLockSync(path, () => readRunsUnlocked(path));
 }
 
 export function findRuns(graph, filter = {}) {
