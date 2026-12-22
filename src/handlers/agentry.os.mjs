@@ -82,7 +82,7 @@ export default async function agentryOs(input, ctx) {
     error.code = "UNAUTHORIZED";
     throw error;
   }
-  const capabilityId = ctx?.capability?.id;
+  const capabilityId = ctx?.principal?.capability_id || ctx?.capability?.id;
   if (principal.roles.includes("member")
     && (!capabilityId || !principal.allowed_services?.includes(capabilityId))) {
     const error = new Error("FORBIDDEN: member identity lacks a grant for this kernel-using capability");
