@@ -44,6 +44,7 @@ const MEMBER_DENIED_CAPABILITIES = new Set([
   "agentry.checkpoint", "agentry.discover", "agentry.ensure",
   "agentry.mature", "agentry.promote", "agentry.proposal",
   "agentry.synthesize", "agentry.synthesize_via_dsh", "agentry.trial",
+  "watcher.polling",
 ]);
 
 export function isMemberCapabilityAllowed(graph, principal, requestedCapabilityId) {
