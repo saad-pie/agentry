@@ -10,7 +10,7 @@
 //   - The graph owns exactly six fields on a node: id, kind, version,
 //     discovered_at, updated_at, retired_at. Every other field belongs to
 //     the caller and is preserved verbatim. This is what makes capabilities
-//     open-ended â a gap node can carry `hits`, a watch node can carry
+//     open-ended Ã¢ÂÂ a gap node can carry `hits`, a watch node can carry
 //     `seen_ids`, and the graph doesn't need to know about either.
 
 import { lstatSync, readdirSync, unlinkSync } from "node:fs";
@@ -23,7 +23,7 @@ import { randomBytes } from "node:crypto";
 export class CapabilityGraph {
   /**
    * @param {object} opts
-   * @param {string} opts.dir       â directory for JSONL files
+   * @param {string} opts.dir       Ã¢ÂÂ directory for JSONL files
    */
   constructor({ dir }) {
     if (!dir) throw errors.internal("CapabilityGraph requires opts.dir");
@@ -46,18 +46,16 @@ export class CapabilityGraph {
   }
 
   // ---------- low-level: append + read ----------
-  _append(file, obj) {
-    withFileLockSync(file, () => appendPrivateFile(file, JSON.stringify(obj) + "\n", { rootDirectory: this.dir }));
-    if (this._cache?.caps && obj.id && file === this.capsFile) {
-      const existing = this._cache.caps.get(obj.id);
-      if (obj.retired_at) this._cache.caps.delete(obj.id);
-      else this._cache.caps.set(obj.id, { ...(existing || {}), ...obj });
-    } else {
-      this._cache = null;
-    }
+  _appendUnlocked(file, obj) {
+    appendPrivateFile(file, JSON.stringify(obj) + "\n", { rootDirectory: this.dir });
+    this._cache = null;
   }
 
-  _readAll(file) {
+  _append(file, obj) {
+    return withFileLockSync(file, () => this._appendUnlocked(file, obj));
+  }
+
+  _readAllUnlocked(file) {
     let raw;
     try { raw = readPrivateFile(file, { rootDirectory: this.dir, maxBytes: 512 * 1024 * 1024 }); }
     catch (error) {
@@ -67,13 +65,23 @@ export class CapabilityGraph {
     const out = [];
     for (const line of raw.split("\n")) {
       if (!line) continue;
-      try { out.push(JSON.parse(line)); } catch (e) {
-        // A corrupt line is not fatal; log and skip. Append-only means we can
-        // always find the last good version of anything.
-        console.error(`[graph] skipping malformed line in ${file}: ${e.message}`);
+      try { out.push(JSON.parse(line)); } catch (error) {
+        console.error("[graph] skipping malformed line in " + file + ": " + error.message);
       }
     }
     return out;
+  }
+
+  _readAll(file) {
+    return withFileLockSync(file, () => this._readAllUnlocked(file));
+  }
+
+  _getLastCapabilityUnlocked(id) {
+    let last = null;
+    for (const node of this._readAllUnlocked(this.capsFile)) {
+      if (node.id === id) last = node;
+    }
+    return last;
   }
 
   // ---------- capability views ----------
@@ -120,44 +128,36 @@ export class CapabilityGraph {
    */
   putCapability(cap) {
     if (!cap?.id) throw errors.invalidCapability("<no id>", { reason: "id required" });
-    const existing = this.getCapability(cap.id);
-    const now = Date.now();
-
-    // Order matters:
-    //   1. Start from the existing node so kind-specific fields survive.
-    //   2. Overlay the caller's fields.
-    //   3. Force graph-owned fields to their correct values.
-    //   4. Apply defaults only where nothing has been set anywhere.
-    const node = {
-      // (1) preserve existing
-      ...(existing || {}),
-      // (2) overlay caller
-      ...cap,
-      // (3) graph-owned fields always win
-      id: cap.id,
-      kind: cap.kind || existing?.kind || "unknown",
-      version: (existing?.version || 0) + 1,
-      discovered_at: existing?.discovered_at ?? now,
-      updated_at: now,
-      // (4) defaults only where nothing is set
-      accepts: cap.accepts ?? existing?.accepts ?? null,
-      produces: cap.produces ?? existing?.produces ?? null,
-      cost: cap.cost ?? existing?.cost ?? {},
-      limits: cap.limits ?? existing?.limits ?? {},
-      reliability: cap.reliability ?? existing?.reliability
-        ?? { success_rate: null, p50_ms: null, p99_ms: null },
-      invoked_via: cap.invoked_via ?? existing?.invoked_via ?? null,
-      source: cap.source ?? existing?.source ?? "unknown",
-      notes: cap.notes ?? existing?.notes ?? null,
-      retired_at: cap.retired_at ?? existing?.retired_at ?? null,
-    };
-
-    this._append(this.capsFile, node);
-    return node;
+    return withFileLockSync(this.capsFile, () => {
+      const last = this._getLastCapabilityUnlocked(cap.id);
+      const existing = last && !last.retired_at ? last : null;
+      const now = Date.now();
+      const node = {
+        ...(existing || {}),
+        ...cap,
+        id: cap.id,
+        kind: cap.kind || existing?.kind || "unknown",
+        version: (last?.version || 0) + 1,
+        discovered_at: existing?.discovered_at ?? now,
+        updated_at: now,
+        accepts: cap.accepts ?? existing?.accepts ?? null,
+        produces: cap.produces ?? existing?.produces ?? null,
+        cost: cap.cost ?? existing?.cost ?? {},
+        limits: cap.limits ?? existing?.limits ?? {},
+        reliability: cap.reliability ?? existing?.reliability
+          ?? { success_rate: null, p50_ms: null, p99_ms: null },
+        invoked_via: cap.invoked_via ?? existing?.invoked_via ?? null,
+        source: cap.source ?? existing?.source ?? "unknown",
+        notes: cap.notes ?? existing?.notes ?? null,
+        retired_at: cap.retired_at ?? existing?.retired_at ?? null,
+      };
+      this._appendUnlocked(this.capsFile, node);
+      return node;
+    });
   }
 
   /**
-   * v0.56.31 â compact capabilities.jsonl by folding to last-line-per-id.
+   * v0.56.31 Ã¢ÂÂ compact capabilities.jsonl by folding to last-line-per-id.
    * The graph is append-only, so a single capability with 50 lifetime writes
    * produces 50 lines. Fold-on-read only uses the last line per id, so
    * compaction to N lines (one per id) is semantically identical.
@@ -167,7 +167,7 @@ export class CapabilityGraph {
    * to bound disk usage.
    *
    * Returns { compacted, size_mb_before, before_lines, after_lines, parse_errors, archive }.
-   * Safe to call on any size â skips below 10 MB.
+   * Safe to call on any size Ã¢ÂÂ skips below 10 MB.
    */
   compact({ thresholdMb = 10, keepArchives = 1 } = {}) {
     return withFileLockSync(this.capsFile, () => {
@@ -222,22 +222,24 @@ export class CapabilityGraph {
 
   /** Retire a capability. Data stays; it just stops being selected. */
   retireCapability(id, reason = null) {
-    const existing = this.getCapability(id);
-    if (!existing) throw errors.invalidCapability(id);
-    const node = {
-      ...existing,
-      version: existing.version + 1,
-      retired_at: Date.now(),
-      retired_reason: reason,
-      updated_at: Date.now(),
-    };
-    this._append(this.capsFile, node);
-    return node;
+    return withFileLockSync(this.capsFile, () => {
+      const existing = this._getLastCapabilityUnlocked(id);
+      if (!existing || existing.retired_at) throw errors.invalidCapability(id);
+      const node = {
+        ...existing,
+        version: existing.version + 1,
+        retired_at: Date.now(),
+        retired_reason: reason,
+        updated_at: Date.now(),
+      };
+      this._appendUnlocked(this.capsFile, node);
+      return node;
+    });
   }
 
   /**
    * Select capabilities matching a predicate, sorted by a scoring function.
-   * This is the ground floor of election â the caller supplies the scorer.
+   * This is the ground floor of election Ã¢ÂÂ the caller supplies the scorer.
    * Returning [] is valid (a gap).
    */
   select(predicate = () => true, score = () => 0, limit = Infinity) {
