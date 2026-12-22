@@ -296,8 +296,9 @@ function stageHandler(handlerPath, stageDir, stageDirFd) {
   try {
     sourceFd = openSync(sourceReal, constants.O_RDONLY | constants.O_NOFOLLOW);
     const opened = fstatSync(sourceFd);
-    if (!opened.isFile() || opened.size > MAX_HANDLER_BYTES) {
-      throw workerError("HANDLER_FILE_INVALID", "generated handler changed or is not a regular file");
+    if (!opened.isFile() || opened.size > MAX_HANDLER_BYTES
+        || opened.dev !== sourceStat.dev || opened.ino !== sourceStat.ino) {
+      throw workerError("HANDLER_FILE_INVALID", "generated handler changed or is not the inspected regular file");
     }
     const source = readFileSync(sourceFd);
     return writeStagedFile(stageDir, stageDirFd, "handler-" + randomBytes(16).toString("hex") + ".mjs", source);
@@ -314,7 +315,11 @@ function stageTrustedSkillRunner(stageDir, stageDirFd) {
   }
   const sourceFd = openSync(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
-    if (!fstatSync(sourceFd).isFile()) throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner changed during staging");
+    const opened = fstatSync(sourceFd);
+    if (!opened.isFile() || opened.size > MAX_HANDLER_BYTES
+        || opened.dev !== sourceStat.dev || opened.ino !== sourceStat.ino) {
+      throw workerError("HANDLER_SKILL_RUNNER_INVALID", "trusted skill runner changed during staging");
+    }
     const source = readFileSync(sourceFd);
     return writeStagedFile(stageDir, stageDirFd, "skill-runner-" + randomBytes(12).toString("hex") + ".mjs", source);
   } finally {
