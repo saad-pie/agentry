@@ -2,13 +2,21 @@
 // Load seed capabilities into the graph on first run.
 // Idempotent: re-running skips anything already in the graph.
 
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { errors } from "./errors.mjs";
+import { readPrivateFile } from "./util/private_file.mjs";
 
 export function loadSeed({ graph, events, seedDir }) {
-  if (!existsSync(seedDir)) {
+  let seedDirStat;
+  try { seedDirStat = lstatSync(seedDir); }
+  catch (error) {
+    if (error.code !== "ENOENT") throw error;
     events.emit("seed.missing_dir", { dir: seedDir });
+    return { loaded: 0, skipped: 0, missing: seedDir };
+  }
+  if (seedDirStat.isSymbolicLink() || !seedDirStat.isDirectory()) {
+    events.emit("seed.invalid_dir", { dir: seedDir, error_code: "STORAGE_PATH_INVALID" });
     return { loaded: 0, skipped: 0, missing: seedDir };
   }
 
@@ -17,10 +25,15 @@ export function loadSeed({ graph, events, seedDir }) {
 
   // v0.60.0-phase2 — single read of capabilities.jsonl.
   const _everExisted = new Set();
-  if (existsSync(graph.capsFile)) {
-    for (const line of readFileSync(graph.capsFile, "utf8").split("\n")) {
+  try {
+    const capsText = readPrivateFile(graph.capsFile, { rootDirectory: graph.dir, maxBytes: 16 * 1024 * 1024 });
+    for (const line of capsText.split("\n")) {
       if (!line) continue;
       try { const o = JSON.parse(line); if (o.id) _everExisted.add(o.id); } catch {}
+    }
+  } catch (error) {
+    if (error.code !== "FILE_NOT_FOUND") {
+      events.emit("seed.graph_read_failed", { error_code: error.code || "FILE_READ_FAILED", error: error.message });
     }
   }
 
@@ -28,7 +41,7 @@ export function loadSeed({ graph, events, seedDir }) {
     const path = join(seedDir, file);
     let spec;
     try {
-      spec = JSON.parse(readFileSync(path, "utf8"));
+      spec = JSON.parse(readPrivateFile(path, { rootDirectory: seedDir, maxBytes: 2 * 1024 * 1024 }));
     } catch (e) {
       events.emit("seed.parse_failed", { file, error: e.message });
       continue;
