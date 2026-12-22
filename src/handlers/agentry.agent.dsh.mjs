@@ -302,6 +302,7 @@ export default async function agentryAgentDsh(input, ctx) {
   if (_tierCfg.dsh_prefix && _tierCfg.dsh_prefix.trim()) {
     _tierPrompt = _tierCfg.dsh_prefix + "\n\n" + prompt;
   }
+  _tierPrompt += "\n\nArtifact handling: save deliverables inside the current session workspace, preferably under an artifacts/ directory. Do not place deliverables in /tmp or outside the workspace.";
   // Tier-aware model chain: build from _tierCfg.models first, then default fallback
   const _tierChain = (_tierCfg.models || []).slice(0, 3).map(m => ({ provider: m.provider, model: m.model }));
   if (typeof ctx.invoke !== "function") throw new Error("agentry.agent.dsh requires ctx.invoke");
@@ -505,12 +506,8 @@ export default async function agentryAgentDsh(input, ctx) {
     ms: elapsed,
   });
 
-  // v0.48.1 — enumerate files created during this call from THREE sources:
-  //   1. explicit paths in tool_calls[].input (write tool file_path, bash
-  //      command string parsed for /tmp/... paths)
-  //   2. DSH's session cwd (kernel session workdir)
-  //   3. /tmp/agentry-scratch/ (the shared scratch dir our prompt hints use)
-  // Prior version only walked cwd, missing files at absolute paths.
+  // Discover recent artifacts only through the tenant-scoped session filesystem.
+  // Never stat or read absolute paths supplied by DSH tool calls on the host.
   const discovered_files = [];
   const seen = new Set();
   const cutoff = started - 1000;
