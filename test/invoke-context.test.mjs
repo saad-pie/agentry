@@ -29,6 +29,7 @@ test("member invocations fail closed without tenant and user identity", () => {
   const base = { roles: ["member"], capability_id: "root.cap", allowed_services: ["root.cap"] };
   assert.equal(isMemberCapabilityAllowed(graph, { ...base, tenant_id: "tenant-a", user_id: "alice" }, "child.cap"), true);
   assert.equal(isMemberCapabilityAllowed(graph, { ...base, tenant_id: "tenant-a", user_id: "alice" }, "watcher.polling"), false);
+  assert.equal(isMemberCapabilityAllowed(graph, { ...base, tenant_id: "tenant-a", user_id: "alice" }, "agentry.agent.dsh"), false);
   assert.equal(isMemberCapabilityAllowed(graph, { ...base, tenant_id: "tenant-a" }, "child.cap"), false);
   assert.equal(isMemberCapabilityAllowed(graph, { ...base, user_id: "alice" }, "child.cap"), false);
 });
