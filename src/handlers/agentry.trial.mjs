@@ -296,13 +296,15 @@ export default async function agentryTrial(input, ctx) {
               : valuePath.startsWith("/workspace/")
                 ? resolve(trialWorkspaceRoot, valuePath.slice(11))
                 : resolve(trialWorkspaceRoot, valuePath);
-        const rel = relative(trialWorkspaceRoot, abs);
-        if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+        const within = (root, candidate) => {
+          const rel = relative(root, candidate);
+          return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel));
+        };
+        if (!within(trialWorkspaceRoot, abs) && !within(trialTempRoot, abs)) {
           _failures.push(key + ": path_outside_trial_workspace"); continue;
         }
         const real = fsCheck.realpathSync(abs);
-        const realRel = relative(trialWorkspaceRoot, real);
-        if (realRel === ".." || realRel.startsWith(".." + sep) || isAbsolute(realRel)) {
+        if (!within(trialWorkspaceRoot, real) && !within(trialTempRoot, real)) {
           _failures.push(key + ": symlink_outside_trial_workspace"); continue;
         }
         const lst = fsCheck.lstatSync(abs);
