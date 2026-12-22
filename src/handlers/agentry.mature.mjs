@@ -1,5 +1,5 @@
 // agentry/src/handlers/agentry.mature.mjs
-// v0.28.0 â surgical mutation.
+// v0.28.0 — surgical mutation.
 //
 // Prior versions asked the LLM to return a full plan spec, then rendered
 // it from scratch. For narrow rubrics (add a title, force a page break),
@@ -22,8 +22,8 @@ const HANDLERS_DIR = process.env.AGENTRY_HANDLERS_DIR || "/tmp/home/.dsh/agentry
 const SEEDS_DIR = process.env.AGENTRY_SEEDS_DIR || "/tmp/home/.dsh/agentry-synthesized/seeds";
 const INSTALLER_PATH = join(HERE, "..", "runtime", "installer.mjs").replace(/\\/g, "/");
 
-// v0.56.45 â AnyRouter primary
-// v0.60.0-phase2.1 â Coarena primary (Opus). Best at surgical plan edits.
+// v0.56.45 — AnyRouter primary
+// v0.60.0-phase2.1 — Coarena primary (Opus). Best at surgical plan edits.
 const MODEL_CHAIN = [
   { provider: "coarena", model: "claude-opus-5-5" },
   { provider: "groq", model: "openai/gpt-oss-120b" },
@@ -63,7 +63,7 @@ function applyMutations(v1Plan, mutations) {
   const log = [];
   for (const m of mutations) {
     if (!m || typeof m !== "object" || !m.type) { log.push({ skipped: "no_type", m }); continue; }
-    // v0.28.2 â accept key aliases. LLMs use step_number/step_id/target
+    // v0.28.2 — accept key aliases. LLMs use step_number/step_id/target
     // instead of step_to_replace; after/position instead of after_step.
     const _targetNum = (obj) => {
       const v = obj.step_to_replace ?? obj.step_number ?? obj.step_id ?? obj.target ?? obj.step_num ?? null;
@@ -108,18 +108,18 @@ function buildMutationPrompt({ cap, v1Plan, v1Seed, v1Quality, rubric }) {
   lines.push("");
   lines.push("The capability already exists and works. v1's PLAN is shown below.");
   lines.push("You MUST return MUTATIONS against that plan, not a full new plan.");
-  lines.push("Untouched steps stay byte-for-byte v1 â you cannot break them.");
+  lines.push("Untouched steps stay byte-for-byte v1 — you cannot break them.");
   lines.push("");
   lines.push("=== CAPABILITY ===");
   lines.push(JSON.stringify({ id: cap.id, kind: cap.kind, accepts: cap.accepts, produces: cap.produces, requires: cap.requires }, null, 2));
   lines.push("");
-  lines.push("=== V1 PLAN (working steps â do NOT re-derive these) ===");
+  lines.push("=== V1 PLAN (working steps — do NOT re-derive these) ===");
   lines.push(JSON.stringify(v1Plan.map(s => ({ step: s.step, verb: s.verb, what: s.what || "", fails_if: s.fails_if || "", code: s.code || "" })), null, 2));
   lines.push("");
   lines.push("=== V1 QUALITY (baseline to beat) ===");
   lines.push(JSON.stringify(v1Quality, null, 2));
   lines.push("");
-  lines.push("=== RUBRIC â what v2 must improve ===");
+  lines.push("=== RUBRIC — what v2 must improve ===");
   lines.push(String(rubric));
   lines.push("");
   lines.push("=== MUTATION TYPES (choose the ones that implement the rubric) ===");
@@ -176,7 +176,7 @@ function autoDeriveEnvMap(spec, v1Cap) {
 }
 
 function compileJS(plan) {
-  // v0.28.2 â block-scope each step. Prevents `const X` collision when two
+  // v0.28.2 — block-scope each step. Prevents `const X` collision when two
   // steps happen to declare the same name. State passes via globalThis, so
   // block scope is safe: verified in v0.24.0's synthesize compiler.
   const parts = [];
@@ -209,7 +209,7 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
   const lang = spec.kernel_language === "python" ? "python" : "node";
   const action = lang === "python" ? "python.run" : "node.run";
   const o = [];
-  o.push("// agentry â matured handler for " + v2Id);
+  o.push("// agentry — matured handler for " + v2Id);
   o.push("// Maturation of " + v1Cap.id + ". Regenerate, do not hand-edit.");
   o.push("");
   o.push("const CAP_ID = " + JSON.stringify(v2Id) + ";");
@@ -254,15 +254,15 @@ function renderV2Handler({ v2Id, v1Cap, spec }) {
   o.push("    env[envKey] = v === undefined || v === null ? \"\" : String(v);");
   o.push("  }");
   o.push("  const res = await ctx.invoke(\"agentry.os\", { action: KERNEL_ACTION, session, code: KERNEL_SCRIPT, env, timeout_ms: DEFAULT_TIMEOUT_MS }, { tenant: \"local\", by: CAP_ID });");
-  o.push("  if (!res.ok) throw new Error(CAP_ID + \": kernel failed â \" + res.error.code + \": \" + res.error.message);");
+  o.push("  if (!res.ok) throw new Error(CAP_ID + \": kernel failed — \" + res.error.code + \": \" + res.error.message);");
   o.push("  const r = res.output.result || res.output;");
   o.push("  const exitCode = r.exit_code ?? r.exitCode ?? 0;");
-  o.push("  if (exitCode !== 0) throw new Error(CAP_ID + \": kernel exited \" + exitCode + \" â \" + String(r.stderr || \"\").slice(0, 300));");
+  o.push("  if (exitCode !== 0) throw new Error(CAP_ID + \": kernel exited \" + exitCode + \" — \" + String(r.stderr || \"\").slice(0, 300));");
   o.push("  const stdout = String(r.stdout || \"\");");
   o.push("  if (!stdout.trim()) throw new Error(CAP_ID + \": kernel produced no output\");");
   o.push("  let raw;");
   o.push("  if (RESULT_PARSE === \"stdout_json\") {");
-  o.push("    try { raw = JSON.parse(stdout); } catch (e) { throw new Error(CAP_ID + \": stdout not JSON â \" + e.message); }");
+  o.push("    try { raw = JSON.parse(stdout); } catch (e) { throw new Error(CAP_ID + \": stdout not JSON — \" + e.message); }");
   o.push("  } else { raw = stdout.trim(); }");
   o.push("  const output = {};");
   o.push("  for (const [outKey, path] of Object.entries(OUTPUT_MAP)) {");
@@ -300,7 +300,7 @@ export default async function agentryMature(input, ctx) {
   let v1Seed = null;
   if (existsSync(v1SeedPath)) { try { v1Seed = JSON.parse(readFileSync(v1SeedPath, "utf8")); } catch {} }
 
-  // v0.28.0 â MUST have a plan spec for surgical mutation
+  // v0.28.0 — MUST have a plan spec for surgical mutation
   const v1Plan = v1Seed && Array.isArray(v1Seed.plan) ? v1Seed.plan : null;
   if (!v1Plan || v1Plan.length === 0) {
     return {
