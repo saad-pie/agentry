@@ -1,0 +1,128 @@
+// Linux namespace sandbox for all untrusted kernel workloads.
+// Fail closed: never fall back to host child_process execution.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, sep, join } from "node:path";
+import { buildSessionChildEnv } from "./child_env.mjs";
+
+const SYSTEM_DIRS = ["/usr", "/bin", "/lib", "/lib64"];
+const SYSTEM_FILES = ["/etc/passwd", "/etc/group", "/etc/nsswitch.conf", "/etc/localtime"];
+const SYSTEM_OPTIONAL_DIRS = ["/etc/ssl/certs", "/etc/ca-certificates"];
+const READY = new Set();
+
+function sandboxError(code, message, cause) {
+  const error = new Error(message);
+  error.code = code;
+  if (cause) error.cause = cause;
+  return error;
+}
+
+function runtimePath() {
+  const configured = process.env.AGENTRY_BWRAP_PATH;
+  if (configured) {
+    if (!isAbsolute(configured) || !existsSync(configured)) {
+      throw sandboxError("CONFIG_INVALID", "AGENTRY_BWRAP_PATH must point to an existing absolute executable");
+    }
+    return configured;
+  }
+  for (const candidate of ["/usr/bin/bwrap", "/bin/bwrap"]) {
+    if (existsSync(candidate)) return candidate;
+  }
+  throw sandboxError("SANDBOX_UNAVAILABLE", "bubblewrap is not installed; refusing to run code outside a sandbox");
+}
+
+function checkedRoot(root) {
+  if (typeof root !== "string" || !isAbsolute(root)) {
+    throw sandboxError("CONFIG_INVALID", "sandbox session root must be an absolute path");
+  }
+  let resolved;
+  try { resolved = realpathSync(root); }
+  catch (cause) { throw sandboxError("SANDBOX_ROOT_INVALID", "sandbox session root is unavailable", cause); }
+  if (!statSync(resolved).isDirectory()) throw sandboxError("SANDBOX_ROOT_INVALID", "sandbox session root is not a directory");
+  return resolved;
+}
+
+function mapPath(value, root) {
+  if (typeof value !== "string" || !isAbsolute(value)) return value;
+  const rel = relative(root, value);
+  if (rel === "" || (!rel.startsWith(".." + sep) && rel !== ".." && !isAbsolute(rel))) {
+    return rel ? "/workspace/" + rel.split(sep).join("/") : "/workspace";
+  }
+  return value;
+}
+
+export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionRoot }) {
+  if (typeof cmd !== "string" || !cmd || !Array.isArray(args) || args.some(v => typeof v !== "string")) {
+    throw sandboxError("VALIDATION_FAILED", "sandbox command and arguments are invalid");
+  }
+  const root = checkedRoot(sessionRoot);
+  const workdir = cwd ? realpathSync(cwd) : root;
+  const relCwd = relative(root, workdir);
+  if (relCwd === ".." || relCwd.startsWith(".." + sep) || isAbsolute(relCwd)) {
+    throw sandboxError("SANDBOX_PATH_DENIED", "working directory must remain inside the session workspace");
+  }
+
+  const bwrap = runtimePath();
+  const argv = [
+    "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
+    "--clearenv",
+  ];
+  for (const dir of SYSTEM_DIRS) {
+    if (existsSync(dir)) argv.push("--ro-bind", dir, dir);
+  }
+  for (const file of SYSTEM_FILES) {
+    if (existsSync(file)) argv.push("--ro-bind", file, file);
+  }
+  for (const dir of SYSTEM_OPTIONAL_DIRS) {
+    if (existsSync(dir)) argv.push("--ro-bind", dir, dir);
+  }
+  argv.push("--dir", "/etc", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp");
+  argv.push("--bind", root, "/workspace", "--chdir", relCwd ? "/workspace/" + relCwd.split(sep).join("/") : "/workspace");
+
+  const safeEnv = buildSessionChildEnv({ hostEnv: {}, explicitEnv: env, sessionRoot: root });
+  safeEnv.PATH = "/workspace/node_modules/.bin:/workspace/.venv/bin:/usr/local/bin:/usr/bin:/bin";
+  safeEnv.HOME = "/workspace";
+  safeEnv.USERPROFILE = "/workspace";
+  safeEnv.TMPDIR = "/tmp";
+  safeEnv.TMP = "/tmp";
+  safeEnv.TEMP = "/tmp";
+  safeEnv.NODE_OPTIONS = undefined;
+  safeEnv.NODE_PATH = undefined;
+  safeEnv.PYTHONPATH = undefined;
+  for (const [key, value] of Object.entries(safeEnv)) {
+    if (value === undefined) continue;
+    argv.push("--setenv", key, mapPath(String(value), root));
+  }
+  argv.push("--", mapPath(cmd, root), ...args.map(value => mapPath(value, root)));
+  return { command: bwrap, args: argv, sessionRoot: root };
+}
+
+export function ensureSandboxReady(sessionRoot) {
+  const root = checkedRoot(sessionRoot);
+  if (READY.has(root)) return { ok: true, runtime: "bubblewrap", network: "disabled", workspace: "read-write", system: "read-only" };
+  const invocation = buildSandboxInvocation({ cmd: "/usr/bin/true", args: [], cwd: root, env: {}, sessionRoot: root });
+  const version = spawnSync(invocation.command, ["--version"], { encoding: "utf8", timeout: 3000 });
+  if (version.error || version.status !== 0) {
+    throw sandboxError("SANDBOX_UNAVAILABLE", "bubblewrap runtime could not be started", version.error);
+  }
+  const probe = spawnSync(invocation.command, invocation.args, { encoding: "utf8", timeout: 5000, maxBuffer: 64 * 1024 });
+  if (probe.error || probe.status !== 0) {
+    throw sandboxError("SANDBOX_UNAVAILABLE", "bubblewrap namespace preflight failed; host execution remains disabled", probe.error || new Error(String(probe.stderr || "sandbox probe failed").slice(0, 300)));
+  }
+  READY.add(root);
+  return { ok: true, runtime: "bubblewrap", network: "disabled", workspace: "read-write", system: "read-only" };
+}
+
+export function spawnSandboxed(cmd, args, options = {}) {
+  ensureSandboxReady(options.sessionRoot);
+  const invocation = buildSandboxInvocation({ cmd, args, cwd: options.cwd, env: options.env, sessionRoot: options.sessionRoot });
+  const { sessionRoot, ...spawnOptions } = options;
+  return spawn(invocation.command, invocation.args, { ...spawnOptions, cwd: undefined, env: process.env });
+}
+
+export function spawnSyncSandboxed(cmd, args, options = {}) {
+  ensureSandboxReady(options.sessionRoot);
+  const invocation = buildSandboxInvocation({ cmd, args, cwd: options.cwd, env: options.env, sessionRoot: options.sessionRoot });
+  const { sessionRoot, ...spawnOptions } = options;
+  return spawnSync(invocation.command, invocation.args, { ...spawnOptions, cwd: undefined, env: process.env });
+}
