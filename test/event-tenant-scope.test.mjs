@@ -36,3 +36,10 @@ test("tenant-only nonprivileged contexts cannot inspect other tenant events", ()
   const log = { all: () => rows, emit: () => null };
   assert.deepEqual(createScopedEventLog(log, { tenant: "tenant-a" }).all(), [rows[0]]);
 });
+
+test("member event views are empty when signed user identity is incomplete", () => {
+  const log = { all: () => [{ tenant_id: "tenant-a", user_id: null }], emit: () => null };
+  assert.deepEqual(createScopedEventLog(log, {
+    principal: { tenant_id: "tenant-a", roles: ["member"] },
+  }).all(), []);
+});

@@ -49,7 +49,9 @@ const MEMBER_DENIED_CAPABILITIES = new Set([
 export function isMemberCapabilityAllowed(graph, principal, requestedCapabilityId) {
   if (MEMBER_DENIED_CAPABILITIES.has(requestedCapabilityId)) return false;
   const rootId = principal?.capability_id;
-  if (typeof rootId !== "string" || !rootId
+  if (typeof principal.tenant_id !== "string" || !principal.tenant_id
+      || typeof principal.user_id !== "string" || !principal.user_id
+      || typeof rootId !== "string" || !rootId
       || !Array.isArray(principal.allowed_services)
       || !principal.allowed_services.includes(rootId)) return false;
   const pending = [rootId];
@@ -100,6 +102,7 @@ export function createScopedEventLog(eventLog, context = {}) {
       if (!eventLog || typeof eventLog.all !== "function") return [];
       const events = eventLog.all();
       if (privileged) return events;
+      if (roles.includes("member") && (!tenantId || !userId)) return [];
       return events.filter(event =>
         (event.tenant_id || event.tenant || "local") === tenantId
         && (event.user_id || null) === userId
