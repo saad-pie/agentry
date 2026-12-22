@@ -86,7 +86,7 @@ input.on("line", line => {
 });
 `;
 
-const WORKER_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat"]);
+const WORKER_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat", "discovery.web_search", "discovery.github_search"]);
 
 export function validateWorkerCapabilityGrants(capability) {
   const declared = Array.isArray(capability?.requires?.capability) ? capability.requires.capability : [];
@@ -205,7 +205,7 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
     let safeInput = input;
     if (id === "agentry.os") {
       const action = input.action;
-      const actions = new Set(["session.create", "fs.read", "fs.write", "fs.list", "shell.spawn", "shell.read", "shell.kill", "node.run", "python.run"]);
+      const actions = new Set(["session.create", "fs.read", "fs.write", "fs.list", "shell.spawn", "shell.read", "shell.kill", "node.run", "python.run", "rust.run", "go.run", "java.run", "dotnet.run"]);
       if (!actions.has(action)) {
         throw workerError("HANDLER_CAPABILITY_DENIED", "generated handler requested a disallowed operating-system action");
       }
