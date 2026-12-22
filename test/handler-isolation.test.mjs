@@ -52,12 +52,12 @@ test("worker capability grants are explicit and limited to the supported bridge"
     }),
     error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
-  assert.deepEqual(
-    Array.from(validateWorkerCapabilityGrants({
+  assert.throws(
+    () => validateWorkerCapabilityGrants({
       id: "plan.composed", kind: "tool",
       requires: { capability: ["agentry.os", "helper.fetch", "helper.parse"] },
-    })).sort(),
-    ["agentry.os", "helper.fetch", "helper.parse"]
+    }),
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
   assert.throws(
     () => validateWorkerCapabilityGrants({
@@ -154,25 +154,24 @@ test("generated-handler dependency policy rejects host and package installation"
 test("worker grants include transitive declared dependencies but reject host installs", async () => {
   const { validateWorkerRequirements } = await import("../src/invokers/handler_worker.mjs");
   const caps = new Map([
-    ["root", { id: "root", requires: { capability: ["agentry.os", "helper.one"] } }],
+    ["root", { id: "root", requires: { capability: ["agentry.os", "llm.openai_compat"] } }],
     ["agentry.os", { id: "agentry.os", requires: {} }],
-    ["helper.one", { id: "helper.one", requires: { capability: ["helper.two"] } }],
-    ["helper.two", { id: "helper.two", requires: {} }],
+    ["llm.openai_compat", { id: "llm.openai_compat", requires: {} }],
   ]);
   const allowed = validateWorkerRequirements(caps.get("root"), { getCapability: id => caps.get(id) || null });
-  assert.deepEqual(Array.from(allowed).sort(), ["agentry.os", "helper.one", "helper.two"]);
+  assert.deepEqual(Array.from(allowed).sort(), ["agentry.os", "llm.openai_compat"]);
   assert.throws(
     () => validateWorkerRequirements({
       id: "root.npm",
       requires: { capability: ["agentry.os"], npm: ["left-pad"] },
     }, { getCapability: id => caps.get(id) || null }),
-    error => error.code === "HANDLER_DEPENDENCY_UNSUPPORTED"
+    error => error.code === "NETWORK_DISABLED"
   );
   assert.throws(
     () => validateWorkerRequirements({
       id: "root.missing",
-      requires: { capability: ["agentry.os", "helper.missing"] },
-    }, { getCapability: id => caps.get(id) || null }),
+      requires: { capability: ["agentry.os", "llm.openai_compat"] },
+    }, { getCapability: id => id === "agentry.os" ? caps.get(id) : null }),
     error => error.code === "COMPOSED_DEPENDENCY_MISSING"
   );
 });

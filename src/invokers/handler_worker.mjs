@@ -20,6 +20,9 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_RPC_CALLS = 1000;
 const MAX_RPC_IN_FLIGHT = 16;
 const WORKER_TIMEOUT_MS = 180_000;
+// Only parent-mediated OS operations and the approved LLM bridge are callable.
+// New capability IDs require an explicit security review before being added.
+const WORKER_CAPABILITIES = new Set(["agentry.os", "llm.openai_compat"]);
 const WORKER_SOURCE = String.raw`
 import { writeSync } from "node:fs";
 import { createInterface } from "node:readline";
