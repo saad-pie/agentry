@@ -18,12 +18,10 @@ function git(sessions, session, args, { cwd, timeout_ms = DEFAULT_TIMEOUT_MS } =
   const r = spawnSyncSandboxed("git", args, {
     cwd: absCwd,
     sessionRoot: s.root,
-    env: {
-      ...process.env,
-      ...s.env,
-      GIT_TERMINAL_PROMPT: "0",
-      GIT_ASKPASS: "echo",
-    },
+    env: buildSessionChildEnv({
+      sessionEnv: { ...(s.env || {}), GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo" },
+      sessionRoot: s.root,
+    }),
     timeout: timeout_ms,
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES * 4,

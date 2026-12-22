@@ -119,7 +119,7 @@ export function nodeNpx(sessions, { session, pkg, args = [], cwd, timeout_ms = 1
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");
   const r = spawnSyncSandboxed("npx", ["-y", pkg, ...args], {
     cwd: absCwd,
-    env: { ...process.env, ...s.env },
+    env: buildSessionChildEnv({ sessionEnv: s.env, sessionRoot: s.root }),
     sessionRoot: s.root,
     timeout: timeout_ms,
     encoding: "utf8",
