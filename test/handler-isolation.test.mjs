@@ -89,6 +89,10 @@ test("worker OS RPC pins every operation to the current session", async () => {
     normalizeWorkerOsInput({ action: "fs.head", session: "attacker-session", path: "artifact.bin", bytes: 8 }, "current-session"),
     { action: "fs.head", session: "current-session", path: "artifact.bin", bytes: 8 }
   );
+  assert.deepEqual(
+    normalizeWorkerOsInput({ action: "fs.mkdir", session: "attacker-session", path: "artifacts" }, "current-session"),
+    { action: "fs.mkdir", session: "current-session", path: "artifacts" }
+  );
   for (const action of ["git.clone", "__proto__", "constructor"]) {
     assert.throws(
       () => normalizeWorkerOsInput({ action, url: "https://example.invalid" }, "current-session"),

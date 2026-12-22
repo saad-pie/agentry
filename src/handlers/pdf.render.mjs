@@ -56,15 +56,24 @@ async function run(input, ctx, opts = {}) {
   const md = String(input.markdown || "");
   if (!md.trim()) throw new Error(CAP_ID + ": markdown required");
   const title = String(input.title || "");
-  const outPath = String(input.output_path || `/tmp/home/.dsh/agentry-kernel/work/${CAP_ID}-default/report.pdf`);
+  const outPath = String(input.output_path || `artifacts/${CAP_ID}-default/report.pdf`);
   const session = opts.session || input.session || (CAP_ID + "-default");
 
   const { prepareSession } = await import("../runtime/installer.mjs");
   await prepareSession(ctx, { capId: CAP_ID, session });
 
-  const { mkdirSync, statSync, openSync, readSync, closeSync } = await import("node:fs");
-  const { dirname } = await import("node:path");
-  mkdirSync(dirname(outPath), { recursive: true });
+  const { dirname, isAbsolute } = await import("node:path");
+  const normalizedPath = outPath.split(String.fromCharCode(92)).join("/");
+  if (isAbsolute(normalizedPath) || normalizedPath.split("/").some(part => !part || part === "." || part === "..")) {
+    const error = new Error(CAP_ID + ": output_path must stay inside the session workspace");
+    error.code = "OUTPUT_PATH_DENIED";
+    throw error;
+  }
+  const directory = dirname(normalizedPath);
+  const makeDir = await ctx.invoke("agentry.os", {
+    action: "fs.mkdir", session, path: directory,
+  }, { by: CAP_ID });
+  if (!makeDir.ok) throw new Error(CAP_ID + ": workspace directory creation failed — " + makeDir.error.code);
 
   const t0 = Date.now();
   const r = await ctx.invoke("agentry.os", {
@@ -79,15 +88,16 @@ async function run(input, ctx, opts = {}) {
   const exit = res.exit_code ?? 0;
   if (exit !== 0) throw new Error(CAP_ID + ": python exit " + exit + " — " + String(res.stderr || "").slice(0, 400));
 
-  let st;
-  try { st = statSync(outPath); } catch (e) { throw new Error(CAP_ID + ": pdf not found at " + outPath); }
-  if (st.size < 100) throw new Error(CAP_ID + ": pdf too small (" + st.size + ")");
-  const fd = openSync(outPath, "r"); const buf = Buffer.alloc(5); readSync(fd, buf, 0, 5, 0); closeSync(fd);
-  const magic = buf.toString("latin1");
-  if (magic !== "%PDF-") throw new Error(CAP_ID + ": not a pdf (magic=" + magic + ")");
+  const inspection = await ctx.invoke("agentry.os", {
+    action: "fs.head", session, path: normalizedPath, bytes: 5,
+  }, { by: CAP_ID });
+  if (!inspection.ok) throw new Error(CAP_ID + ": pdf inspection failed — " + inspection.error.code + ": " + inspection.error.message);
+  const artifact = inspection.output.result || inspection.output;
+  if (artifact.size < 100) throw new Error(CAP_ID + ": pdf too small (" + artifact.size + ")");
+  if (artifact.hex !== "255044462d") throw new Error(CAP_ID + ": not a PDF (magic=" + artifact.hex + ")");
 
   return {
-    output: { pdf_path: outPath, bytes: st.size, artifact_magic: magic, captured_at: Date.now() },
+    output: { pdf_path: normalizedPath, bytes: artifact.size, artifact_magic: artifact.hex, captured_at: Date.now() },
     cost: { time_ms: Date.now() - t0, http_calls: 0 },
   };
 }
