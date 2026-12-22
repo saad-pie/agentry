@@ -23,6 +23,7 @@ import { unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ensurePrivateDirectory, writePrivateFile } from "../util/private_file.mjs";
 import { spawnSync } from "node:child_process";
+import { isBuiltin } from "node:module";
 import { extractJson } from "./synthesize/validate/json.mjs";
 import { pickReferenceHandlers, formatReferences } from "./synthesize/references.mjs";
 import { recordOutcome, writeReference } from "./synthesize/outcomes.mjs";
@@ -503,7 +504,7 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
     for (const _src of [String(spec.test_script || ""), String(spec.code_body || "")]) {
       for (const _m of _src.matchAll(_importRe)) {
         const _p = _m[1];
-        if (!_p || _p.startsWith(".") || _p.startsWith("/") || _p.startsWith("node:")) continue;
+        if (!_p || _p.startsWith(".") || _p.startsWith("/") || isBuiltin(_p)) continue;
         const _top = _p.startsWith("@") ? _p.split("/").slice(0, 2).join("/") : _p.split("/")[0];
         _extracted.add(_top);
       }
@@ -524,6 +525,7 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
       }
       spec.packages = _truth;
     }
+    spec.packages = _truth;
   }
 
   // ── 1.5 v0.52.29 — run test_script FIRST ──
@@ -538,13 +540,14 @@ export default async function agentrySynthesizeViaDsh(input, ctx) {
   try {
     await ctx.invoke("agentry.os", { action: "session.create", id: preTestSession });
 
-    const installRes = await ctx.invoke("agentry.os", {
-      action: "node.install", session: preTestSession, packages: spec.packages,
-    }, {  by: "agentry.synthesize_via_dsh" });
-    if (!installRes.ok) {
-      events.emit("dsh_synth.pretest_install_failed", { capability_id, package_name: spec.package_name, error: installRes.error?.message });
-      _recordFailure("pretest_install_failed", spec);
-      return { output: { verified: false, capability_id, reason: "pretest_install_failed: " + (installRes.error?.message || "unknown") }, cost: { time_ms: Date.now() - started } };
+    const requiredPackages = Array.isArray(spec.packages) ? spec.packages : [];
+    if (requiredPackages.length > 0) {
+      const error = "NETWORK_DISABLED: generated package dependencies require the controlled egress installer, which is not enabled yet";
+      events.emit("dsh_synth.package_egress_unavailable", {
+        capability_id, packages: requiredPackages, error_code: "NETWORK_DISABLED",
+      });
+      _recordFailure("package_egress_unavailable", spec);
+      return { output: { verified: false, capability_id, error_code: "NETWORK_DISABLED", reason: error }, cost: { time_ms: Date.now() - started } };
     }
 
     const fixtureCmd = String(spec.test_fixture || "");
