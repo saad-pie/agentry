@@ -5,7 +5,7 @@
 
 import {
   constants, openSync, closeSync, fstatSync, lstatSync, mkdirSync,
-  readFileSync, writeSync, fsyncSync, renameSync, unlinkSync, readdirSync,
+  readFileSync, readSync, writeSync, fsyncSync, renameSync, unlinkSync, readdirSync,
 } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -207,6 +207,44 @@ export function fsStat(sessions, { session, path }) {
   } catch (error) {
     throw mapPathError(error, "file stat");
   } finally {
+    closeSync(parentFd);
+  }
+}
+
+export function fsHead(sessions, { session, path, bytes = 8 }) {
+  const resolved = resolveSessionPath(sessions, session, path);
+  if (!resolved.parts.length) throw fsError("IS_DIRECTORY", "cannot inspect the session root as a file");
+  const filename = resolved.parts.pop();
+  const parentFd = openSessionDirectory(resolved.root, resolved.parts);
+  let fd;
+  try {
+    const target = procChild(parentFd, filename);
+    let linkStat;
+    try { linkStat = lstatSync(target); }
+    catch (error) { throw mapPathError(error, "file head"); }
+    if (linkStat.isSymbolicLink()) throw fsError("SYMLINK_NOT_ALLOWED", "symbolic-link reads are not allowed");
+    if (!linkStat.isFile()) throw fsError("IS_DIRECTORY", "path is not a regular file");
+    if (linkStat.nlink > 1) throw fsError("HARDLINK_NOT_ALLOWED", "hardlinked session files cannot be read");
+    try { fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+    catch (error) { throw mapPathError(error, "file head"); }
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.nlink > 1 || opened.dev !== linkStat.dev || opened.ino !== linkStat.ino) {
+      throw fsError("FILE_CHANGED", "file changed during secure open");
+    }
+    const limit = Math.max(1, Math.min(64, Math.floor(Number(bytes) || 8)));
+    const buf = Buffer.alloc(Math.min(limit, opened.size));
+    let offset = 0;
+    while (offset < buf.length) {
+      const count = readSync(fd, buf, offset, buf.length - offset, offset);
+      if (count <= 0) break;
+      offset += count;
+    }
+    const data = buf.subarray(0, offset);
+    return { size: opened.size, read_bytes: offset, hex: data.toString("hex"), base64: data.toString("base64"), mtime: opened.mtimeMs };
+  } catch (error) {
+    throw mapPathError(error, "file head");
+  } finally {
+    if (fd !== undefined) closeSync(fd);
     closeSync(parentFd);
   }
 }

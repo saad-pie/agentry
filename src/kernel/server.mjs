@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { readBoundedBody } from "../http_body.mjs";
 import { SessionStore } from "./sessions.mjs";
-import { fsRead, fsWrite, fsList } from "./fs.mjs";
+import { fsRead, fsWrite, fsList, fsHead } from "./fs.mjs";
 import { ShellStore } from "./shell.mjs";
 import { pythonRun, pythonInstall, pythonVersion } from "./languages/python.mjs";
 import { nodeRun, nodeInstall, nodeNpx, nodeVersion } from "./languages/node.mjs";
@@ -79,6 +79,7 @@ const ROUTES = {
   "POST /fs/read":  async (b, tenantSessions) => fsRead(tenantSessions, b),
   "POST /fs/write": async (b, tenantSessions) => fsWrite(tenantSessions, b),
   "POST /fs/list":  async (b, tenantSessions) => fsList(tenantSessions, b),
+  "POST /fs/head":  async (b, tenantSessions) => fsHead(tenantSessions, b),
 
   "POST /shell/spawn": async (b, tenantSessions) => shell.spawn(tenantSessions, b),
   "POST /shell/write": async (b, tenantSessions) => shell.write(tenantSessions, b),

@@ -180,6 +180,7 @@ const WORKER_OS_FIELDS = {
   "fs.read": ["path"],
   "fs.write": ["path", "content"],
   "fs.list": ["path"],
+  "fs.head": ["path", "bytes"],
   "shell.spawn": ["cmd", "args", "cwd", "env", "timeout_ms"],
   "shell.read": ["pid", "wait_ms"],
   "shell.kill": ["pid"],

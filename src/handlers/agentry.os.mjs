@@ -21,6 +21,7 @@ const ROUTES = {
   "fs.read":        "POST /fs/read",
   "fs.write":       "POST /fs/write",
   "fs.list":        "POST /fs/list",
+  "fs.head":        "POST /fs/head",
 
   "shell.spawn":    "POST /shell/spawn",
   "shell.write":    "POST /shell/write",
