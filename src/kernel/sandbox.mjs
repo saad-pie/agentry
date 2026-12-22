@@ -33,10 +33,12 @@ export function sandboxFailureDetails(result = {}) {
 function runtimePath() {
   const configured = process.env.AGENTRY_BWRAP_PATH;
   if (configured) {
-    if (!isAbsolute(configured) || !existsSync(configured)) {
-      throw sandboxError("CONFIG_INVALID", "AGENTRY_BWRAP_PATH must point to an existing absolute executable");
+    if (!isAbsolute(configured)) {
+      throw sandboxError("CONFIG_INVALID", "AGENTRY_BWRAP_PATH must be an absolute executable path");
     }
-    const configuredStat = lstatSync(configured);
+    let configuredStat;
+    try { configuredStat = lstatSync(configured); }
+    catch (cause) { throw sandboxError("CONFIG_INVALID", "AGENTRY_BWRAP_PATH is unavailable", cause); }
     if (configuredStat.isSymbolicLink() || !configuredStat.isFile()) {
       throw sandboxError("CONFIG_INVALID", "AGENTRY_BWRAP_PATH must be a regular non-symlink executable");
     }
