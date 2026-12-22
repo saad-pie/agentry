@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, linkSync, lstatSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderHandlerFromPlan, withWorkerCapabilityGrants } from "../src/handlers/agentry.build_from_plan.mjs";
@@ -90,11 +90,14 @@ test("private reader accepts only bounded regular files under the configured roo
   const good = join(root, "good.json");
   const external = join(outside, "external.json");
   const link = join(root, "link.json");
+  const hardlink = join(root, "hardlink.json");
   writePrivateFile(good, '{"ok":true}', { rootDirectory: root });
   writeFileSync(external, '{"secret":true}');
   symlinkSync(external, link);
+  linkSync(good, hardlink);
   assert.equal(readPrivateFile(good, { rootDirectory: root }), '{"ok":true}');
   assert.throws(() => readPrivateFile(external, { rootDirectory: root }), error => error.code === "STORAGE_PATH_DENIED");
   assert.throws(() => readPrivateFile(link, { rootDirectory: root }), error => error.code === "FILE_READ_FAILED");
   assert.throws(() => readPrivateFile(good, { rootDirectory: root, maxBytes: 2 }), error => error.code === "FILE_READ_FAILED");
+  assert.throws(() => readPrivateFile(hardlink, { rootDirectory: root }), error => error.code === "FILE_READ_FAILED");
 });
