@@ -7,7 +7,7 @@ import {
   constants, openSync, closeSync, fstatSync, lstatSync, mkdirSync,
   readFileSync, writeSync, fsyncSync, renameSync, unlinkSync, readdirSync,
 } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
 
 const MAX_READ_BYTES = 5 * 1024 * 1024;
@@ -47,19 +47,24 @@ function openSessionDirectory(sessionRoot, parts, { create = false } = {}) {
       const childPath = procChild(fd, part);
       let nextFd;
       try {
-        nextFd = openSync(childPath, DIRECTORY_FLAGS);
+        try {
+          nextFd = openSync(childPath, DIRECTORY_FLAGS);
+        } catch (error) {
+          if (!create || error?.code !== "ENOENT") throw error;
+          try { mkdirSync(childPath, { mode: 0o700 }); }
+          catch (mkdirError) { if (mkdirError?.code !== "EEXIST") throw mkdirError; }
+          nextFd = openSync(childPath, DIRECTORY_FLAGS);
+        }
+        if (!fstatSync(nextFd).isDirectory()) {
+          throw fsError("PATH_COMPONENT_INVALID", "session path component is not a directory");
+        }
       } catch (error) {
-        if (!create || error?.code !== "ENOENT") throw error;
-        try { mkdirSync(childPath, { mode: 0o700 }); }
-        catch (mkdirError) { if (mkdirError?.code !== "EEXIST") throw mkdirError; }
-        nextFd = openSync(childPath, DIRECTORY_FLAGS);
+        if (nextFd !== undefined) { try { closeSync(nextFd); } catch {} }
+        throw error;
       }
-      if (!fstatSync(nextFd).isDirectory()) {
-        closeSync(nextFd);
-        throw fsError("PATH_COMPONENT_INVALID", "session path component is not a directory");
-      }
-      closeSync(fd);
+      const previousFd = fd;
       fd = nextFd;
+      closeSync(previousFd);
     }
     return fd;
   } catch (error) {
@@ -95,7 +100,8 @@ export function fsRead(sessions, { session, path, encoding = "utf8" }) {
     if (!linkStat.isFile()) throw fsError("IS_DIRECTORY", "path is not a regular file");
     if (linkStat.nlink > 1) throw fsError("HARDLINK_NOT_ALLOWED", "hardlinked session files cannot be read");
     if (linkStat.size > MAX_READ_BYTES) throw fsError("TOO_LARGE", "file exceeds the 5 MB read limit");
-    fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try { fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+    catch (error) { throw mapPathError(error, "file read"); }
     const opened = fstatSync(fd);
     if (!opened.isFile() || opened.nlink > 1 || opened.dev !== linkStat.dev || opened.ino !== linkStat.ino) {
       throw fsError("FILE_CHANGED", "file changed during secure open");
