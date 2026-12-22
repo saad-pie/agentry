@@ -2,14 +2,14 @@
 // The single invoke() function.
 // Every side-effect in agentry goes through here. No exceptions.
 //
-// invoke(capabilityId, input, context) â { ok: true, output, cost, ms } | { ok: false, error }
+// invoke(capabilityId, input, context) Ã¢ÂÂ { ok: true, output, cost, ms } | { ok: false, error }
 
 import { errors, ok, fail } from "./errors.mjs";
 import { recordRun } from "./graph/runs.mjs";
 
 /**
  * The Invoker registry. An invoker is a function:
- *   async (capability, input, context) â { output, cost } | throws AgentryError
+ *   async (capability, input, context) Ã¢ÂÂ { output, cost } | throws AgentryError
  *
  * A capability's `invoked_via` names an invoker. Invokers are registered here.
  * This registry is the ground truth for "how things actually get called."
@@ -27,7 +27,7 @@ export function listInvokers() {
 }
 
 /**
- * Invoke a capability. Never throws across the boundary â errors are data.
+ * Invoke a capability. Never throws across the boundary Ã¢ÂÂ errors are data.
  *
  * @param {object} deps
  * @param {CapabilityGraph} deps.graph
@@ -35,10 +35,19 @@ export function listInvokers() {
  * @param {object}          deps.config
  * @param {string} capabilityId
  * @param {object} input
- * @param {object} context     â { task_id?, tenant?, deadline_ms?, by? }
+ * @param {object} context     Ã¢ÂÂ { task_id?, tenant?, deadline_ms?, by? }
  * @returns {Promise<{ ok:boolean, output?:any, error?:AgentryError, cost?:object, ms:number }>}
  */
+const MEMBER_DENIED_CAPABILITIES = new Set([
+  "agentry.adopt", "agentry.approval_http", "agentry.build",
+  "agentry.build_from_candidate", "agentry.build_from_plan",
+  "agentry.checkpoint", "agentry.discover", "agentry.ensure",
+  "agentry.mature", "agentry.promote", "agentry.proposal",
+  "agentry.synthesize", "agentry.synthesize_via_dsh", "agentry.trial",
+]);
+
 export function isMemberCapabilityAllowed(graph, principal, requestedCapabilityId) {
+  if (MEMBER_DENIED_CAPABILITIES.has(requestedCapabilityId)) return false;
   const rootId = principal?.capability_id;
   if (typeof rootId !== "string" || !rootId
       || !Array.isArray(principal.allowed_services)
@@ -144,7 +153,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
 
   const ms = Date.now() - startedAt;
 
-  // 5. Record the run. No more per-invoke reliability rewrite â that
+  // 5. Record the run. No more per-invoke reliability rewrite Ã¢ÂÂ that
   //    moved to a periodic rollup over runs.jsonl (see graph/runs.mjs).
   //    Fixes capabilities.jsonl growing one line per invocation and
   //    gives us a real per-run history for RSI.
@@ -169,7 +178,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     events.emit("invoke.run_record_failed", { capability_id: capabilityId, error: e.message });
   }
 
-  // v0.60.0-phase2.1 â mark ephemeral on first success AND fire promote
+  // v0.60.0-phase2.1 Ã¢ÂÂ mark ephemeral on first success AND fire promote
   // immediately (fire-and-forget). Runtime tick stays as backstop.
   if (result.ok && cap.tier === "ephemeral" && !cap.first_succeeded_at) {
     try {
@@ -217,7 +226,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
 
 /**
  * Record a failed invocation as a capability gap, if the failure is
- * gap-shaped. Best-effort â never breaks the invoke.
+ * gap-shaped. Best-effort Ã¢ÂÂ never breaks the invoke.
  */
 async function observeGap(deps, { capabilityId, error, context }) {
   if (!error) return;
