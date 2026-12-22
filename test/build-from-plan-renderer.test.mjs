@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { renderHandlerFromPlan, writePrivateFile, withWorkerCapabilityGrants } from "../src/handlers/agentry.build_from_plan.mjs";
+import { renderHandlerFromPlan, withWorkerCapabilityGrants } from "../src/handlers/agentry.build_from_plan.mjs";
+import { writePrivateFile } from "../src/util/private_file.mjs";
 
 test("build_from_plan renders worker-compatible handlers without host installer imports", () => {
   const source = renderHandlerFromPlan({
