@@ -10,7 +10,7 @@
 //   - The graph owns exactly six fields on a node: id, kind, version,
 //     discovered_at, updated_at, retired_at. Every other field belongs to
 //     the caller and is preserved verbatim. This is what makes capabilities
-//     open-ended ÃÂ¢ÃÂÃÂ a gap node can carry `hits`, a watch node can carry
+//     open-ended — a gap node can carry `hits`, a watch node can carry
 //     `seen_ids`, and the graph doesn't need to know about either.
 
 import { lstatSync, readdirSync, unlinkSync } from "node:fs";
@@ -23,7 +23,7 @@ import { randomBytes } from "node:crypto";
 export class CapabilityGraph {
   /**
    * @param {object} opts
-   * @param {string} opts.dir       ÃÂ¢ÃÂÃÂ directory for JSONL files
+   * @param {string} opts.dir       — directory for JSONL files
    */
   constructor({ dir }) {
     if (!dir) throw errors.internal("CapabilityGraph requires opts.dir");
@@ -157,7 +157,7 @@ export class CapabilityGraph {
   }
 
   /**
-   * v0.56.31 ÃÂ¢ÃÂÃÂ compact capabilities.jsonl by folding to last-line-per-id.
+   * v0.56.31 — compact capabilities.jsonl by folding to last-line-per-id.
    * The graph is append-only, so a single capability with 50 lifetime writes
    * produces 50 lines. Fold-on-read only uses the last line per id, so
    * compaction to N lines (one per id) is semantically identical.
@@ -167,7 +167,7 @@ export class CapabilityGraph {
    * to bound disk usage.
    *
    * Returns { compacted, size_mb_before, before_lines, after_lines, parse_errors, archive }.
-   * Safe to call on any size ÃÂ¢ÃÂÃÂ skips below 10 MB.
+   * Safe to call on any size — skips below 10 MB.
    */
   compact({ thresholdMb = 10, keepArchives = 1 } = {}) {
     return withFileLockSync(this.capsFile, () => {
@@ -240,7 +240,7 @@ export class CapabilityGraph {
 
   /**
    * Select capabilities matching a predicate, sorted by a scoring function.
-   * This is the ground floor of election ÃÂ¢ÃÂÃÂ the caller supplies the scorer.
+   * This is the ground floor of election — the caller supplies the scorer.
    * Returning [] is valid (a gap).
    */
   select(predicate = () => true, score = () => 0, limit = Infinity) {

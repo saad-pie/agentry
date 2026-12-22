@@ -34,8 +34,8 @@ export class EventLog {
   }
 
   /**
-   * v0.56.36 â rotate events.jsonl when oversized. Events are append-only
-   * facts, so unlike capabilities we do NOT fold â we archive the oldest
+   * v0.56.36 — rotate events.jsonl when oversized. Events are append-only
+   * facts, so unlike capabilities we do NOT fold — we archive the oldest
    * chunk verbatim and keep the most recent N lines live. Full history
    * preserved in events-YYYYMMDDHHMMSS.archive.jsonl (bounded retention).
    *
@@ -88,7 +88,7 @@ export class EventLog {
   }
 
   /**
-   * v0.56.51 â read only the last N events. Reads from end of file backwards,
+   * v0.56.51 — read only the last N events. Reads from end of file backwards,
    * capped at 2MB, so latency stays bounded regardless of file size. Used by
    * getPriorTurns to avoid loading 11MB events.jsonl on every chat turn.
    */
@@ -161,7 +161,7 @@ export class EventLog {
     return this.filter(e => e.kind === kind);
   }
 
-  /** Count by kind â cheap telemetry without a metrics system. */
+  /** Count by kind — cheap telemetry without a metrics system. */
   counts() {
     const out = {};
     for (const e of this.all()) out[e.kind] = (out[e.kind] || 0) + 1;
