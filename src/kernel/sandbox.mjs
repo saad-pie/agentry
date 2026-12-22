@@ -65,7 +65,7 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
   const bwrap = runtimePath();
   const argv = [
     "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
-    "--clearenv",
+    "--dir", "/etc",
   ];
   for (const dir of SYSTEM_DIRS) {
     if (existsSync(dir)) argv.push("--ro-bind", dir, dir);
@@ -76,7 +76,7 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
   for (const dir of SYSTEM_OPTIONAL_DIRS) {
     if (existsSync(dir)) argv.push("--ro-bind", dir, dir);
   }
-  argv.push("--dir", "/etc", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp");
+  argv.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp");
   argv.push("--bind", root, "/workspace", "--chdir", relCwd ? "/workspace/" + relCwd.split(sep).join("/") : "/workspace");
 
   const safeEnv = buildSessionChildEnv({ hostEnv: {}, explicitEnv: env, sessionRoot: root });
@@ -91,10 +91,10 @@ export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionR
   safeEnv.PYTHONPATH = undefined;
   for (const [key, value] of Object.entries(safeEnv)) {
     if (value === undefined) continue;
-    argv.push("--setenv", key, mapPath(String(value), root));
+    safeEnv[key] = mapPath(String(value), root);
   }
   argv.push("--", mapPath(cmd, root), ...args.map(value => mapPath(value, root)));
-  return { command: bwrap, args: argv, sessionRoot: root };
+  return { command: bwrap, args: argv, sessionRoot: root, env: safeEnv };
 }
 
 export function ensureSandboxReady(sessionRoot) {
@@ -116,13 +116,13 @@ export function ensureSandboxReady(sessionRoot) {
 export function spawnSandboxed(cmd, args, options = {}) {
   ensureSandboxReady(options.sessionRoot);
   const invocation = buildSandboxInvocation({ cmd, args, cwd: options.cwd, env: options.env, sessionRoot: options.sessionRoot });
-  const { sessionRoot, ...spawnOptions } = options;
-  return spawn(invocation.command, invocation.args, { ...spawnOptions, cwd: undefined, env: process.env });
+  const { sessionRoot, env, ...spawnOptions } = options;
+  return spawn(invocation.command, invocation.args, { ...spawnOptions, cwd: undefined, env: invocation.env });
 }
 
 export function spawnSyncSandboxed(cmd, args, options = {}) {
   ensureSandboxReady(options.sessionRoot);
   const invocation = buildSandboxInvocation({ cmd, args, cwd: options.cwd, env: options.env, sessionRoot: options.sessionRoot });
-  const { sessionRoot, ...spawnOptions } = options;
-  return spawnSync(invocation.command, invocation.args, { ...spawnOptions, cwd: undefined, env: process.env });
+  const { sessionRoot, env, ...spawnOptions } = options;
+  return spawnSync(invocation.command, invocation.args, { ...spawnOptions, cwd: undefined, env: invocation.env });
 }
