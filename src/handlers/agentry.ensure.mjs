@@ -17,7 +17,8 @@
 //   3. Poll graph until capability appears or timeout elapses
 //   4. Return { available, capability_id, kind, handler_file, gap_id, waited_ms, reason }
 
-import { existsSync } from "node:fs";
+import { statPrivateFile } from "../util/private_file.mjs";
+import { HANDLERS_DIR } from "./synthesize/config.mjs";
 import { recordGap } from "./agentry.capability_gap.mjs";
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -28,7 +29,8 @@ function checkAvailable(graph, capabilityId) {
   if (!cap) return null;
   if (cap.retired_at) return null;
   if (typeof cap.handler_file === "string" && cap.handler_file.length > 0) {
-    if (!existsSync(cap.handler_file)) return null;
+    try { statPrivateFile(cap.handler_file, { rootDirectory: HANDLERS_DIR, maxBytes: 1024 * 1024 }); }
+    catch { return null; }
   }
   return cap;
 }

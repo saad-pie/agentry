@@ -185,7 +185,7 @@ export default async function agentryPromote(input, ctx) {
   if (cap.promote_in_progress_at && (Date.now() - cap.promote_in_progress_at) < cfg.staleLockMs) {
     return { output: { ok: false, promoted: false, reason: "in_progress_elsewhere", capability_id }, cost: { time_ms: 0 } };
   }
-  if (!cap.handler_file || !existsSync(cap.handler_file)) {
+  if (!cap.handler_file) {
     return { output: { ok: false, promoted: false, reason: "no_handler_file", capability_id }, cost: { time_ms: 0 } };
   }
 
@@ -225,9 +225,13 @@ export default async function agentryPromote(input, ctx) {
   if (!origSrc || origSrc.length < 100) return _fail("handler_too_small: " + origSrc.length);
 
   let seed = null;
-  if (cap.seed_path && existsSync(cap.seed_path)) {
+  if (cap.seed_path) {
     try { seed = JSON.parse(readPrivateFile(cap.seed_path, { rootDirectory: SEEDS_DIR, maxBytes: 256 * 1024 })); }
-    catch (error) { events.emit("promote.seed_read_failed", { capability_id, error_code: error.code || "FILE_READ_FAILED", error: error.message }); }
+    catch (error) {
+      if (error.code !== "FILE_NOT_FOUND") {
+        events.emit("promote.seed_read_failed", { capability_id, error_code: error.code || "FILE_READ_FAILED", error: error.message });
+      }
+    }
   }
 
   const prompt = buildHardenPrompt({ src: origSrc, capability: cap, seed });
