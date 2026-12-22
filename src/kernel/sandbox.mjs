@@ -2,7 +2,7 @@
 // Fail closed: never fall back to host child_process execution.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync, lstatSync, mkdirSync, openSync, closeSync, fstatSync, fchmodSync, constants } from "node:fs";
-import { isAbsolute, relative, sep, join } from "node:path";
+import { isAbsolute, relative, sep, join, dirname, basename } from "node:path";
 import { buildSessionChildEnv } from "./child_env.mjs";
 
 const SYSTEM_DIRS = ["/usr", "/usr/local", "/bin", "/lib", "/lib64"];
@@ -58,7 +58,7 @@ function checkedRoot(root) {
 }
 
 function sessionTmpPath(root) {
-  const tmpPath = join(root, ".tmp");
+  const tmpPath = join(dirname(root), ".agentry-tmp-" + basename(root));
   try { mkdirSync(tmpPath, { mode: 0o700 }); }
   catch (error) { if (error?.code !== "EEXIST") throw error; }
   let fd;
@@ -91,6 +91,10 @@ function mapPath(value, root) {
     return rel ? "/workspace/" + rel.split(sep).join("/") : "/workspace";
   }
   return value;
+}
+
+export function getSandboxTempRoot(sessionRoot) {
+  return sessionTmpPath(checkedRoot(sessionRoot));
 }
 
 export function buildSandboxInvocation({ cmd, args = [], cwd, env = {}, sessionRoot, preserveFds = 0 }) {

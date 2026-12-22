@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, chmodSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname, basename } from "node:path";
 import { buildSandboxInvocation } from "../src/kernel/sandbox.mjs";
 
 test("sandbox invocation isolates namespaces, disables networking and limits writable mounts", t => {
@@ -17,6 +17,7 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
     if (previous === undefined) delete process.env.AGENTRY_BWRAP_PATH;
     else process.env.AGENTRY_BWRAP_PATH = previous;
     rmSync(root, { recursive: true, force: true });
+    rmSync(privateTmp, { recursive: true, force: true });
     rmSync(fakeDir, { recursive: true, force: true });
   });
   const invocation = buildSandboxInvocation({
@@ -34,7 +35,8 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
   assert.ok(invocation.args.includes("--cap-drop"));
   const preserveFds = invocation.args.findIndex((value, index) => value === "--preserve-fds" && invocation.args[index + 1] === "1");
   assert.notEqual(preserveFds, -1, "the isolated worker RPC channel on fd 3 must survive bubblewrap");
-  const tmpMount = invocation.args.findIndex((value, index) => value === join(root, ".tmp") && invocation.args[index - 1] === "--bind");
+  const privateTmp = join(dirname(root), ".agentry-tmp-" + basename(root));
+  const tmpMount = invocation.args.findIndex((value, index) => value === privateTmp && invocation.args[index - 1] === "--bind");
   assert.notEqual(tmpMount, -1, "sandbox /tmp must be backed by the private per-session temporary directory");
   assert.equal(invocation.args.includes("--tmpfs"), false);
   assert.ok(invocation.args.includes("/tmp"));
