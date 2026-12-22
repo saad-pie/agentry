@@ -194,6 +194,11 @@ const WORKER_OS_FIELDS = {
   "dotnet.run": ["code", "env", "timeout_ms"],
 };
 
+export function getWorkerProcessId(value) {
+  const pid = value && typeof value === "object" ? value.pid : value;
+  return typeof pid === "string" && /^proc_[a-f0-9]{12}$/.test(pid) ? pid : null;
+}
+
 export function normalizeWorkerOsInput(input, sessionId) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw workerError("HANDLER_RPC_INVALID", "generated handler OS input must be an object");
@@ -416,8 +421,8 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
     });
     if (id === "agentry.os" && safeInput.action === "shell.spawn" && result?.ok) {
       const response = result.output?.result || result.output || {};
-      const pid = Number(response.pid);
-      if (Number.isSafeInteger(pid) && pid > 0) {
+      const pid = getWorkerProcessId(response);
+      if (pid) {
         if (isStopping()) {
           try {
             await context.invoke("agentry.os", { action: "shell.kill", session: sessionId, pid }, {
@@ -432,7 +437,7 @@ async function invokeFromWorker({ method, payload, child, capability, context, s
         }
       }
     } else if (id === "agentry.os" && safeInput.action === "shell.kill") {
-      childProcesses.delete(Number(safeInput.pid));
+      childProcesses.delete(getWorkerProcessId(safeInput.pid) || String(safeInput.pid));
     }
     return result;
   };

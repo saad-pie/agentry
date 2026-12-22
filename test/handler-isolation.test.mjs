@@ -217,3 +217,12 @@ test("worker dependency validation rejects privileged nested graph dependencies"
     error => error.code === "HANDLER_CAPABILITY_DENIED"
   );
 });
+
+test("worker process tracking preserves opaque kernel process IDs", async () => {
+  const { getWorkerProcessId } = await import("../src/invokers/handler_worker.mjs");
+  assert.equal(getWorkerProcessId({ pid: "proc_a1b2c3d4e5f6" }), "proc_a1b2c3d4e5f6");
+  assert.equal(getWorkerProcessId("proc_0123456789ab"), "proc_0123456789ab");
+  assert.equal(getWorkerProcessId({ pid: 12345 }), null);
+  assert.equal(getWorkerProcessId({ pid: "12345" }), null);
+  assert.equal(getWorkerProcessId({ pid: "proc_../../etc" }), null);
+});
