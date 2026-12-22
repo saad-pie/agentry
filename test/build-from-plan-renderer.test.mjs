@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderHandlerFromPlan, withWorkerCapabilityGrants } from "../src/handlers/agentry.build_from_plan.mjs";
-import { writePrivateFile } from "../src/util/private_file.mjs";
+import { readPrivateFile, writePrivateFile } from "../src/util/private_file.mjs";
 
 test("build_from_plan renders worker-compatible handlers without host installer imports", () => {
   const source = renderHandlerFromPlan({
@@ -78,4 +78,23 @@ test("private writer enforces an explicit storage root", t => {
     error => error.code === "STORAGE_PATH_DENIED"
   );
   assert.equal(existsSync(escapedParent), false);
+});
+
+test("private reader accepts only bounded regular files under the configured root", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-private-read-"));
+  const outside = mkdtempSync(join(tmpdir(), "agentry-private-outside-"));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+  const good = join(root, "good.json");
+  const external = join(outside, "external.json");
+  const link = join(root, "link.json");
+  writePrivateFile(good, '{"ok":true}', { rootDirectory: root });
+  writeFileSync(external, '{"secret":true}');
+  symlinkSync(external, link);
+  assert.equal(readPrivateFile(good, { rootDirectory: root }), '{"ok":true}');
+  assert.throws(() => readPrivateFile(external, { rootDirectory: root }), error => error.code === "STORAGE_PATH_DENIED");
+  assert.throws(() => readPrivateFile(link, { rootDirectory: root }), error => error.code === "FILE_READ_FAILED");
+  assert.throws(() => readPrivateFile(good, { rootDirectory: root, maxBytes: 2 }), error => error.code === "FILE_READ_FAILED");
 });
