@@ -222,7 +222,6 @@ export function createMcpServer({ context = {}, authenticateRequest, allowedOrig
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
         "connection": "keep-alive",
-  
       });
       // Keep alive; send a comment heartbeat
       const hb = setInterval(() => {
@@ -236,7 +235,7 @@ export function createMcpServer({ context = {}, authenticateRequest, allowedOrig
     if (req.method === "DELETE") {
       const sessionId = req.headers["mcp-session-id"];
       if (sessionId) sessions.delete(sessionId);
-      res.writeHead(204, { "access-control-allow-origin": "*" });
+      res.writeHead(204);
       return res.end();
     }
 
