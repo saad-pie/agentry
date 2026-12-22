@@ -117,7 +117,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
   if (!cap) {
     const err = errors.invalidCapability(capabilityId);
     events.emit("invoke.failed", { capability_id: capabilityId, code: err.code, task_id: context.task_id });
-    await observeGap(deps, { capabilityId, error: err, context });
+    await observeGap({ ...deps, events }, { capabilityId, error: err, context });
     return { ...fail(err), ms: Date.now() - startedAt };
   }
 
@@ -131,7 +131,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       code: err.code,
       task_id: context.task_id,
     });
-    await observeGap(deps, { capabilityId, error: err, context });
+    await observeGap({ ...deps, events }, { capabilityId, error: err, context });
     return { ...fail(err), ms: Date.now() - startedAt };
   }
 
@@ -220,7 +220,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
         const _capId = capabilityId;
         const _events = events;
         const promotionContext = {
-          tenant: context.tenant ?? context.principal?.tenant_id ?? "local",
+          tenant: context.principal?.tenant_id ?? context.tenant ?? "local",
           principal: context.principal ?? null,
           task_id: context.task_id ?? null,
           by: "invoke.auto_promote",
