@@ -85,10 +85,12 @@ test("worker OS RPC pins every operation to the current session", async () => {
     normalizeWorkerOsInput({ action: "session.create", id: "attacker-session" }, "current-session"),
     { action: "session.create", id: "current-session" }
   );
-  assert.throws(
-    () => normalizeWorkerOsInput({ action: "git.clone", url: "https://example.invalid" }, "current-session"),
-    error => error.code === "HANDLER_CAPABILITY_DENIED"
-  );
+  for (const action of ["git.clone", "__proto__", "constructor"]) {
+    assert.throws(
+      () => normalizeWorkerOsInput({ action, url: "https://example.invalid" }, "current-session"),
+      error => error.code === "HANDLER_CAPABILITY_DENIED"
+    );
+  }
 });
 
 test("generated-handler dependency policy rejects host and package installation", async () => {
