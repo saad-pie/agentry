@@ -2,7 +2,7 @@
 // Fail closed: never fall back to host child_process execution.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync, lstatSync, mkdirSync, openSync, closeSync, fstatSync, fchmodSync, constants } from "node:fs";
-import { isAbsolute, relative, sep, join, dirname, basename } from "node:path";
+import { isAbsolute, relative, sep, dirname, basename } from "node:path";
 import { buildSessionChildEnv } from "./child_env.mjs";
 import { sessionTempRootPath } from "./sessions.mjs";
 

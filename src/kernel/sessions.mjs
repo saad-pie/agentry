@@ -406,10 +406,12 @@ export class SessionStore {
           }
           rmSync(tempRoot, { recursive: true, force: true });
         } catch (tempError) {
-          const record = reaped.find(item => item.id === session.id
-            && item.tenant_id === (session.tenant_id || "local")
-            && item.user_id === (session.user_id || null));
-          if (record) record.temp_cleanup_error = tempError.message;
+          if (tempError?.code !== "ENOENT") {
+            const record = reaped.find(item => item.id === session.id
+              && item.tenant_id === (session.tenant_id || "local")
+              && item.user_id === (session.user_id || null));
+            if (record) record.temp_cleanup_error = tempError.message;
+          }
         }
       } catch (error) {
         const record = reaped.find(item => item.id === session.id
