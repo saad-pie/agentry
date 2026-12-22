@@ -103,7 +103,8 @@ export function readPrivateFile(filePath, {
     }
     fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
     const opened = fstatSync(fd);
-    if (!opened.isFile() || opened.nlink > 1 || opened.size > maxBytes) {
+    if (!opened.isFile() || opened.nlink > 1 || opened.size > maxBytes
+        || opened.dev !== linkStat.dev || opened.ino !== linkStat.ino) {
       const error = new Error("private file changed or exceeds its size limit");
       error.code = "FILE_READ_FAILED";
       throw error;
