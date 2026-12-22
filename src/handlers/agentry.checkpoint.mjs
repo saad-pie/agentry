@@ -134,6 +134,11 @@ export default async function agentryCheckpoint(input, ctx) {
   }
 
   const diff = git(["diff-index", "--quiet", "HEAD", "--"]);
+  if (diff.exit_code !== 0 && diff.exit_code !== 1) {
+    const error = new Error("checkpoint: diff inspection failed — " + safeGitText(diff.stderr));
+    error.code = "CHECKPOINT_DIFF_FAILED";
+    throw error;
+  }
   if (diff.exit_code === 0) {
     const pending = git(["log", "origin/HEAD..HEAD", "--oneline"]);
     if (pending.exit_code === 0 && pending.stdout.trim().length > 0) {
@@ -145,7 +150,15 @@ export default async function agentryCheckpoint(input, ctx) {
           cost: { time_ms: Date.now() - started },
         };
       }
-      ctx.events.emit("checkpoint.push_retry_failed", { reason, stderr: push.stderr.slice(0, 200) });
+      ctx.events.emit("checkpoint.push_retry_failed", { reason, stderr: safeGitText(push.stderr) });
+      const error = new Error("checkpoint: pending push failed — " + safeGitText(push.stderr));
+      error.code = "CHECKPOINT_PUSH_FAILED";
+      throw error;
+    }
+    if (pending.exit_code !== 0) {
+      const error = new Error("checkpoint: pending push state could not be inspected — " + safeGitText(pending.stderr));
+      error.code = "CHECKPOINT_PENDING_INSPECTION_FAILED";
+      throw error;
     }
     ctx.events.emit("checkpoint.clean", { reason });
     return {
