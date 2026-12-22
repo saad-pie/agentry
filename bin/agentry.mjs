@@ -17,6 +17,7 @@
 import { Runtime } from "../src/runtime.mjs";
 import { liveGaps } from "../src/handlers/agentry.capability_gap.mjs";
 import * as discoveryLoop from "../src/runtime/discovery_loop.mjs";
+import { startSerialLoop } from "../src/util/serial_loop.mjs";
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -72,14 +73,19 @@ async function cmdStart() {
 
     rt.start();
 
-    // Discovery loop runs alongside the runtime tick. We schedule it on
-    // the same cadence. Every tick of the runtime also ticks discovery.
+    // Discovery ticks are serialized: a slow tick must never overlap the next.
     let running = true;
-    const stop = () => { running = false; rt.stop(); console.log("\nstopping..."); };
+    let stopTicker = () => {};
+    const stop = () => {
+      if (!running) return;
+      running = false;
+      stopTicker();
+      rt.stop();
+      console.log("\\nstopping...");
+    };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
 
-    // First discovery tick immediately, then on each runtime tick.
     const loopTick = async () => {
       try {
         const res = await discoveryLoop.tick(rt.deps);
@@ -91,18 +97,12 @@ async function cmdStart() {
       }
     };
 
-    await loopTick();
+    stopTicker = startSerialLoop(loopTick, rt.config.runtime.pollTickMs);
 
-    // Schedule repeated discovery ticks on the same cadence as the runtime.
-    const interval = setInterval(async () => {
-      if (!running) return;
-      await loopTick();
-    }, rt.config.runtime.pollTickMs);
-
-    // Keep the process alive; interval keeps it running.
+    // Keep the process alive while the runtime and serialized discovery loop run.
     await new Promise((resolve) => {
       const check = setInterval(() => {
-        if (!running) { clearInterval(check); clearInterval(interval); resolve(); }
+        if (!running) { clearInterval(check); resolve(); }
       }, 500);
     });
   });
