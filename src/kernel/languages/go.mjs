@@ -1,9 +1,10 @@
 // agentry/src/kernel/languages/go.mjs
 import { spawnSync } from "node:child_process";
 import { spawnSyncSandboxed } from "../sandbox.mjs";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildSessionChildEnv } from "../child_env.mjs";
+import { fsWrite, fsMkdir, fsStat, fsRead } from "../fs.mjs";
+
 
 const DEFAULT_TIMEOUT_MS = 180000;
 const MAX_OUTPUT_BYTES = 1 * 1024 * 1024;
@@ -22,13 +23,14 @@ export function goRun(sessions, { session, code, file, args = [], cwd, env = {},
   let scriptPath;
   if (code) {
     const dir = sessions.resolvePath(session, ".agentry_scripts");
-    mkdirSync(dir, { recursive: true });
+    fsMkdir(sessions, { session, path: dir });
     const fname = `script_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}.go`;
     scriptPath = join(dir, fname);
-    writeFileSync(scriptPath, code);
+    fsWrite(sessions, { session, path: scriptPath, content: code });
   } else {
     scriptPath = sessions.resolvePath(session, file);
-    if (!existsSync(scriptPath)) { const e = new Error(`script not found: ${file}`); e.code = "NOT_FOUND"; throw e; }
+    const scriptStat = fsStat(sessions, { session, path: scriptPath });
+    if (scriptStat.type !== "file") { const e = new Error(`script not found: ${file}`); e.code = "NOT_FOUND"; throw e; }
   }
 
   const absCwd = cwd ? sessions.resolvePath(session, cwd) : sessions.resolvePath(session, ".");

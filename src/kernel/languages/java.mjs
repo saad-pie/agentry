@@ -2,7 +2,6 @@
 // Java 17+ — single .java file, javac + java.
 import { spawnSync } from "node:child_process";
 import { spawnSyncSandboxed } from "../sandbox.mjs";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 
 const DEFAULT_TIMEOUT_MS = 180000;
@@ -28,15 +27,16 @@ export function javaRun(sessions, { session, code, file, args = [], cwd, env = {
   }
   if (code) {
     const dir = sessions.resolvePath(session, ".agentry_scripts");
-    mkdirSync(dir, { recursive: true });
+    fsMkdir(sessions, { session, path: dir });
     const m = code.match(/public\s+class\s+([A-Za-z_][A-Za-z0-9_]*)/);
     if (m) mainClass = m[1];
     const fname = mainClass + ".java";
     scriptPath = join(dir, fname);
-    writeFileSync(scriptPath, code);
+    fsWrite(sessions, { session, path: scriptPath, content: code });
   } else {
     scriptPath = sessions.resolvePath(session, file);
-    if (!existsSync(scriptPath)) { const e = new Error(`script not found: ${file}`); e.code = "NOT_FOUND"; throw e; }
+    const scriptStat = fsStat(sessions, { session, path: scriptPath });
+    if (scriptStat.type !== "file") { const e = new Error(`script not found: ${file}`); e.code = "NOT_FOUND"; throw e; }
     const m = String(file).match(/([A-Za-z_][A-Za-z0-9_]*)\.java$/);
     if (m) mainClass = m[1];
   }
