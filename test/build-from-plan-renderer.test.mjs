@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { renderHandlerFromPlan, writePrivateFile } from "../src/handlers/agentry.build_from_plan.mjs";
+import { renderHandlerFromPlan, writePrivateFile, withWorkerCapabilityGrants } from "../src/handlers/agentry.build_from_plan.mjs";
 
 test("build_from_plan renders worker-compatible handlers without host installer imports", () => {
   const source = renderHandlerFromPlan({
@@ -53,4 +53,13 @@ test("generated plan artifact writes reject symlinked parent directories", t => 
     () => writePrivateFile(join(alias, "candidate.json"), "{}"),
     error => error.code === "STORAGE_PATH_INVALID"
   );
+});
+
+test("build_from_plan persists transitive worker grants for seed and runtime", () => {
+  const requires = withWorkerCapabilityGrants(
+    { npm: ["left-pad"], capability: ["helper.one"] },
+    { pre_invoke: { lookup: { capability: "helper.two" } } }
+  );
+  assert.deepEqual(requires.capability.sort(), ["agentry.os", "helper.one", "helper.two"]);
+  assert.deepEqual(requires.npm, ["left-pad"]);
 });
