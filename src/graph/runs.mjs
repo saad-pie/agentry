@@ -35,7 +35,7 @@ function rid() {
 function assertRegularLedger(path) {
   try {
     const stat = lstatSync(path);
-    if (stat.isSymbolicLink() || !stat.isFile()) {
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1) {
       const error = new Error("run ledger must be a regular non-symlink file");
       error.code = "STORAGE_PATH_INVALID";
       throw error;
@@ -58,7 +58,7 @@ function openLedger(path, flags, mode) {
   const fd = openSync(path, flags | noFollowFlag(), mode);
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile()) {
+    if (!stat.isFile() || stat.nlink !== 1) {
       const error = new Error("run ledger must be a regular file");
       error.code = "STORAGE_PATH_INVALID";
       throw error;
@@ -174,6 +174,7 @@ export function recordRun(graph, run) {
       fd = openLedger(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT, 0o600);
       writeAll(fd, Buffer.from(JSON.stringify(rec) + "\n", "utf8"));
       fsyncSync(fd);
+      syncDirectory(graph.dir);
     } finally {
       if (fd !== undefined) closeSync(fd);
     }
