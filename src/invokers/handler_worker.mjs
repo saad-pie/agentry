@@ -310,10 +310,30 @@ function writeStagedFile(stageDir, stageDirFd, name, source) {
   return join(stageDir, name);
 }
 
-function stageHandler(handlerPath, stageDir, stageDirFd) {
+export function assertGeneratedHandlerPath(handlerPath, handlersRoot = HANDLERS_DIR) {
   if (typeof handlerPath !== "string" || !isAbsolute(handlerPath)) {
     throw workerError("HANDLER_PATH_INVALID", "generated handler path must be absolute");
   }
+  const root = resolve(handlersRoot);
+  const target = resolve(handlerPath);
+  const rel = relative(root, target);
+  if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+    throw workerError("HANDLER_PATH_DENIED", "generated handler must remain inside the configured handlers directory");
+  }
+  try {
+    if (realpathSync(root) !== root || realpathSync(target) !== target) {
+      throw workerError("HANDLER_PATH_DENIED", "generated handler path contains a symbolic link");
+    }
+  } catch (error) {
+    if (error.code === "HANDLER_PATH_DENIED") throw error;
+    if (error.code === "ENOENT") throw workerError("FILE_NOT_FOUND", "generated handler file was not found", error);
+    throw workerError("FILE_READ_FAILED", "generated handler path could not be resolved", error);
+  }
+  return target;
+}
+
+function stageHandler(handlerPath, stageDir, stageDirFd) {
+  handlerPath = assertGeneratedHandlerPath(handlerPath);
   let sourceStat;
   try { sourceStat = lstatSync(handlerPath); }
   catch (cause) {

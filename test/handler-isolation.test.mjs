@@ -226,3 +226,34 @@ test("worker process tracking preserves opaque kernel process IDs", async () => 
   assert.equal(getWorkerProcessId({ pid: "12345" }), null);
   assert.equal(getWorkerProcessId({ pid: "proc_../../etc" }), null);
 });
+
+test("generated handler source paths cannot escape the configured handler directory", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { assertGeneratedHandlerPath } = await import("../src/invokers/handler_worker.mjs");
+  const root = mkdtempSync(join(tmpdir(), "agentry-handler-path-"));
+  try {
+    const handlers = join(root, "handlers");
+    const outside = join(root, "outside.mjs");
+    mkdirSync(handlers);
+    writeFileSync(join(handlers, "safe.mjs"), "export default () => 1;");
+    writeFileSync(outside, "export default () => 2;");
+    symlinkSync(outside, join(handlers, "linked.mjs"));
+    assert.equal(assertGeneratedHandlerPath(join(handlers, "safe.mjs"), handlers), join(handlers, "safe.mjs"));
+    assert.throws(
+      () => assertGeneratedHandlerPath(outside, handlers),
+      error => error.code === "HANDLER_PATH_DENIED"
+    );
+    assert.throws(
+      () => assertGeneratedHandlerPath(join(handlers, "linked.mjs"), handlers),
+      error => error.code === "HANDLER_PATH_DENIED"
+    );
+    assert.throws(
+      () => assertGeneratedHandlerPath(handlers, handlers),
+      error => error.code === "HANDLER_PATH_DENIED"
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
