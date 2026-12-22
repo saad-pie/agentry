@@ -1,14 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, chmodSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
-import { buildSandboxInvocation } from "../src/kernel/sandbox.mjs";
+import { buildSandboxInvocation, getSandboxTempRoot } from "../src/kernel/sandbox.mjs";
 
 test("sandbox invocation isolates namespaces, disables networking and limits writable mounts", t => {
   const root = mkdtempSync(join(tmpdir(), "agentry-sandbox-root-"));
   const fakeDir = mkdtempSync(join(tmpdir(), "agentry-sandbox-runtime-"));
   const fake = join(fakeDir, "bwrap");
+  const privateTmp = join(dirname(root), ".agentry-tmp-" + basename(root));
   const previous = process.env.AGENTRY_BWRAP_PATH;
   writeFileSync(fake, "#!/bin/sh\nexit 0\n");
   chmodSync(fake, 0o700);
@@ -35,7 +36,6 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
   assert.ok(invocation.args.includes("--cap-drop"));
   const preserveFds = invocation.args.findIndex((value, index) => value === "--preserve-fds" && invocation.args[index + 1] === "1");
   assert.notEqual(preserveFds, -1, "the isolated worker RPC channel on fd 3 must survive bubblewrap");
-  const privateTmp = join(dirname(root), ".agentry-tmp-" + basename(root));
   const tmpMount = invocation.args.findIndex((value, index) => value === privateTmp && invocation.args[index - 1] === "--bind");
   assert.notEqual(tmpMount, -1, "sandbox /tmp must be backed by the private per-session temporary directory");
   assert.equal(invocation.args.includes("--tmpfs"), false);
@@ -101,4 +101,19 @@ test("sandbox failure details preserve distinct preflight diagnostics", async ()
     stdout: "partial output",
     spawn_error_code: "ENOENT",
   });
+});
+
+test("sandbox temporary storage is stable, private and outside the writable workspace", t => {
+  const root = mkdtempSync(join(tmpdir(), "agentry-sandbox-private-tmp-"));
+  const privateTmp = join(dirname(root), ".agentry-tmp-" + basename(root));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(privateTmp, { recursive: true, force: true });
+  });
+  const first = getSandboxTempRoot(root);
+  const second = getSandboxTempRoot(root);
+  assert.equal(first, privateTmp);
+  assert.equal(second, first);
+  assert.notEqual(first, join(root, ".tmp"));
+  assert.equal(statSync(first).mode & 0o777, 0o700);
 });
