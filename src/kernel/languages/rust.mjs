@@ -58,7 +58,7 @@ export function rustRun(sessions, { session, code, file, args = [], cwd, env = {
   const binPath = scriptPath.replace(/\.rs$/, "");
   const cmp = runSync("rustc", [scriptPath, "-o", binPath], { cwd: absCwd, env: mergedEnv, timeout: timeout_ms, sessionRoot: s.root });
   if (cmp.exit_code !== 0) return { stdout: cmp.stdout, stderr: cmp.stderr, exit_code: cmp.exit_code, script_path: code ? scriptPath.replace(s.root + "/", "") : file, lang: "rust", runner: "rustc", error: cmp.error };
-  const ex = runSync(binPath, args, { cwd: absCwd, env: mergedEnv, timeout: timeout_ms });
+  const ex = runSync(binPath, args, { cwd: absCwd, env: mergedEnv, timeout: timeout_ms, sessionRoot: s.root });
   return { stdout: ex.stdout, stderr: ex.stderr, exit_code: ex.exit_code, signal: ex.signal, script_path: code ? scriptPath.replace(s.root + "/", "") : file, lang: "rust", runner: "rustc", error: ex.error };
 }
 

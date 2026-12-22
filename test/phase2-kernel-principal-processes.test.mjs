@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const sandboxTestRoot = mkdtempSync(join(tmpdir(), "agentry-fake-bwrap-"));
 const fakeBwrap = join(sandboxTestRoot, "bwrap");
-writeFileSync(fakeBwrap, "#!/bin/sh\\nif [ \"$1\" = \"--version\" ]; then echo fake-bwrap-test; exit 0; fi\\nwhile [ \"$1\" != \"--\" ]; do shift; done\\nshift\\nexec \"$@\"\\n", { mode: 0o700 });
+writeFileSync(fakeBwrap, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo fake-bwrap-test; exit 0; fi\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n", { mode: 0o700 });
 chmodSync(fakeBwrap, 0o700);
 process.env.AGENTRY_BWRAP_PATH = fakeBwrap;
 test.after(() => rmSync(sandboxTestRoot, { recursive: true, force: true }));

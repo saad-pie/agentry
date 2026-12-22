@@ -10,7 +10,7 @@ test("sandbox invocation isolates namespaces, disables networking and limits wri
   const fakeDir = mkdtempSync(join(tmpdir(), "agentry-sandbox-runtime-"));
   const fake = join(fakeDir, "bwrap");
   const previous = process.env.AGENTRY_BWRAP_PATH;
-  writeFileSync(fake, "#!/bin/sh\\nexit 0\\n");
+  writeFileSync(fake, "#!/bin/sh\nexit 0\n");
   chmodSync(fake, 0o700);
   process.env.AGENTRY_BWRAP_PATH = fake;
   t.after(() => {
@@ -43,7 +43,7 @@ test("sandbox refuses working directories outside the session workspace", t => {
   const fakeDir = mkdtempSync(join(tmpdir(), "agentry-sandbox-runtime-"));
   const fake = join(fakeDir, "bwrap");
   const previous = process.env.AGENTRY_BWRAP_PATH;
-  writeFileSync(fake, "#!/bin/sh\\nexit 0\\n");
+  writeFileSync(fake, "#!/bin/sh\nexit 0\n");
   chmodSync(fake, 0o700);
   process.env.AGENTRY_BWRAP_PATH = fake;
   t.after(() => {
