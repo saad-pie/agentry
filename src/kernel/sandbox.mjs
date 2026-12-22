@@ -151,7 +151,7 @@ export function spawnSandboxed(cmd, args, options = {}) {
 
 export function spawnSyncSandboxed(cmd, args, options = {}) {
   ensureSandboxReady(options.sessionRoot);
-  const invocation = buildSandboxInvocation({ cmd, args, cwd: options.cwd, env: options.env, sessionRoot: options.sessionRoot });
-  const { sessionRoot, env, ...spawnOptions } = options;
+  const invocation = buildSandboxInvocation({ cmd, args, cwd: options.cwd, env: options.env, sessionRoot: options.sessionRoot, preserveFds: options.preserveFds || 0 });
+  const { sessionRoot, env, preserveFds, ...spawnOptions } = options;
   return spawnSync(invocation.command, invocation.args, { ...spawnOptions, cwd: undefined, env: invocation.env });
 }
