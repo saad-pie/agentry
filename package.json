@@ -4,25 +4,41 @@
   "description": "A capability graph the agent grows itself. Append-only. Observable. Self-extending.",
   "type": "module",
   "main": "src/index.mjs",
-  "bin": { "agentry": "bin/agentry.mjs" },
+  "bin": {
+    "agentry": "bin/agentry.mjs"
+  },
   "exports": {
     ".": "./src/index.mjs",
     "./errors": "./src/errors.mjs",
     "./graph": "./src/graph.mjs",
     "./events": "./src/events.mjs"
   },
-  "engines": { "node": ">=20" },
-  "files": ["src/", "bin/", "seed/", "README.md"],
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "src/",
+    "bin/",
+    "seed/",
+    "README.md"
+  ],
   "scripts": {
     "test": "node --test",
-    "lint": "find src bin -name '*.mjs' -exec node --check {} \\;",
+    "lint": "find src bin scripts test -name '*.mjs' -exec node --check {} \\;",
     "doctor": "node scripts/doctor.mjs"
   },
-  "keywords": ["agent", "capability-graph", "self-improving", "append-only"],
+  "keywords": [
+    "agent",
+    "capability-graph",
+    "self-improving",
+    "append-only"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/saad-pie/agentry.git"
+    "url": "git+https://gitlab.com/steveai-group/agentry.git"
   },
-  "dependencies": { "nodemailer": "^10.1.1" }
+  "dependencies": {
+    "nodemailer": "^10.1.1"
+  }
 }
