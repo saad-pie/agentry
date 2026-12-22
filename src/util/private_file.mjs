@@ -1,5 +1,5 @@
 import {
-  constants, mkdirSync, chmodSync, lstatSync, realpathSync,
+  constants, mkdirSync, chmodSync, lstatSync, realpathSync, readFileSync, fstatSync,
   openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -30,6 +30,84 @@ export function ensurePrivateDirectory(directory) {
   }
   chmodSync(absolute, 0o700);
   return absolute;
+}
+
+function assertExistingPrivateDirectory(directory) {
+  const absolute = resolve(directory);
+  let current = sep;
+  for (const part of absolute.split(sep).filter(Boolean)) {
+    current = join(current, part);
+    const stat = lstatSync(current);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      const error = new Error("private storage path contains a symlink or non-directory component");
+      error.code = "STORAGE_PATH_INVALID";
+      throw error;
+    }
+  }
+  if (realpathSync(absolute) !== absolute) {
+    const error = new Error("private storage directory resolves through a symbolic link");
+    error.code = "STORAGE_PATH_INVALID";
+    throw error;
+  }
+  return absolute;
+}
+
+export function readPrivateFile(filePath, {
+  rootDirectory,
+  maxBytes = 2 * 1024 * 1024,
+  encoding = "utf8",
+} = {}) {
+  const target = resolve(filePath);
+  const root = rootDirectory ? assertExistingPrivateDirectory(rootDirectory) : null;
+  if (root) {
+    const rel = relative(root, target);
+    if (!rel || rel === ".." || rel.startsWith(".." + sep) || isAbsoluteRelative(rel)) {
+      const error = new Error("private file path escapes its configured storage directory");
+      error.code = "STORAGE_PATH_DENIED";
+      throw error;
+    }
+  }
+  assertExistingPrivateDirectory(dirname(target));
+  if (root) {
+    const parentRel = relative(root, dirname(target));
+    if (parentRel === ".." || parentRel.startsWith(".." + sep) || isAbsoluteRelative(parentRel)) {
+      const error = new Error("private file parent escapes its configured storage directory");
+      error.code = "STORAGE_PATH_DENIED";
+      throw error;
+    }
+  }
+  if (!Number.isInteger(constants.O_NOFOLLOW)) {
+    const error = new Error("filesystem does not support O_NOFOLLOW for private file reads");
+    error.code = "STORAGE_NOFOLLOW_UNAVAILABLE";
+    throw error;
+  }
+  let fd;
+  try {
+    const linkStat = lstatSync(target);
+    if (linkStat.isSymbolicLink() || !linkStat.isFile() || linkStat.size > maxBytes) {
+      const error = new Error("private file must be a regular bounded non-symlink file");
+      error.code = "FILE_READ_FAILED";
+      throw error;
+    }
+    fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.size > maxBytes) {
+      const error = new Error("private file changed or exceeds its size limit");
+      error.code = "FILE_READ_FAILED";
+      throw error;
+    }
+    return readFileSync(fd, encoding);
+  } catch (cause) {
+    if (cause?.code === "ENOENT") {
+      const error = new Error("private file was not found");
+      error.code = "FILE_NOT_FOUND";
+      error.cause = cause;
+      throw error;
+    }
+    throw cause;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 export function writePrivateFile(filePath, content, { rootDirectory, mode = 0o600 } = {}) {
