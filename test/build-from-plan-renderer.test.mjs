@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { renderHandlerFromPlan } from "../src/handlers/agentry.build_from_plan.mjs";
+import { renderHandlerFromPlan, writePrivateFile } from "../src/handlers/agentry.build_from_plan.mjs";
 
 test("build_from_plan renders worker-compatible handlers without host installer imports", () => {
   const source = renderHandlerFromPlan({
