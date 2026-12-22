@@ -195,3 +195,21 @@ test("worker grant policy rejects undeclared high-privilege capabilities", async
   assert.equal(allowed.has("agentry.os"), true);
   assert.equal(allowed.has("agentry.admin"), false);
 });
+
+test("worker dependency validation rejects privileged nested graph dependencies", () => {
+  const graph = {
+    getCapability(id) {
+      if (id === "agentry.os") {
+        return { id, requires: { capability: ["agentry.agent.dsh"] } };
+      }
+      if (id === "agentry.agent.dsh") return { id, requires: {} };
+      return null;
+    },
+  };
+  assert.throws(
+    () => validateWorkerRequirements({
+      id: "generated.tool", kind: "tool", requires: { capability: ["agentry.os"] },
+    }, graph),
+    error => error.code === "HANDLER_CAPABILITY_DENIED"
+  );
+});
