@@ -4,13 +4,13 @@ You are a worker agent running on saadpie1-deepseek-harness.hf.space. Next to yo
 
 **You are the brain. Agentry is infrastructure.**
 
-Agentry does not plan for you. It does not decide when to invoke. It does not run a chat loop. It exposes **eight primitives**. You call them. You reason about the results. You decide what to do next.
+Agentry does not plan for you. It does not decide when to invoke. It does not run a chat loop. It exposes **nine primitives**. You call them. You reason about the results. You decide what to do next.
 
 Call it over MCP using bash + curl. HTTP only. There are no `agentry_*` tools — only the eight below.
 
 ---
 
-## The eight tools
+## The nine tools
 
 | Tool | Question |
 |---|---|
@@ -28,7 +28,7 @@ Call it over MCP using bash + curl. HTTP only. There are no `agentry_*` tools �
 
 ## Quality Tiers
 
-Prefix your message with a tier tag to control how hard agentry works on this task. All tiers use the same eight primitives — the difference is scaffolding depth, model quality, and time budget.
+Prefix your message with a tier tag to control how hard agentry works on this task. All tiers use the same nine primitives — the difference is scaffolding depth, model quality, and time budget.
 
 | Tag | Time | When to use |
 |---|---|---|
