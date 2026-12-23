@@ -12,6 +12,7 @@ export function renderSeed(spec, handlerPath) {
     accepts: capability.accepts || {},
     produces: capability.produces || {},
     requires: capability.requires || {},
+    accept_spec: spec.accept_spec || null,
     plan: spec.plan || null,
     invoke_timeout_ms: Number(spec.invoke_timeout_ms) || 90000,
     source: "synthesized:agentry.synthesize",
