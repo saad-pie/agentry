@@ -61,6 +61,7 @@ export default async function agentryTrial(input, ctx) {
     source: seedSpec?.source || "synthesized:trial",
     notes: seedSpec?.notes || null,
     trial: true,
+    trial_existing: !!(_existingForTrial && !_existingForTrial.trial && !_existingForTrial.retired_at && _existingForTrial.handler_file),
     trial_started_at: Date.now(),
   };
 
@@ -286,6 +287,7 @@ export default async function agentryTrial(input, ctx) {
       id: capability_id,
       kind: trialNode.kind,
       trial: false,
+      trial_existing: false,
       trial_passed_at: Date.now(),
       trial_session: trialSession,
     });
@@ -309,6 +311,15 @@ export default async function agentryTrial(input, ctx) {
 
 function _retire(ctx, capabilityId, reason) {
   try {
+    const current = ctx.graph.getCapability(capabilityId);
+    if (current?.trial_existing) {
+      ctx.graph.putCapability({
+        ...current, trial: false, trial_existing: false,
+        trial_failed_at: Date.now(), trial_failure_reason: String(reason).slice(0, 500),
+      });
+      ctx.events.emit("trial.existing_capability_preserved", { capability_id: capabilityId, reason });
+      return;
+    }
     ctx.graph.retireCapability(capabilityId, reason);
     ctx.events.emit("trial.node_retired", { capability_id: capabilityId, reason });
   } catch (e) {
