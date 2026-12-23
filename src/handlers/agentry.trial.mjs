@@ -205,6 +205,16 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
+  if (acceptResult === false || (acceptResult && typeof acceptResult === "object" && acceptResult.ok === false)) {
+    const reason = String(acceptResult?.error || acceptResult?.reason || "accept returned ok:false").slice(0, 500);
+    events.emit("trial.accept_rejected", { capability_id, session: trialSession, error: reason });
+    _retire(ctx, capability_id, "trial accept rejected: " + reason);
+    return {
+      output: { ok: false, phase: "accept_result", error: reason, session: trialSession, handler_path },
+      cost: { time_ms: Date.now() - started },
+    };
+  }
+
   // ── 4.5 v0.56.18 — magic-byte verification ──
   {
     const _MAGIC = {
