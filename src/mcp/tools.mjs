@@ -1,21 +1,21 @@
 // agentry/src/mcp/tools.mjs
-// v0.61.x â DSH-native capability tools, including session-level output recovery. No chat.
+// v0.61.x — DSH-native capability tools, including session-level output recovery. No chat.
 // No discover-as-MCP-tool. DSH drives; agentry serves.
 //
 // Tools:
-//   reason   â reasoner (kept; DSH uses it when stuck)
-//   check    â does this capability exist? returns matches or gap
-//   search   â raw adapter fan-out, DSH picks adapters
-//   build    â synthesize from DSH-chosen candidate
-//   invoke   â run a capability
-//   status   â list live capabilities
-//   trace    â events for a capability
+//   reason   — reasoner (kept; DSH uses it when stuck)
+//   check    — does this capability exist? returns matches or gap
+//   search   — raw adapter fan-out, DSH picks adapters
+//   build    — synthesize from DSH-chosen candidate
+//   invoke   — run a capability
+//   status   — list live capabilities
+//   trace    — events for a capability
 
 import { registerTool } from "./server.mjs";
 import { validateOutputContract } from "../handlers/synthesize/validate/output-contract.mjs";
 
 export function registerAgentryTools(deps) {
-  // âââââââââ reason âââââââââ
+  // ───────── reason ─────────
   registerTool({
     name: "reason",
     description: "Ask agentry's reasoner to diagnose a failure or gap. Deep path (Groq tool loop with web_search/fetch_url) by default. Returns structured analysis: what's missing, immediate action, candidate fixes. Use when you're stuck.",
@@ -42,10 +42,10 @@ export function registerAgentryTools(deps) {
     return { content: [{ type: "text", text: JSON.stringify({ ...r.output, depth_used: "fast" }, null, 2) }] };
   });
 
-  // âââââââââ check âââââââââ
+  // ───────── check ─────────
   registerTool({
     name: "check",
-    description: "Does agentry have a capability for this intent? Returns {exists:true, capability_id, matches:[...]} when one or more candidates match â YOU pick which to invoke. Returns {exists:false, gap_id, capability_id} when nothing matches; a gap is auto-created and you should call search() next.",
+    description: "Does agentry have a capability for this intent? Returns {exists:true, capability_id, matches:[...]} when one or more candidates match — YOU pick which to invoke. Returns {exists:false, gap_id, capability_id} when nothing matches; a gap is auto-created and you should call search() next.",
     inputSchema: {
       type: "object",
       properties: {
@@ -61,10 +61,10 @@ export function registerAgentryTools(deps) {
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
 
-  // âââââââââ search âââââââââ
+  // ───────── search ─────────
   registerTool({
     name: "search",
-    description: "Search external registries. Returns RAW results grouped by adapter â no ranking, no filtering, no recommendation. YOU read them and pick one, then call build(). Adapters: npm, pypi, crates, gomod, maven, nuget, agentskills_code, clawhub, hermes_atlas, dsh_plugins, github, web, mcp.",
+    description: "Search external registries. Returns RAW results grouped by adapter — no ranking, no filtering, no recommendation. YOU read them and pick one, then call build(). Adapters: npm, pypi, crates, gomod, maven, nuget, agentskills_code, clawhub, hermes_atlas, dsh_plugins, github, web, mcp.",
     inputSchema: {
       type: "object",
       properties: {
@@ -80,7 +80,7 @@ export function registerAgentryTools(deps) {
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
 
-  // âââââââââ build âââââââââ
+  // ───────── build ─────────
   registerTool({
     name: "build",
     description: "Synthesize a capability from a candidate YOU chose. Pass gap_id (from check()) and one full candidate object (from search()). Agentry synthesizes the handler, trials it against magic bytes, and adopts on success. Returns {ok:true, capability_id, handler_path} or {ok:false, reason}.",
@@ -100,10 +100,10 @@ export function registerAgentryTools(deps) {
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
 
-  // âââââââââ build_from_plan âââââââââ
+  // ───────── build_from_plan ─────────
   registerTool({
     name: "build_from_plan",
-    description: "v0.58.6 â STRONG-MODEL fast path. YOU write the plan (prepare/execute/emit code blocks). Agentry renders the handler, trials it, and adopts on pass. 15-30s vs 45-75s for build(). Use this when you can read the package README and write working code yourself. Use build() only for background/weak-model synthesis.",
+    description: "v0.58.6 — STRONG-MODEL fast path. YOU write the plan (prepare/execute/emit code blocks). Agentry renders the handler, trials it, and adopts on pass. 15-30s vs 45-75s for build(). Use this when you can read the package README and write working code yourself. Use build() only for background/weak-model synthesis.",
     inputSchema: {
       type: "object",
       properties: {
@@ -134,10 +134,10 @@ export function registerAgentryTools(deps) {
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }], isError: r.output?.ok === false };
   });
 
-  // âââââââââ invoke âââââââââ
+  // ───────── invoke ─────────
   registerTool({
     name: "invoke",
-    description: "Run a capability by id. Returns {ok, output, error, ms}. Input shape depends on the capability â use status() or check() to see accepts/produces.",
+    description: "Run a capability by id. Returns {ok, output, error, ms}. Input shape depends on the capability — use status() or check() to see accepts/produces.",
     inputSchema: {
       type: "object",
       properties: {
@@ -160,7 +160,7 @@ export function registerAgentryTools(deps) {
     };
   });
 
-  // âââââââââ recover âââââââââ
+  // ───────── recover ─────────
   // Session-level feedback loop: validate the actual result, recover locally,
   // or ask Agentry to improve the reusable capability contract/implementation.
   registerTool({
@@ -312,7 +312,7 @@ export function registerAgentryTools(deps) {
     }, null, 2) }], isError: !retriedEvaluation.ok };
   });
 
-  // âââââââââ status âââââââââ
+  // ───────── status ─────────
   registerTool({
     name: "status",
     description: "List every live capability with accepts/produces. Use before deciding to invoke or build.",
@@ -337,7 +337,7 @@ export function registerAgentryTools(deps) {
     return { content: [{ type: "text", text: JSON.stringify(out, null, 2) }] };
   });
 
-  // âââââââââ trace âââââââââ
+  // ───────── trace ─────────
   registerTool({
     name: "trace",
     description: "Reconstruct the event timeline for a capability. Useful for debugging builds and trials.",
