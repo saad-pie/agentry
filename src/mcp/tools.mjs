@@ -1,5 +1,5 @@
 // agentry/src/mcp/tools.mjs
-// v0.58.1 — DSH-native. Seven primitives. No chat. No ensure_capability.
+// v0.61.x — DSH-native capability tools, including session-level output recovery. No chat.
 // No discover-as-MCP-tool. DSH drives; agentry serves.
 //
 // Tools:

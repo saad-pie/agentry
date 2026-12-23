@@ -22,6 +22,7 @@ Call it over MCP using bash + curl. HTTP only. There are no `agentry_*` tools �
 | `status()` | What's live right now |
 | `trace(capability_id)` | What happened (events) |
 | `reason(failure)` | You're stuck — ask for diagnosis |
+| `recover(...)` | Capability output missed the user's real requirement — validate, repair locally, or request a reusable upgrade |
 
 ---
 
@@ -353,3 +354,19 @@ Every routing decision is yours. Every package pick is yours. Every retry is you
 That's the whole point. You are a strong reasoning model (default beam:cloud on Ollama; fallback chain: Coarena / OrcaRouter / Groq). Agentry is a cache and a factory. Use it as such.
 
 When you can write the code yourself — use build_from_plan. It's 1-15s for real Node builds, not 45s-6min. The old rule "sometimes you build one (90s-3min)" applied only to build(). build_from_plan is the fast path and it's the default you should reach for on Node/Python tasks you understand.
+## Output contracts and recovery
+
+A capability returning successfully does NOT prove that the user's requested outcome was delivered. Validate the actual output against the user's intent, not only the capability's declared `produces` fields.
+
+When a result is deficient:
+
+1. Prefer local deterministic recovery when it is cheaper and safe (for example, convert an existing Base64 artifact into a file artifact using an available artifact/upload capability). Do not rebuild a reusable capability for a one-off transformation.
+2. If the missing behaviour should become reusable, call MCP `recover` with the capability id, original intent, observed output, and a concrete `required_output` contract.
+3. Use `strategy: "assess"` to get the available recovery paths, `strategy: "local"` when you will repair the current result yourself, or `strategy: "improve"` to ask Agentry to improve the capability through promotion and logical trial.
+4. Define explicit checks. Example: `{"required":["download_url"],"types":{"download_url":"url"},"forbidden":["pptx_base64"],"produces":{"download_url":"string"}}`.
+5. Set `safe_to_retry: true` only when repeating the capability is idempotent and has no external side effects. Otherwise omit it; Agentry may upgrade the capability but will not replay the original task.
+6. After local repair, call `recover` again with the repaired output to verify that it now satisfies the same contract.
+
+Agentry's URL check validates URL shape and protocol; it does not fetch the URL or prove that the remote artifact remains accessible. Add a real integration check when reachability is part of the acceptance requirement.
+
+A failed upgrade trial must not retire the existing working capability.
