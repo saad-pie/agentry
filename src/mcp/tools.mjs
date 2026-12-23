@@ -12,6 +12,7 @@
 //   trace    — events for a capability
 
 import { registerTool } from "./server.mjs";
+import { validateOutputContract } from "../handlers/synthesize/validate/output-contract.mjs";
 
 export function registerAgentryTools(deps) {
   // ───────── reason ─────────
@@ -157,6 +158,128 @@ export function registerAgentryTools(deps) {
       }, null, 2) }],
       isError: !r.ok,
     };
+  });
+
+  // ───────── recover ─────────
+  // Session-level feedback loop: validate the actual result, recover locally,
+  // or ask Agentry to improve the reusable capability contract/implementation.
+  registerTool({
+    name: "recover",
+    description: "Report that a capability's output did not meet the user's actual requirement. Provide the observed output and required_output contract. Use strategy='local' when you can repair the result yourself, or strategy='improve' to ask Agentry to upgrade and logically re-test the capability. Re-execution happens only when safe_to_retry=true.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        capability_id: { type: "string" },
+        intent: { type: "string" },
+        input: { type: "object" },
+        output: { type: "object" },
+        required_output: {
+          type: "object",
+          description: "{required: string[], types: {field: string|url|file_ref|...}, forbidden: string[], produces: object}",
+          properties: {
+            required: { type: "array", items: { type: "string" } },
+            forbidden: { type: "array", items: { type: "string" } },
+            types: { type: "object" },
+            equals: { type: "object" },
+            contains: { type: "object" },
+            produces: { type: "object" },
+          },
+        },
+        strategy: { type: "string", enum: ["assess", "local", "improve"] },
+        model_tier: { type: "string", enum: ["auto", "agentry-weak", "agentry-medium", "agentry-strong", "agentry-frontier"] },
+        safe_to_retry: { type: "boolean" },
+        task_id: { type: "string" },
+        conversation_id: { type: "string" },
+      },
+      required: ["capability_id", "intent", "output", "required_output"],
+    },
+  }, async (args) => {
+    const strategy = args.strategy || "assess";
+    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
+    const cap = deps.graph.getCapability(args.capability_id);
+    if (!cap || cap.retired_at) {
+      return { content: [{ type: "text", text: JSON.stringify({ ok: false, code: "CAPABILITY_NOT_FOUND", capability_id: args.capability_id }) }], isError: true };
+    }
+    const evaluation = validateOutputContract(args.output, args.required_output);
+    if (evaluation.ok) {
+      return { content: [{ type: "text", text: JSON.stringify({ ok: true, satisfied: true, action: "none", capability_id: args.capability_id, evaluation }) }] };
+    }
+
+    const missing = evaluation.failures.map(f => f.path);
+    deps.events.emit("capability.feedback_received", {
+      capability_id: args.capability_id,
+      task_id: args.task_id || null,
+      conversation_id: args.conversation_id || null,
+      intent: String(args.intent).slice(0, 500),
+      unmet_paths: missing,
+      output_keys: Object.keys(args.output || {}).slice(0, 50),
+      strategy,
+    });
+
+    if (strategy === "local" || strategy === "assess") {
+      return { content: [{ type: "text", text: JSON.stringify({
+        ok: true, satisfied: false,
+        action: strategy === "local" ? "local_recovery" : "choose_recovery",
+        capability_id: args.capability_id,
+        evaluation,
+        guidance: strategy === "local"
+          ? "Repair the current result with available deterministic tools. Do not rebuild the capability if the conversion can be completed locally. Report the final result back through recover to validate it."
+          : "You can repair this result locally, or call recover again with strategy='improve' to ask Agentry to upgrade the reusable capability.",
+      }, null, 2) }] };
+    }
+
+    const rubric = [
+      "Improve capability " + args.capability_id + " for this user intent: " + String(args.intent).slice(0, 1000),
+      "The observed output failed these requirements: " + JSON.stringify(evaluation.failures),
+      "Required output contract: " + JSON.stringify(args.required_output),
+      "Preserve existing working behaviour while implementing the missing output contract.",
+    ].join("\n");
+    const improved = await deps.invoke("agentry.promote", {
+      capability_id: args.capability_id,
+      model_tier: args.model_tier || "auto",
+      output_contract: args.required_output,
+      improvement_rubric: rubric,
+    }, { tenant: "mcp", by: "mcp.recover", task_id: args.task_id });
+    if (!improved.ok || !improved.output?.promoted) {
+      return { content: [{ type: "text", text: JSON.stringify({
+        ok: false, satisfied: false, action: "improvement_failed",
+        capability_id: args.capability_id,
+        promotion: improved.output || null,
+        error: improved.error ? { code: improved.error.code, message: improved.error.message } : null,
+        evaluation,
+      }, null, 2) }], isError: true };
+    }
+
+    if (args.safe_to_retry !== true) {
+      return { content: [{ type: "text", text: JSON.stringify({
+        ok: true, satisfied: false, action: "capability_improved",
+        capability_id: args.capability_id,
+        promotion: improved.output,
+        replayed: false,
+        note: "Capability upgraded. Original task was not replayed because safe_to_retry was not explicitly true.",
+      }, null, 2) }] };
+    }
+
+    const retried = await deps.invoke(args.capability_id, args.input || {}, {
+      tenant: "mcp", by: "mcp.recover.retry", task_id: args.task_id,
+    });
+    if (!retried.ok) {
+      return { content: [{ type: "text", text: JSON.stringify({
+        ok: false, satisfied: false, action: "capability_improved_retry_failed",
+        capability_id: args.capability_id, promotion: improved.output,
+        error: { code: retried.error?.code || "INVOKE_FAILED", message: retried.error?.message || "retry failed" },
+      }, null, 2) }], isError: true };
+    }
+    const retriedEvaluation = validateOutputContract(retried.output, args.required_output);
+    return { content: [{ type: "text", text: JSON.stringify({
+      ok: retriedEvaluation.ok, satisfied: retriedEvaluation.ok,
+      action: retriedEvaluation.ok ? "recovered" : "improved_but_contract_still_fails",
+      capability_id: args.capability_id,
+      promotion: improved.output,
+      replayed: true,
+      output: retried.output,
+      evaluation: retriedEvaluation,
+    }, null, 2) }], isError: !retriedEvaluation.ok };
   });
 
   // ───────── status ─────────

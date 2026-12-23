@@ -216,6 +216,7 @@ export default async function agentryBuildFromPlan(input, ctx) {
       accepts: spec.capability.accepts,
       produces: spec.capability.produces,
       requires: spec.capability.requires,
+      accept_spec: spec.accept_spec,
       source: "dsh_plan:pending_trial",
     }, null, 2));
   } catch (e) {
@@ -262,6 +263,7 @@ export default async function agentryBuildFromPlan(input, ctx) {
     accepts: spec.capability.accepts,
     produces: spec.capability.produces,
     requires: spec.capability.requires,
+    accept_spec: spec.accept_spec,
     source: "dsh_plan:verified",
     tier: "ephemeral",
     tier_hint: _tierHint,

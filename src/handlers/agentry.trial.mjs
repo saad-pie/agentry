@@ -23,6 +23,7 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
+import { validateOutputContract } from "./synthesize/validate/output-contract.mjs";
 
 export default async function agentryTrial(input, ctx) {
   const { capability_id, handler_path, seed_path, session } = input || {};
@@ -246,6 +247,35 @@ export default async function agentryTrial(input, ctx) {
     }
     if (_checked.length > 0) {
       events.emit("trial.magic_verified", { capability_id, session: trialSession, checked_count: _checked.length });
+    }
+  }
+
+  // ── 4.8 Logical output-contract validation ──
+  // Syntax, accept(), and magic bytes are necessary but not sufficient.
+  // A trial may also declare user-facing output requirements (e.g. a
+  // downloadable URL rather than an opaque Base64 payload).
+  const _trialOutput = (acceptResult && acceptResult.output && typeof acceptResult.output === "object")
+    ? acceptResult.output : (acceptResult && typeof acceptResult === "object" ? acceptResult : {});
+  const _outputContract = seedSpec?.accept_spec?.output_contract
+    || _existingForTrial?.accept_spec?.output_contract || null;
+  if (_outputContract) {
+    const _contractResult = validateOutputContract(_trialOutput, _outputContract);
+    events.emit(_contractResult.ok ? "trial.output_contract_passed" : "trial.output_contract_failed", {
+      capability_id, session: trialSession,
+      checked_count: _contractResult.checked_count,
+      failures: _contractResult.failures,
+    });
+    if (!_contractResult.ok) {
+      _retire(ctx, capability_id, "trial output_contract: " + _contractResult.failures.slice(0, 3).map(f => f.code + ":" + f.path).join(", "));
+      return {
+        output: {
+          ok: false, phase: "output_contract",
+          error: "output contract failed",
+          failures: _contractResult.failures,
+          session: trialSession, handler_path,
+        },
+        cost: { time_ms: Date.now() - started },
+      };
     }
   }
 
