@@ -34,22 +34,65 @@ function isType(value, type) {
  *   types: { download_url: "url" }, equals: { status: "ready" } }
  * Paths may be dotted. No model judgement or network access is performed.
  */
+const VALID_TYPES = new Set([
+  "string", "non_empty_string", "number", "boolean", "object", "array",
+  "url", "file_ref", "base64",
+]);
+
+export function validateOutputContractDefinition(contract) {
+  const failures = [];
+  if (!isRecord(contract)) {
+    return { ok: false, failures: [{ code: "OUTPUT_CONTRACT_INVALID" }] };
+  }
+  for (const key of ["required", "forbidden"]) {
+    if (contract[key] !== undefined
+        && (!Array.isArray(contract[key])
+          || contract[key].some(path => typeof path !== "string" || !path.trim()))) {
+      failures.push({ code: "OUTPUT_CONTRACT_INVALID", path: key });
+    }
+  }
+  for (const key of ["types", "equals", "contains"]) {
+    if (contract[key] !== undefined && !isRecord(contract[key])) {
+      failures.push({ code: "OUTPUT_CONTRACT_INVALID", path: key });
+    }
+  }
+  if (isRecord(contract.types)) {
+    for (const [path, type] of Object.entries(contract.types)) {
+      if (!path.trim() || typeof type !== "string" || !VALID_TYPES.has(type)) {
+        failures.push({ code: "OUTPUT_CONTRACT_INVALID", path });
+      }
+    }
+  }
+  if (isRecord(contract.equals) && Object.keys(contract.equals).some(path => !path.trim())) {
+    failures.push({ code: "OUTPUT_CONTRACT_INVALID", path: "equals" });
+  }
+  if (isRecord(contract.contains)) {
+    for (const [path, fragment] of Object.entries(contract.contains)) {
+      if (!path.trim() || typeof fragment !== "string") {
+        failures.push({ code: "OUTPUT_CONTRACT_INVALID", path });
+      }
+    }
+  }
+  if (contract.produces !== undefined
+      && (!isRecord(contract.produces) || Object.keys(contract.produces).length === 0)) {
+    failures.push({ code: "OUTPUT_CONTRACT_INVALID", path: "produces" });
+  }
+  const ruleCount = (Array.isArray(contract.required) ? contract.required.length : 0)
+    + (Array.isArray(contract.forbidden) ? contract.forbidden.length : 0)
+    + (isRecord(contract.types) ? Object.keys(contract.types).length : 0)
+    + (isRecord(contract.equals) ? Object.keys(contract.equals).length : 0)
+    + (isRecord(contract.contains) ? Object.keys(contract.contains).length : 0);
+  if (ruleCount === 0) failures.push({ code: "OUTPUT_CONTRACT_EMPTY" });
+  return { ok: failures.length === 0, failures };
+}
+
 export function validateOutputContract(output, contract) {
   const failures = [];
   const checked = [];
-  if (!isRecord(contract)) {
-    return { ok: false, failures: [{ code: "OUTPUT_CONTRACT_INVALID" }], checked_count: 0, checked };
+  const definition = validateOutputContractDefinition(contract);
+  if (!definition.ok) {
+    return { ok: false, failures: definition.failures, checked_count: 0, checked };
   }
-  for (const [key, valid] of [
-    ["required", Array.isArray(contract.required)],
-    ["forbidden", Array.isArray(contract.forbidden)],
-    ["types", contract.types === undefined || isRecord(contract.types)],
-    ["equals", contract.equals === undefined || isRecord(contract.equals)],
-    ["contains", contract.contains === undefined || isRecord(contract.contains)],
-  ]) {
-    if (contract[key] !== undefined && !valid) failures.push({ code: "OUTPUT_CONTRACT_INVALID", path: key });
-  }
-  if (failures.length) return { ok: false, failures, checked_count: 0, checked };
   const value = isRecord(output) ? output : {};
   if (!isRecord(output)) failures.push({ code: "OUTPUT_NOT_OBJECT" });
   const ruleCount = (contract.required?.length || 0) + (contract.forbidden?.length || 0)

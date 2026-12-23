@@ -195,6 +195,12 @@ export function registerAgentryTools(deps) {
     },
   }, async (args) => {
     const strategy = args.strategy || "assess";
+    if (!["assess", "local", "improve"].includes(strategy)) {
+      return { content: [{ type: "text", text: JSON.stringify({
+        ok: false, satisfied: false, code: "INVALID_RECOVERY_STRATEGY",
+        message: "strategy must be assess, local, or improve.",
+      }) }], isError: true };
+    }
     if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
     const cap = deps.graph.getCapability(args.capability_id);
     if (!cap || cap.retired_at) {

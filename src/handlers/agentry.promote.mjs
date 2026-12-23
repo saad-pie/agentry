@@ -13,6 +13,7 @@
 
 import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { validateOutputContractDefinition } from "./synthesize/validate/output-contract.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120000;
 
@@ -175,7 +176,25 @@ export default async function agentryPromote(input, ctx) {
   const cap = graph.getCapability(capability_id);
   if (!cap) return { output: { ok: false, promoted: false, reason: "not_found", capability_id }, cost: { time_ms: 0 } };
   if (cap.retired_at) return { output: { ok: false, promoted: false, reason: "retired", capability_id }, cost: { time_ms: 0 } };
-  const _contractUpgrade = !!(output_contract && typeof output_contract === "object");
+  if (output_contract !== undefined) {
+    const definition = validateOutputContractDefinition(output_contract);
+    if (!definition.ok) {
+      return { output: { ok: false, promoted: false, reason: "invalid_output_contract", failures: definition.failures, capability_id }, cost: { time_ms: 0 } };
+    }
+    const produces = output_contract.produces;
+    if (!produces || typeof produces !== "object" || Array.isArray(produces) || Object.keys(produces).length === 0) {
+      return { output: { ok: false, promoted: false, reason: "produces_schema_required", capability_id }, cost: { time_ms: 0 } };
+    }
+    const schemaKeys = new Set(Object.keys(produces));
+    const missing = (output_contract.required || [])
+      .map(path => path.split(".")[0]).filter(path => !schemaKeys.has(path));
+    const forbidden = (output_contract.forbidden || [])
+      .filter(path => !path.includes(".") && schemaKeys.has(path));
+    if (missing.length || forbidden.length) {
+      return { output: { ok: false, promoted: false, reason: "produces_schema_mismatch", missing_required_fields: [...new Set(missing)], forbidden_fields_still_declared: [...new Set(forbidden)], capability_id }, cost: { time_ms: 0 } };
+    }
+  }
+  const _contractUpgrade = output_contract !== undefined;
   if (cap.tier === "durable" && !_contractUpgrade) return { output: { ok: false, promoted: false, reason: "already_durable", capability_id }, cost: { time_ms: 0 } };
   if (cap.tier !== "ephemeral" && cap.tier !== "durable") return { output: { ok: false, promoted: false, reason: "not_promotable: " + (cap.tier || "undefined"), capability_id }, cost: { time_ms: 0 } };
   if (!cap.first_succeeded_at && cap.tier !== "durable") return { output: { ok: false, promoted: false, reason: "never_succeeded", capability_id }, cost: { time_ms: 0 } };
