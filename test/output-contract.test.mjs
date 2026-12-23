@@ -36,7 +36,8 @@ test("rejects malformed URLs and unknown type rules", () => {
     { types: { url: "url", item: "unknown" } },
   );
   assert.equal(result.ok, false);
-  assert.equal(result.failures.length, 2);
+  assert.equal(result.failures.length, 1);
+  assert.equal(result.failures[0].code, "OUTPUT_CONTRACT_INVALID");
 });
 
 test("rejects an empty contract rather than treating it as proof", () => {
