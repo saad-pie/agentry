@@ -44,3 +44,13 @@ test("rejects an empty contract rather than treating it as proof", () => {
   assert.equal(result.ok, false);
   assert.equal(result.failures[0].code, "OUTPUT_CONTRACT_EMPTY");
 });
+
+test("rejects malformed contracts and non-object outputs", () => {
+  const malformed = validateOutputContract({ url: "https://example.test" }, { required: "url" });
+  assert.equal(malformed.ok, false);
+  assert.equal(malformed.failures[0].code, "OUTPUT_CONTRACT_INVALID");
+
+  const arrayOutput = validateOutputContract(["https://example.test"], { required: ["download_url"] });
+  assert.equal(arrayOutput.ok, false);
+  assert.equal(arrayOutput.failures[0].code, "OUTPUT_NOT_OBJECT");
+});

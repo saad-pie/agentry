@@ -1,4 +1,6 @@
 // Deterministic logical output-contract checks shared by trial and recovery.
+const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
 function readPath(value, path) {
   return String(path).split(".").reduce((v, key) =>
     v != null && Object.prototype.hasOwnProperty.call(v, key) ? v[key] : undefined, value);
@@ -35,10 +37,24 @@ function isType(value, type) {
 export function validateOutputContract(output, contract) {
   const failures = [];
   const checked = [];
-  const value = output && typeof output === "object" ? output : {};
-  const ruleCount = (contract?.required?.length || 0) + (contract?.forbidden?.length || 0)
-    + Object.keys(contract?.types || {}).length + Object.keys(contract?.equals || {}).length
-    + Object.keys(contract?.contains || {}).length;
+  if (!isRecord(contract)) {
+    return { ok: false, failures: [{ code: "OUTPUT_CONTRACT_INVALID" }], checked_count: 0, checked };
+  }
+  for (const [key, valid] of [
+    ["required", Array.isArray(contract.required)],
+    ["forbidden", Array.isArray(contract.forbidden)],
+    ["types", contract.types === undefined || isRecord(contract.types)],
+    ["equals", contract.equals === undefined || isRecord(contract.equals)],
+    ["contains", contract.contains === undefined || isRecord(contract.contains)],
+  ]) {
+    if (contract[key] !== undefined && !valid) failures.push({ code: "OUTPUT_CONTRACT_INVALID", path: key });
+  }
+  if (failures.length) return { ok: false, failures, checked_count: 0, checked };
+  const value = isRecord(output) ? output : {};
+  if (!isRecord(output)) failures.push({ code: "OUTPUT_NOT_OBJECT" });
+  const ruleCount = (contract.required?.length || 0) + (contract.forbidden?.length || 0)
+    + Object.keys(contract.types || {}).length + Object.keys(contract.equals || {}).length
+    + Object.keys(contract.contains || {}).length;
   if (ruleCount === 0) return { ok: false, failures: [{ code: "OUTPUT_CONTRACT_EMPTY" }], checked_count: 0, checked };
 
   for (const path of Array.isArray(contract?.required) ? contract.required : []) {
