@@ -363,7 +363,7 @@ When a result is deficient:
 1. Prefer local deterministic recovery when it is cheaper and safe (for example, convert an existing Base64 artifact into a file artifact using an available artifact/upload capability). Do not rebuild a reusable capability for a one-off transformation.
 2. If the missing behaviour should become reusable, call MCP `recover` with the capability id, original intent, observed output, and a concrete `required_output` contract.
 3. Use `strategy: "assess"` to get the available recovery paths, `strategy: "local"` when you will repair the current result yourself, or `strategy: "improve"` to ask Agentry to improve the capability through promotion and logical trial.
-4. Define explicit checks. Example: `{"required":["download_url"],"types":{"download_url":"url"},"forbidden":["pptx_base64"],"produces":{"download_url":"string"}}`.
+4. Define explicit checks. For `strategy: "improve"`, `required_output.produces` must be the complete new output schema, not just added fields; obsolete outputs must be removed. Example: `{"required":["download_url"],"types":{"download_url":"url"},"forbidden":["pptx_base64"],"produces":{"download_url":"string"}}`.
 5. Set `safe_to_retry: true` only when repeating the capability is idempotent and has no external side effects. Otherwise omit it; Agentry may upgrade the capability but will not replay the original task.
 6. After local repair, call `recover` again with the repaired output to verify that it now satisfies the same contract.
 

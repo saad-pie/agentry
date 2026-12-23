@@ -115,6 +115,7 @@ function buildHardenPrompt({ src, capability, seed, outputContract, improvementR
   L.push("  7. Does not add new npm dependencies.");
   L.push("  8. Does not change accepts. Change produces ONLY when an explicit output contract supplies a produces object; then update the exported capability contract and returned output consistently.");
   if (outputContract) L.push("  9. The required output contract is mandatory. Implement its required fields, types, and forbidden-field rules.");
+  if (outputContract?.produces) L.push("  10. output_contract.produces is the COMPLETE replacement schema, not a patch. Remove obsolete output fields that are forbidden or absent from the new schema.");
   L.push("  9. Is a complete, self-contained .mjs file.");
   L.push("");
   L.push("Return ONLY a JSON object (no prose outside):");
