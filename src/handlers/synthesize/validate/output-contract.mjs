@@ -35,6 +35,10 @@ export function validateOutputContract(output, contract) {
   const failures = [];
   const checked = [];
   const value = output && typeof output === "object" ? output : {};
+  const ruleCount = (contract?.required?.length || 0) + (contract?.forbidden?.length || 0)
+    + Object.keys(contract?.types || {}).length + Object.keys(contract?.equals || {}).length
+    + Object.keys(contract?.contains || {}).length;
+  if (ruleCount === 0) return { ok: false, failures: [{ code: "OUTPUT_CONTRACT_EMPTY" }], checked_count: 0, checked };
 
   for (const path of Array.isArray(contract?.required) ? contract.required : []) {
     const actual = readPath(value, path);

@@ -38,3 +38,9 @@ test("rejects malformed URLs and unknown type rules", () => {
   assert.equal(result.ok, false);
   assert.equal(result.failures.length, 2);
 });
+
+test("rejects an empty contract rather than treating it as proof", () => {
+  const result = validateOutputContract({ arbitrary: true }, {});
+  assert.equal(result.ok, false);
+  assert.equal(result.failures[0].code, "OUTPUT_CONTRACT_EMPTY");
+});
