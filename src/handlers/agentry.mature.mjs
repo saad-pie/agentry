@@ -385,7 +385,7 @@ export default async function agentryMature(input, ctx) {
     type: "plan",
     capability: { id: cap.id, kind: cap.kind, accepts: cap.accepts, produces: cap.produces, requires: cap.requires },
     plan: v2Plan,
-    accept_spec: { input: probeIn },
+    accept_spec: { ...(v1Seed?.accept_spec || {}), input: probeIn },
     kernel_language: (v1Seed && v1Seed.kernel_language) || "node",
     glue: {
       env_map: (v1Seed && v1Seed.glue && v1Seed.glue.env_map) || {},
@@ -410,7 +410,7 @@ export default async function agentryMature(input, ctx) {
     id: v2Id, kind: cap.kind, invoked_via: "invoker.in_process_js",
     handler: v2Id, handler_file: v2HandlerPath,
     accepts: cap.accepts, produces: cap.produces, requires: cap.requires,
-    plan: v2Plan, accept_spec: { input: probeIn },
+    plan: v2Plan, accept_spec: { ...(v1Seed?.accept_spec || {}), input: probeIn },
     kernel_language: v2Spec.kernel_language,
     glue: v2Spec.glue,
     source: "matured:" + capability_id,
