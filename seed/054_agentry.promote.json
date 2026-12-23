@@ -3,7 +3,21 @@
   "kind": "agent",
   "invoked_via": "invoker.in_process_js",
   "handler": "agentry.promote",
-  "accepts": { "capability_id": "string", "model_tier": { "type": "string", "optional": true } },
+  "accepts": {
+    "capability_id": "string",
+    "model_tier": {
+      "type": "string",
+      "optional": true
+    },
+    "output_contract": {
+      "type": "object",
+      "optional": true
+    },
+    "improvement_rubric": {
+      "type": "string",
+      "optional": true
+    }
+  },
   "produces": {
     "ok": "boolean",
     "promoted": "boolean",
@@ -11,8 +25,11 @@
     "capability_id": "string",
     "attempts": "number"
   },
-  "cost": { "money_usd": 0, "time_ms": 180000 },
+  "cost": {
+    "money_usd": 0,
+    "time_ms": 180000
+  },
   "limits": {},
   "source": "seeded:agentry",
-  "notes": "v0.60.0-phase2 — DSH hardens an ephemeral cap, trials the improved version, promotes to durable on pass. Fires from invoke.mjs (setImmediate) and from runtime._tick (60s backstop). 3 strike cap on promote_attempts."
+  "notes": "Capability promotion and contract-aware upgrades. Optional output_contract enables explicit user-facing contract evolution; improvement_rubric carries session feedback. Upgrade trials validate logical output requirements before replacing the active handler."
 }
