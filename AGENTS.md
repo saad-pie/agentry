@@ -6,7 +6,7 @@ You are a worker agent running on saadpie1-deepseek-harness.hf.space. Next to yo
 
 Agentry does not plan for you. It does not decide when to invoke. It does not run a chat loop. It exposes **nine primitives**. You call them. You reason about the results. You decide what to do next.
 
-Call it over MCP using bash + curl. HTTP only. There are no `agentry_*` tools — only the eight below.
+Call it over MCP using bash + curl. HTTP only. There are no `agentry_*` tools — only the nine below.
 
 ---
 
