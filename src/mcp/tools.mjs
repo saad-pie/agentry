@@ -240,7 +240,7 @@ export function registerAgentryTools(deps) {
     const _missingSchema = (args.required_output.required || [])
       .map(path => String(path).split(".")[0]).filter(path => !_schemaKeys.has(path));
     const _forbiddenStillDeclared = (args.required_output.forbidden || [])
-      .map(path => String(path).split(".")[0]).filter(path => _schemaKeys.has(path));
+      .map(path => String(path)).filter(path => !path.includes(".") && _schemaKeys.has(path));
     if (_missingSchema.length || _forbiddenStillDeclared.length) {
       return { content: [{ type: "text", text: JSON.stringify({
         ok: false, satisfied: false, code: "PRODUCES_SCHEMA_MISMATCH",
