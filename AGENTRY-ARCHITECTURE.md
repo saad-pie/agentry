@@ -64,6 +64,20 @@ Treat models as resources with task-specific profiles: reasoning/coding quality,
 ## 6. PPECC integration
 PPECC consumes a system specification and produces a versioned ecosystem: agent definitions, skills, commands, hooks, workflows, integrations, memory and permission policies, tests, and documentation. It validates, resolves dependencies, generates, trials in isolation, evaluates, packages, and adopts under policy. See [PPECC-ARCHITECTURE.md](PPECC-ARCHITECTURE.md).
 
+## 6.1 Capability quality and outcome recovery
+
+A successful handler invocation is not equivalent to a successful user outcome. Capability quality is evaluated against explicit, task-relevant output contracts in addition to syntax, execution, and artifact-format checks.
+
+- A capability seed may carry `accept_spec.output_contract` with required/forbidden fields, field types, equality checks, and content checks.
+- Trial executes the handler's acceptance probe and validates the resulting output against that contract.
+- A requesting session may report an observed result and unmet requirements through the MCP `recover` tool.
+- Prefer local deterministic repair for one-off deficiencies. Request a reusable capability upgrade when the missing behaviour should persist.
+- Contract-aware promotion may evolve the declared `produces` schema only when the requesting session supplies an explicit output contract.
+- Re-execute the original task only when the caller explicitly marks it safe to retry. External or non-idempotent side effects must not be replayed automatically.
+- A failed upgrade trial preserves the prior working capability and its contract.
+
+The current URL validator checks URL syntax and HTTP(S) protocol only. It does not prove remote reachability; acceptance criteria requiring a live downloadable artifact need an integration probe.
+
 ## 7. Bounded RSI
 **Observe → Propose → Build → Trial → Evaluate → Approve/Promote → Monitor → Roll back.**
 

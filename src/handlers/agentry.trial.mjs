@@ -23,6 +23,7 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
+import { validateOutputContract } from "./synthesize/validate/output-contract.mjs";
 
 export default async function agentryTrial(input, ctx) {
   const { capability_id, handler_path, seed_path, session } = input || {};
@@ -53,12 +54,14 @@ export default async function agentryTrial(input, ctx) {
     invoked_via: "invoker.in_process_js",
     handler: capability_id,
     handler_file: (_existingForTrial && _existingForTrial.handler_file) || handler_path,
-    accepts: seedSpec?.accepts || null,
-    produces: seedSpec?.produces || null,
-    requires: seedSpec?.requires || {},
+    accepts: (_existingForTrial && _existingForTrial.accepts) || seedSpec?.accepts || null,
+    produces: (_existingForTrial && _existingForTrial.produces) || seedSpec?.produces || null,
+    accept_spec: (_existingForTrial && _existingForTrial.accept_spec) || seedSpec?.accept_spec || null,
+    requires: (_existingForTrial && _existingForTrial.requires) || seedSpec?.requires || {},
     source: seedSpec?.source || "synthesized:trial",
     notes: seedSpec?.notes || null,
     trial: true,
+    trial_existing: !!(_existingForTrial && !_existingForTrial.trial && !_existingForTrial.retired_at && _existingForTrial.handler_file),
     trial_started_at: Date.now(),
   };
 
@@ -202,6 +205,16 @@ export default async function agentryTrial(input, ctx) {
     };
   }
 
+  if (acceptResult === false || (acceptResult && typeof acceptResult === "object" && acceptResult.ok === false)) {
+    const reason = String(acceptResult?.error || acceptResult?.reason || "accept returned ok:false").slice(0, 500);
+    events.emit("trial.accept_rejected", { capability_id, session: trialSession, error: reason });
+    _retire(ctx, capability_id, "trial accept rejected: " + reason);
+    return {
+      output: { ok: false, phase: "accept_result", error: reason, session: trialSession, handler_path },
+      cost: { time_ms: Date.now() - started },
+    };
+  }
+
   // ── 4.5 v0.56.18 — magic-byte verification ──
   {
     const _MAGIC = {
@@ -249,12 +262,42 @@ export default async function agentryTrial(input, ctx) {
     }
   }
 
+  // ── 4.8 Logical output-contract validation ──
+  // Syntax, accept(), and magic bytes are necessary but not sufficient.
+  // A trial may also declare user-facing output requirements (e.g. a
+  // downloadable URL rather than an opaque Base64 payload).
+  const _trialOutput = (acceptResult && acceptResult.output && typeof acceptResult.output === "object")
+    ? acceptResult.output : (acceptResult && typeof acceptResult === "object" ? acceptResult : {});
+  const _outputContract = seedSpec?.accept_spec?.output_contract
+    || _existingForTrial?.accept_spec?.output_contract || null;
+  if (_outputContract) {
+    const _contractResult = validateOutputContract(_trialOutput, _outputContract);
+    events.emit(_contractResult.ok ? "trial.output_contract_passed" : "trial.output_contract_failed", {
+      capability_id, session: trialSession,
+      checked_count: _contractResult.checked_count,
+      failures: _contractResult.failures,
+    });
+    if (!_contractResult.ok) {
+      _retire(ctx, capability_id, "trial output_contract: " + _contractResult.failures.slice(0, 3).map(f => f.code + ":" + f.path).join(", "));
+      return {
+        output: {
+          ok: false, phase: "output_contract",
+          error: "output contract failed",
+          failures: _contractResult.failures,
+          session: trialSession, handler_path,
+        },
+        cost: { time_ms: Date.now() - started },
+      };
+    }
+  }
+
   // ── 5. Pass. Clear the trial marker. ──
   try {
     graph.putCapability({
       id: capability_id,
       kind: trialNode.kind,
       trial: false,
+      trial_existing: false,
       trial_passed_at: Date.now(),
       trial_session: trialSession,
     });
@@ -278,6 +321,15 @@ export default async function agentryTrial(input, ctx) {
 
 function _retire(ctx, capabilityId, reason) {
   try {
+    const current = ctx.graph.getCapability(capabilityId);
+    if (current?.trial_existing) {
+      ctx.graph.putCapability({
+        ...current, trial: false, trial_existing: false,
+        trial_failed_at: Date.now(), trial_failure_reason: String(reason).slice(0, 500),
+      });
+      ctx.events.emit("trial.existing_capability_preserved", { capability_id: capabilityId, reason });
+      return;
+    }
     ctx.graph.retireCapability(capabilityId, reason);
     ctx.events.emit("trial.node_retired", { capability_id: capabilityId, reason });
   } catch (e) {

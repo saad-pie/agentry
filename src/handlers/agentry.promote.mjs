@@ -13,6 +13,7 @@
 
 import { readFileSync, writeFileSync, renameSync, unlinkSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { validateOutputContractDefinition } from "./synthesize/validate/output-contract.mjs";
 
 const DEFAULT_TIMEOUT_MS = 120000;
 
@@ -72,7 +73,7 @@ function resolveHardenChain(tierHint) {
   return HARDEN_CHAIN_BY_TIER["agentry-strong"];
 }
 
-function buildHardenPrompt({ src, capability, seed }) {
+function buildHardenPrompt({ src, capability, seed, outputContract, improvementRubric }) {
   const accepts = capability.accepts || {};
   const produces = capability.produces || {};
   const acceptIn = (seed?.accept_spec?.input) || {};
@@ -86,6 +87,8 @@ function buildHardenPrompt({ src, capability, seed }) {
   L.push("Kind: " + (capability.kind || "tool"));
   L.push("Accepts: " + JSON.stringify(accepts));
   L.push("Produces: " + JSON.stringify(produces));
+  if (outputContract) L.push("REQUIRED USER OUTPUT CONTRACT: " + JSON.stringify(outputContract));
+  if (improvementRubric) L.push("USER-REPORTED QUALITY GAP: " + String(improvementRubric).slice(0, 3000));
   if (Object.keys(acceptIn).length > 0) {
     L.push("Sample working input: " + JSON.stringify(acceptIn));
   }
@@ -111,7 +114,9 @@ function buildHardenPrompt({ src, capability, seed }) {
   L.push("  5. Preserves the DEFAULT_TIMEOUT_MS line (do not change value).");
   L.push("  6. Preserves every top-level const.");
   L.push("  7. Does not add new npm dependencies.");
-  L.push("  8. Does not change accepts or produces.");
+  L.push("  8. Does not change accepts. Change produces ONLY when an explicit output contract supplies a produces object; then update the exported capability contract and returned output consistently.");
+  if (outputContract) L.push("  9. The required output contract is mandatory. Implement its required fields, types, and forbidden-field rules.");
+  if (outputContract?.produces) L.push("  10. output_contract.produces is the COMPLETE replacement schema, not a patch. Remove obsolete output fields that are forbidden or absent from the new schema.");
   L.push("  9. Is a complete, self-contained .mjs file.");
   L.push("");
   L.push("Return ONLY a JSON object (no prose outside):");
@@ -152,7 +157,7 @@ function extractImproved(rawContent) {
 }
 
 export default async function agentryPromote(input, ctx) {
-  const { capability_id, model_tier: _inputTier } = input || {};
+  const { capability_id, model_tier: _inputTier, output_contract, improvement_rubric } = input || {};
   if (!capability_id || typeof capability_id !== "string") {
     throw new Error("agentry.promote requires capability_id");
   }
@@ -171,10 +176,29 @@ export default async function agentryPromote(input, ctx) {
   const cap = graph.getCapability(capability_id);
   if (!cap) return { output: { ok: false, promoted: false, reason: "not_found", capability_id }, cost: { time_ms: 0 } };
   if (cap.retired_at) return { output: { ok: false, promoted: false, reason: "retired", capability_id }, cost: { time_ms: 0 } };
-  if (cap.tier === "durable") return { output: { ok: false, promoted: false, reason: "already_durable", capability_id }, cost: { time_ms: 0 } };
-  if (cap.tier !== "ephemeral") return { output: { ok: false, promoted: false, reason: "not_ephemeral: " + (cap.tier || "undefined"), capability_id }, cost: { time_ms: 0 } };
-  if (!cap.first_succeeded_at) return { output: { ok: false, promoted: false, reason: "never_succeeded", capability_id }, cost: { time_ms: 0 } };
-  if (cap.promoted_at) return { output: { ok: false, promoted: false, reason: "already_promoted", capability_id }, cost: { time_ms: 0 } };
+  if (output_contract !== undefined) {
+    const definition = validateOutputContractDefinition(output_contract);
+    if (!definition.ok) {
+      return { output: { ok: false, promoted: false, reason: "invalid_output_contract", failures: definition.failures, capability_id }, cost: { time_ms: 0 } };
+    }
+    const produces = output_contract.produces;
+    if (!produces || typeof produces !== "object" || Array.isArray(produces) || Object.keys(produces).length === 0) {
+      return { output: { ok: false, promoted: false, reason: "produces_schema_required", capability_id }, cost: { time_ms: 0 } };
+    }
+    const schemaKeys = new Set(Object.keys(produces));
+    const missing = (output_contract.required || [])
+      .map(path => path.split(".")[0]).filter(path => !schemaKeys.has(path));
+    const forbidden = (output_contract.forbidden || [])
+      .filter(path => !path.includes(".") && schemaKeys.has(path));
+    if (missing.length || forbidden.length) {
+      return { output: { ok: false, promoted: false, reason: "produces_schema_mismatch", missing_required_fields: [...new Set(missing)], forbidden_fields_still_declared: [...new Set(forbidden)], capability_id }, cost: { time_ms: 0 } };
+    }
+  }
+  const _contractUpgrade = output_contract !== undefined;
+  if (cap.tier === "durable" && !_contractUpgrade) return { output: { ok: false, promoted: false, reason: "already_durable", capability_id }, cost: { time_ms: 0 } };
+  if (cap.tier !== "ephemeral" && cap.tier !== "durable") return { output: { ok: false, promoted: false, reason: "not_promotable: " + (cap.tier || "undefined"), capability_id }, cost: { time_ms: 0 } };
+  if (!cap.first_succeeded_at && cap.tier !== "durable") return { output: { ok: false, promoted: false, reason: "never_succeeded", capability_id }, cost: { time_ms: 0 } };
+  if (cap.promoted_at && !_contractUpgrade) return { output: { ok: false, promoted: false, reason: "already_promoted", capability_id }, cost: { time_ms: 0 } };
 
   const priorAttempts = Number(cap.promote_attempts || 0);
   if (priorAttempts >= cfg.maxAttempts) {
@@ -201,12 +225,15 @@ export default async function agentryPromote(input, ctx) {
     handler_file: cap.handler_file,
   });
 
+  let stagedSeedPath = null;
   const _fail = (reason, extra = {}) => {
+    if (stagedSeedPath) { try { unlinkSync(stagedSeedPath); } catch {} }
     const attempts = priorAttempts + 1;
     try {
       graph.putCapability({
         id: capability_id,
         promote_attempts: attempts,
+        promote_in_progress_at: null,
         last_promote_error: String(reason).slice(0, 500),
         last_promote_at: Date.now(),
         promote_tier: _tierHint,
@@ -227,7 +254,12 @@ export default async function agentryPromote(input, ctx) {
     try { seed = JSON.parse(readFileSync(cap.seed_path, "utf8")); } catch {}
   }
 
-  const prompt = buildHardenPrompt({ src: origSrc, capability: cap, seed });
+  const _nextProduces = output_contract?.produces && typeof output_contract.produces === "object"
+    ? { ...output_contract.produces } : (cap.produces || {});
+  const _nextAcceptSpec = output_contract
+    ? { ...(seed?.accept_spec || cap.accept_spec || {}), output_contract }
+    : (seed?.accept_spec || cap.accept_spec || null);
+  const prompt = buildHardenPrompt({ src: origSrc, capability: cap, seed, outputContract: output_contract || null, improvementRubric: improvement_rubric || null });
   const _allChains = [_chain, FLOOR_CHAIN];
 
   let improved = null;
@@ -302,6 +334,16 @@ export default async function agentryPromote(input, ctx) {
   const stagedPath = cap.handler_file.replace(/\.mjs$/, ".promote" + ts + ".mjs");
   try { writeFileSync(stagedPath, improved); }
   catch (e) { return _fail("staged_write_failed: " + e.message); }
+  if (output_contract) {
+    stagedSeedPath = (cap.seed_path || cap.handler_file + ".seed.json").replace(/\.json$/, ".promote" + ts + ".json");
+    const stagedSeed = {
+      ...(seed || {}), id: capability_id, kind: cap.kind,
+      accepts: cap.accepts || {}, produces: _nextProduces,
+      requires: cap.requires || {}, accept_spec: _nextAcceptSpec || { input: {} },
+    };
+    try { writeFileSync(stagedSeedPath, JSON.stringify(stagedSeed, null, 2)); }
+    catch (e) { try { unlinkSync(stagedPath); } catch {} return _fail("staged_seed_write_failed: " + e.message); }
+  }
 
   const chk = spawnSync(process.execPath, ["--check", stagedPath], { encoding: "utf8", timeout: 15000 });
   if (chk.status !== 0) {
@@ -313,7 +355,7 @@ export default async function agentryPromote(input, ctx) {
   events.emit("promote.trial_started", { capability_id, staged_path: stagedPath, via: succeededWith });
   let trialRes;
   try {
-    trialRes = await ctx.invoke("agentry.trial", { capability_id, handler_path: stagedPath, seed_path: cap.seed_path || undefined }, { tenant: "local", by: "agentry.promote" });
+    trialRes = await ctx.invoke("agentry.trial", { capability_id, handler_path: stagedPath, seed_path: stagedSeedPath || cap.seed_path || undefined }, { tenant: "local", by: "agentry.promote" });
   } catch (e) {
     try { unlinkSync(stagedPath); } catch {}
     return _fail("trial_threw: " + String(e.message || "").slice(0, 200));
@@ -329,12 +371,28 @@ export default async function agentryPromote(input, ctx) {
   // Commit: rename orig -> ephemeral, staged -> orig
   const prevPath = cap.handler_file;
   const ephemeralPath = prevPath.replace(/\.mjs$/, ".ephemeral.mjs");
+  const prevSeedPath = cap.seed_path || null;
+  const hadPrevSeed = !!(prevSeedPath && existsSync(prevSeedPath));
+  const ephemeralSeedPath = prevSeedPath ? prevSeedPath.replace(/\.json$/, ".ephemeral.json") : null;
+  let nextSeedPath = prevSeedPath;
   try {
     renameSync(prevPath, ephemeralPath);
     renameSync(stagedPath, prevPath);
+    if (stagedSeedPath) {
+      if (hadPrevSeed) renameSync(prevSeedPath, ephemeralSeedPath);
+      if (prevSeedPath) {
+        renameSync(stagedSeedPath, prevSeedPath);
+        nextSeedPath = prevSeedPath;
+      } else {
+        nextSeedPath = stagedSeedPath;
+        stagedSeedPath = null;
+      }
+    }
   } catch (e) {
     try { if (existsSync(stagedPath)) unlinkSync(stagedPath); } catch {}
+    try { if (existsSync(prevPath) && existsSync(ephemeralPath)) unlinkSync(prevPath); } catch {}
     try { if (existsSync(ephemeralPath) && !existsSync(prevPath)) renameSync(ephemeralPath, prevPath); } catch {}
+    try { if (ephemeralSeedPath && existsSync(ephemeralSeedPath) && prevSeedPath && !existsSync(prevSeedPath)) renameSync(ephemeralSeedPath, prevSeedPath); } catch {}
     return _fail("commit_rename_failed: " + e.message);
   }
 
@@ -343,7 +401,10 @@ export default async function agentryPromote(input, ctx) {
     graph.putCapability({
       id: capability_id,
       tier: "durable",
-      promoted_at: Date.now(),
+      produces: _nextProduces,
+      ...(output_contract ? { accept_spec: _nextAcceptSpec, seed_path: nextSeedPath } : {}),
+      promote_in_progress_at: null,
+      promoted_at: cap.promoted_at || Date.now(),
       promote_tier: _tierHint,
       promote_via: succeededWith,
       promote_attempts: priorAttempts + 1,
@@ -354,7 +415,45 @@ export default async function agentryPromote(input, ctx) {
       promote_trial_session: trialRes.output?.session || null,
     });
   } catch (e) {
+    // The handler and seed have already been swapped. Restore the previous
+    // working pair before reporting failure; never leave graph metadata
+    // pointing at a new handler with an old (or missing) seed.
+    try {
+      if (existsSync(prevPath)) unlinkSync(prevPath);
+      if (existsSync(ephemeralPath)) renameSync(ephemeralPath, prevPath);
+    } catch (rollbackError) {
+      events.emit("promote.handler_rollback_failed", {
+        capability_id, error: String(rollbackError.message || rollbackError).slice(0, 200),
+      });
+    }
+    try {
+      if (hadPrevSeed && ephemeralSeedPath && existsSync(ephemeralSeedPath) && prevSeedPath) {
+        if (existsSync(prevSeedPath)) unlinkSync(prevSeedPath);
+        renameSync(ephemeralSeedPath, prevSeedPath);
+      } else if (prevSeedPath && existsSync(prevSeedPath)) {
+        // No prior seed existed; remove the newly installed seed.
+        unlinkSync(prevSeedPath);
+      } else if (!prevSeedPath && nextSeedPath && existsSync(nextSeedPath)) {
+        unlinkSync(nextSeedPath);
+      }
+    } catch (rollbackError) {
+      events.emit("promote.seed_rollback_failed", {
+        capability_id, error: String(rollbackError.message || rollbackError).slice(0, 200),
+      });
+    }
+    const failureReason = "graph_write_failed: " + String(e.message || e).slice(0, 200);
+    try {
+      graph.putCapability({
+        ...cap, promote_in_progress_at: null, promote_attempts: priorAttempts + 1,
+        last_promote_error: failureReason.slice(0, 500), last_promote_at: Date.now(),
+      });
+    } catch (rollbackError) {
+      events.emit("promote.graph_rollback_failed", {
+        capability_id, error: String(rollbackError.message || rollbackError).slice(0, 200),
+      });
+    }
     events.emit("promote.graph_write_failed", { capability_id, error: String(e.message || "").slice(0, 200) });
+    return _fail(failureReason);
   }
 
   events.emit("promote.succeeded", {
@@ -363,6 +462,7 @@ export default async function agentryPromote(input, ctx) {
     prev_handler_file: ephemeralPath,
     via: succeededWith,
     changes: improvedMeta?.changes || null,
+    output_contract_updated: !!output_contract,
     ms: Date.now() - started,
   });
 
@@ -377,6 +477,8 @@ export default async function agentryPromote(input, ctx) {
       attempts: priorAttempts + 1,
       changes: improvedMeta?.changes || null,
       edge_cases: improvedMeta?.edge_cases_tested || null,
+      output_contract_updated: !!output_contract,
+      produces: _nextProduces,
     },
     cost: { time_ms: Date.now() - started },
   };

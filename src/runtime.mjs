@@ -100,6 +100,35 @@ export class Runtime {
       seedDir: join(__dirname, "..", "seed"),
     });
     this.events.emit("runtime.boot.seeded", seedResult);
+    // v0.61.x — migrate the existing promotion capability's input contract.
+    // loadSeed is intentionally insert-only, so changing seed/054 alone does
+    // not update already-persisted graph nodes.
+    try {
+      const _promote = this.graph.getCapability("agentry.promote");
+      if (_promote && !_promote.retired_at) {
+        const _accepts = { ...(_promote.accepts || {}) };
+        const _added = [];
+        if (!_accepts.output_contract) {
+          _accepts.output_contract = { type: "object", optional: true };
+          _added.push("output_contract");
+        }
+        if (!_accepts.improvement_rubric) {
+          _accepts.improvement_rubric = { type: "string", optional: true };
+          _added.push("improvement_rubric");
+        }
+        if (_added.length > 0) {
+          this.graph.putCapability({ id: "agentry.promote", accepts: _accepts });
+          this.events.emit("runtime.capability_schema_migrated", {
+            capability_id: "agentry.promote", added_fields: _added,
+          });
+        }
+      }
+    } catch (e) {
+      this.events.emit("runtime.capability_schema_migration_failed", {
+        capability_id: "agentry.promote", error: String(e.message || e).slice(0, 200),
+      });
+    }
+
 
     watcher.clearWatches();
     for (const cap of this.graph.capabilities().values()) {
