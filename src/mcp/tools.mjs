@@ -228,6 +228,29 @@ export function registerAgentryTools(deps) {
       }, null, 2) }] };
     }
 
+    const _produces = args.required_output?.produces;
+    if (! _produces || typeof _produces !== "object" || Array.isArray(_produces) || Object.keys(_produces).length === 0) {
+      return { content: [{ type: "text", text: JSON.stringify({
+        ok: false, satisfied: false, code: "PRODUCES_SCHEMA_REQUIRED",
+        message: "For a reusable upgrade, provide required_output.produces as the complete new output schema. Include every required output field and omit fields that should no longer be returned.",
+        evaluation,
+      }, null, 2) }], isError: true };
+    }
+    const _schemaKeys = new Set(Object.keys(_produces));
+    const _missingSchema = (args.required_output.required || [])
+      .map(path => String(path).split(".")[0]).filter(path => !_schemaKeys.has(path));
+    const _forbiddenStillDeclared = (args.required_output.forbidden || [])
+      .map(path => String(path).split(".")[0]).filter(path => _schemaKeys.has(path));
+    if (_missingSchema.length || _forbiddenStillDeclared.length) {
+      return { content: [{ type: "text", text: JSON.stringify({
+        ok: false, satisfied: false, code: "PRODUCES_SCHEMA_MISMATCH",
+        missing_required_fields: [...new Set(_missingSchema)],
+        forbidden_fields_still_declared: [...new Set(_forbiddenStillDeclared)],
+        message: "The complete produces schema must include all required output fields and exclude forbidden fields.",
+        evaluation,
+      }, null, 2) }], isError: true };
+    }
+
     const rubric = [
       "Improve capability " + args.capability_id + " for this user intent: " + String(args.intent).slice(0, 1000),
       "The observed output failed these requirements: " + JSON.stringify(evaluation.failures),

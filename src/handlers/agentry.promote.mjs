@@ -235,7 +235,7 @@ export default async function agentryPromote(input, ctx) {
   }
 
   const _nextProduces = output_contract?.produces && typeof output_contract.produces === "object"
-    ? { ...(cap.produces || {}), ...output_contract.produces } : (cap.produces || {});
+    ? { ...output_contract.produces } : (cap.produces || {});
   const _nextAcceptSpec = output_contract
     ? { ...(seed?.accept_spec || cap.accept_spec || {}), output_contract }
     : (seed?.accept_spec || cap.accept_spec || null);
