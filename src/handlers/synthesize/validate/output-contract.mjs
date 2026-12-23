@@ -1,6 +1,7 @@
 // Deterministic logical output-contract checks shared by trial and recovery.
 function readPath(value, path) {
-  return String(path).split(".").reduce((v, key) => v == null ? undefined : v[key], value);
+  return String(path).split(".").reduce((v, key) =>
+    v != null && Object.prototype.hasOwnProperty.call(v, key) ? v[key] : undefined, value);
 }
 
 function isType(value, type) {
