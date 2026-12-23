@@ -1,6 +1,4 @@
 // Deterministic logical output-contract checks shared by trial and recovery.
-const own = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
-
 function readPath(value, path) {
   return String(path).split(".").reduce((v, key) => v == null ? undefined : v[key], value);
 }
