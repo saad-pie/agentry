@@ -186,7 +186,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
 
   // v0.60.0-phase2.1 — mark ephemeral on first success AND fire promote
   // immediately (fire-and-forget). Runtime tick stays as backstop.
-  if (result.ok && cap.tier === "ephemeral" && !cap.first_succeeded_at) {
+  if (!context.principal && result.ok && cap.tier === "ephemeral" && !cap.first_succeeded_at) {
     try {
       graph.putCapability({ id: capabilityId, first_succeeded_at: Date.now() });
       const _deps = deps;
