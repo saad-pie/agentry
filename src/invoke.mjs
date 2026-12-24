@@ -19,7 +19,10 @@ function isWithinPath(root, candidate) {
 }
 function requiresGeneratedHandlerSandbox(capability) {
   if (capability.shared === true || capability.source === "shared:promoted") return true;
-  if (["generated", "synthesized", "dsh_synth:verified", "synthesized:agentry.synthesize"].includes(capability.source)) return true;
+  if (typeof capability.source === "string"
+    && (capability.source === "generated"
+      || capability.source.startsWith("synthesized")
+      || capability.source.startsWith("dsh_synth"))) return true;
   if (typeof capability.handler_file === "string" && capability.handler_file.length > 0) {
     try {
       const trustedRoot = realpathSync(BUILTIN_HANDLERS_DIR);
