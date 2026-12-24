@@ -146,11 +146,11 @@ export async function pollWatch(deps, watch) {
     consecutive_failures: _consecutive,
     updated_at: updated.updated_at,
   });
-  watches.set(watch.id, updated);
+  watchesFor(graph).set(watch.id, updated);
   if (_shouldRetire) {
     try {
       graph.retireCapability(watch.id, "consecutive_failures_" + _consecutive);
-      watches.delete(watch.id);
+      watchesFor(graph).delete(watch.id);
       events.emit("watch.retired_after_failures", {
         watch_id: watch.id, source: watch.source,
         consecutive_failures: _consecutive,
@@ -221,7 +221,7 @@ export async function pollWatch(deps, watch) {
         candidate_ids: fresh
           .map(f => f.candidate?.id || f.candidate?.url || null)
           .filter(Boolean),
-      }, { task_id: null, tenant: "local", by: "runtime" });
+      }, { task_id: null, tenant: deps.config?.tenantId || "local", user_id: deps.config?.userId || null, by: "runtime" });
       notified = 1;
       events.emit("watch.notified", {
         watch_id: watch.id,
