@@ -76,3 +76,14 @@ test("per-request authentication switches principals and rejects expired or revo
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test("principal normalization rejects conflicting or unknown role claims", () => {
+  assert.throws(
+    () => normalizePrincipal({ tenant_id: "tenant-a", user_id: "user-a", roles: ["member", "owner"] }),
+    /at most one recognized role/,
+  );
+  assert.throws(
+    () => normalizePrincipal({ tenant_id: "tenant-a", user_id: "user-a", roles: ["superuser"] }),
+    /at most one recognized role/,
+  );
+});
