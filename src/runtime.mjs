@@ -17,6 +17,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 export class Runtime {
   constructor(opts = {}) {
     this.config = opts.config || loadConfig();
+    this.tenantId = this.config.tenantId || "local";
+    this.rollupTimer = null;
     this.graph = new CapabilityGraph({ dir: this.config.dir });
     this.events = new EventLog({ dir: this.config.dir });
     this.deps = { graph: this.graph, events: this.events, config: this.config };
@@ -130,14 +132,15 @@ export class Runtime {
     }
 
 
-    watcher.clearWatches();
+    watcher.clearWatches(this.graph);
     for (const cap of this.graph.capabilities().values()) {
-      if (cap.kind === "watch_instance") watcher.getWatches().set(cap.id, cap);
+      if (cap.kind === "watch_instance") watcher.getWatches(this.graph).set(cap.id, cap);
     }
-    this.events.emit("runtime.boot.watches_loaded", { count: watcher.getWatches().size });
+    this.events.emit("runtime.boot.watches_loaded", { count: watcher.getWatches(this.graph).size });
 
     // v0.16.1 — periodic reliability rollup over runs.jsonl.
-    startRollupTimer(
+    if (this.rollupTimer) clearInterval(this.rollupTimer);
+    this.rollupTimer = startRollupTimer(
       this.graph,
       this.events,
       Number(process.env.AGENTRY_ROLLUP_MS) || 300000
@@ -145,12 +148,12 @@ export class Runtime {
 
     this.events.emit("runtime.boot.completed", {
       capabilities: this.graph.capabilities().size,
-      watches: watcher.getWatches().size,
+      watches: watcher.getWatches(this.graph).size,
     });
 
     return {
       capabilities: this.graph.capabilities().size,
-      watches: watcher.getWatches().size,
+      watches: watcher.getWatches(this.graph).size,
       seeded: seedResult,
     };
   }
@@ -166,6 +169,8 @@ export class Runtime {
     this.running = false;
     if (this.tickTimer) clearTimeout(this.tickTimer);
     this.tickTimer = null;
+    if (this.rollupTimer) clearInterval(this.rollupTimer);
+    this.rollupTimer = null;
     this.events.emit("runtime.stopped", { tick_count: this.tickCount });
   }
 
@@ -205,9 +210,6 @@ export class Runtime {
       const last = Number(cap.last_poll_at) || 0;
       if (now - last >= interval) due.push(cap);
     }
-    // v0.60.0-phase2 — Pass 4: promote tick (gated by config.promotion).
-    await this._maybePromoteTick();
-
     if (!due.length) return;
 
     const max = this.config.runtime.watchMaxConcurrent;
@@ -225,9 +227,9 @@ export class Runtime {
     return invoke(this.deps, capabilityId, input, context);
   }
   createWatch(spec) {
-    return this.invoke("watcher.polling", spec, { tenant: "local", by: "runtime" });
+    return this.invoke("watcher.polling", spec, { tenant: this.tenantId, user_id: this.config.userId || undefined, by: "runtime" });
   }
   notify(spec, channel = "notify.console") {
-    return this.invoke(channel, spec, { tenant: "local", by: "runtime" });
+    return this.invoke(channel, spec, { tenant: this.tenantId, user_id: this.config.userId || undefined, by: "runtime" });
   }
 }
