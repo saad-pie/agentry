@@ -13,6 +13,24 @@
 
 import { registerTool } from "./server.mjs";
 import { validateOutputContract } from "../handlers/synthesize/validate/output-contract.mjs";
+import { assertToolPermission } from "./authorization.mjs";
+
+async function requestDeps(deps, ctx, toolName) {
+  const principal = ctx?.principal;
+  if (principal) assertToolPermission(principal, toolName);
+  if (typeof deps.forPrincipal === "function") {
+    if (!principal?.tenant_id || !principal?.user_id) throw new Error("authenticated tenant and user principal required");
+    const runtime = await deps.forPrincipal(principal);
+    if (typeof runtime.invoke !== "function") throw new Error("tenant runtime does not expose an invocation boundary");
+    return { scoped: { ...runtime, invoke: (id, input, callContext = {}) => runtime.invoke(id, input, {
+      ...callContext, tenant: principal.tenant_id, user_id: principal.user_id,
+      request_id: principal.request_id, roles: principal.roles, principal,
+    }) }, tenantId: principal.tenant_id };
+  }
+  if (principal?.tenant_id) throw new Error("refusing to use a shared runtime for an authenticated principal; configure TenantRuntimeRegistry");
+  return { scoped: deps, tenantId: "mcp" };
+}
+
 
 export function registerAgentryTools(deps) {
   // ───────── reason ─────────
@@ -29,15 +47,16 @@ export function registerAgentryTools(deps) {
       },
       required: ["failure"],
     },
-  }, async (args, _ctx) => {
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "reason");
     const depth = args.depth || "deep";
     if (depth === "deep") {
       try {
-        const r = await deps.invoke("agentry.reason.deep", args, { tenant: "mcp", by: "mcp.reason" });
+        const r = await scoped.invoke("agentry.reason.deep", args, { tenant: tenantId, by: "mcp.reason" });
         if (r.ok) return { content: [{ type: "text", text: JSON.stringify({ ...r.output, depth_used: "deep" }, null, 2) }] };
       } catch (e) {}
     }
-    const r = await deps.invoke("agentry.reason", args, { tenant: "mcp", by: "mcp.reason.fast" });
+    const r = await scoped.invoke("agentry.reason", args, { tenant: tenantId, by: "mcp.reason.fast" });
     if (!r.ok) return { content: [{ type: "text", text: `reason failed: ${r.error?.code}: ${r.error?.message}` }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify({ ...r.output, depth_used: "fast" }, null, 2) }] };
   });
@@ -54,9 +73,10 @@ export function registerAgentryTools(deps) {
       },
       required: ["intent_or_id"],
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke("agentry.check", args, { tenant: "mcp", by: "mcp.check" });
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "check");
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
+    const r = await scoped.invoke("agentry.check", args, { tenant: tenantId, by: "mcp.check" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ exists: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -74,8 +94,9 @@ export function registerAgentryTools(deps) {
       },
       required: ["query"],
     },
-  }, async (args, _ctx) => {
-    const r = await deps.invoke("agentry.search", args, { tenant: "mcp", by: "mcp.search" });
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "search");
+    const r = await scoped.invoke("agentry.search", args, { tenant: "mcp", by: "mcp.search" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -94,8 +115,9 @@ export function registerAgentryTools(deps) {
       },
       required: ["gap_id", "candidate"],
     },
-  }, async (args, _ctx) => {
-    const r = await deps.invoke("agentry.build_from_candidate", args, { tenant: "mcp", by: "mcp.build" });
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "build");
+    const r = await scoped.invoke("agentry.build_from_candidate", args, { tenant: "mcp", by: "mcp.build" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -127,9 +149,10 @@ export function registerAgentryTools(deps) {
       },
       required: ["plan_spec"],
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke("agentry.build_from_plan", args, { tenant: "mcp", by: "mcp.build_from_plan" });
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "build_from_plan");
+    if (typeof scoped.graph.invalidateCache === "function") deps.graph.invalidateCache();
+    const r = await scoped.invoke("agentry.build_from_plan", args, { tenant: tenantId, by: "mcp.build_from_plan" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }], isError: r.output?.ok === false };
   });
@@ -148,7 +171,7 @@ export function registerAgentryTools(deps) {
     },
   }, async (args, _ctx) => {
     if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke(args.capability_id, args.input || {}, { tenant: "mcp", by: "mcp.invoke" });
+    const r = await scoped.invoke(args.capability_id, args.input || {}, { tenant: tenantId, by: "mcp.invoke" });
     return {
       content: [{ type: "text", text: JSON.stringify({
         ok: r.ok,
@@ -193,7 +216,8 @@ export function registerAgentryTools(deps) {
       },
       required: ["capability_id", "intent", "output", "required_output"],
     },
-  }, async (args) => {
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "recover");
     const strategy = args.strategy || "assess";
     if (!["assess", "local", "improve"].includes(strategy)) {
       return { content: [{ type: "text", text: JSON.stringify({
@@ -202,7 +226,7 @@ export function registerAgentryTools(deps) {
       }) }], isError: true };
     }
     if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const cap = deps.graph.getCapability(args.capability_id);
+    const cap = scoped.graph.getCapability(args.capability_id);
     if (!cap || cap.retired_at) {
       return { content: [{ type: "text", text: JSON.stringify({ ok: false, code: "CAPABILITY_NOT_FOUND", capability_id: args.capability_id }) }], isError: true };
     }
@@ -217,7 +241,7 @@ export function registerAgentryTools(deps) {
     }
 
     const missing = evaluation.failures.map(f => f.path);
-    deps.events.emit("capability.feedback_received", {
+    scoped.events.emit("capability.feedback_received", {
       capability_id: args.capability_id,
       task_id: args.task_id || null,
       conversation_id: args.conversation_id || null,
@@ -268,12 +292,12 @@ export function registerAgentryTools(deps) {
       "Required output contract: " + JSON.stringify(args.required_output),
       "Preserve existing working behaviour while implementing the missing output contract.",
     ].join("\n");
-    const improved = await deps.invoke("agentry.promote", {
+    const improved = await scoped.invoke("agentry.promote", {
       capability_id: args.capability_id,
       model_tier: args.model_tier || "auto",
       output_contract: args.required_output,
       improvement_rubric: rubric,
-    }, { tenant: "mcp", by: "mcp.recover", task_id: args.task_id });
+    }, { tenant: tenantId, by: "mcp.recover", task_id: args.task_id });
     if (!improved.ok || !improved.output?.promoted) {
       return { content: [{ type: "text", text: JSON.stringify({
         ok: false, satisfied: false, action: "improvement_failed",
@@ -296,8 +320,8 @@ export function registerAgentryTools(deps) {
       }, null, 2) }] };
     }
 
-    const retried = await deps.invoke(args.capability_id, args.input, {
-      tenant: "mcp", by: "mcp.recover.retry", task_id: args.task_id,
+    const retried = await scoped.invoke(args.capability_id, args.input, {
+      tenant: tenantId, by: "mcp.recover.retry", task_id: args.task_id,
     });
     if (!retried.ok) {
       return { content: [{ type: "text", text: JSON.stringify({
@@ -330,7 +354,7 @@ export function registerAgentryTools(deps) {
     },
   }, async (args, _ctx) => {
     if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const caps = deps.graph.capabilities();
+    const caps = scoped.graph.capabilities();
     const invokable = [];
     const SKIP = new Set(["agent","edge","capability_gap","watch_instance","proposal","synthesis_attempt","task","message"]);
     for (const c of caps.values()) {
@@ -357,11 +381,11 @@ export function registerAgentryTools(deps) {
     },
   }, async (args, _ctx) => {
     if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
-    const r = await deps.invoke("agentry.trace", {
+    const r = await scoped.invoke("agentry.trace", {
       capability_id: args.capability_id,
       gap_id: args.gap_id,
       limit: Math.min(Number(args.limit) || 1000, 2000),
-    }, { tenant: "mcp", by: "mcp.trace" });
+    }, { tenant: tenantId, by: "mcp.trace" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
