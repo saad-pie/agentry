@@ -26,6 +26,8 @@ export class TenantRuntimeRegistry {
     chmodSync(this.sharedCapabilitiesDir, 0o700);
     const sharedReal = realpathSync(this.sharedCapabilitiesDir);
     if (sharedReal !== this.sharedCapabilitiesDir) throw new Error("shared capability directory cannot resolve through a symbolic link");
+    const sharedRel = relative(this.baseReal, sharedReal);
+    if (!sharedRel || sharedRel.startsWith("..") || isAbsolute(sharedRel)) throw new Error("shared capability directory must remain inside the Agentry data directory");
     this.tenantsRoot = join(this.baseDir, "tenants");
     mkdirSync(this.tenantsRoot, { recursive: true, mode: 0o700 });
     if (lstatSync(this.tenantsRoot).isSymbolicLink()) throw new Error("tenant root cannot be a symbolic link");
