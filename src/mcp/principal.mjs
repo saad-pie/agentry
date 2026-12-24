@@ -15,9 +15,13 @@ export function normalizePrincipal(value) {
   if (!userId || userId.length > 256 || /[\u0000-\u001f\u007f]/.test(userId)) {
     throw new TypeError("principal.user_id must be a non-empty safe string");
   }
-  const roles = Array.isArray(value.roles)
-    ? [...new Set(value.roles.filter(role => typeof role === "string").map(role => role.slice(0, 64)))]
-    : [];
+  const allowedRoles = new Set(["owner", "admin", "member", "service"]);
+  const rawRoles = value.roles === undefined ? [] : value.roles;
+  if (!Array.isArray(rawRoles) || rawRoles.length > 1
+    || rawRoles.some(role => typeof role !== "string" || !allowedRoles.has(role))) {
+    throw new TypeError("principal.roles must contain at most one recognized role");
+  }
+  const roles = [...new Set(rawRoles)];
   const rawServices = value.allowed_services === undefined ? [] : value.allowed_services;
   if (!Array.isArray(rawServices) || rawServices.length > MAX_ALLOWED_SERVICES
     || rawServices.some(service => typeof service !== "string"
