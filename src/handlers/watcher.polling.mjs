@@ -2,9 +2,21 @@
 import { invoke } from "../invoke.mjs";
 import { link, RELATIONS } from "../graph/edges.mjs";
 
-const watches = new Map();
-export function getWatches() { return watches; }
-export function clearWatches() { watches.clear(); }
+const watchesByGraph = new WeakMap();
+const fallbackWatches = new Map();
+
+function watchesFor(graph) {
+  if (!graph || (typeof graph !== "object" && typeof graph !== "function")) return fallbackWatches;
+  let watches = watchesByGraph.get(graph);
+  if (!watches) {
+    watches = new Map();
+    watchesByGraph.set(graph, watches);
+  }
+  return watches;
+}
+
+export function getWatches(graph) { return watchesFor(graph); }
+export function clearWatches(graph) { watchesFor(graph).clear(); }
 
 const REASON_SEP = "::";
 
@@ -41,7 +53,7 @@ export default async function watcherPolling(input, ctx) {
   };
 
   ctx.graph.putCapability({ ...watch, invoked_via: null, accepts: null, produces: null });
-  watches.set(id, watch);
+  watchesFor(ctx.graph).set(id, watch);
 
   ctx.events.emit("watch.created", {
     watch_id: id, source, on_new, interval_ms, reason: watch.reason,
@@ -51,9 +63,9 @@ export default async function watcherPolling(input, ctx) {
   return { output: { watch_id: id, state: watch } };
 }
 
-export function dueWatches(now = Date.now()) {
+export function dueWatches(now = Date.now(), graph) {
   const due = [];
-  for (const w of watches.values()) {
+  for (const w of watchesFor(graph).values()) {
     const last = w.last_poll_at || 0;
     if (now - last >= w.interval_ms) due.push(w);
   }
