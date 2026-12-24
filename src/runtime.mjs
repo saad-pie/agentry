@@ -153,7 +153,7 @@ export class Runtime {
 
     return {
       capabilities: this.graph.capabilities().size,
-      watches: watcher.getWatches().size,
+      watches: watcher.getWatches(this.graph).size,
       seeded: seedResult,
     };
   }
