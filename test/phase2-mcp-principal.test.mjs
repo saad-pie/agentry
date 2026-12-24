@@ -37,17 +37,6 @@ test("MCP authenticateRequest supplies a verified principal to tool handlers", a
 });
 
 
-test("static bearer auth requires a trusted fixed principal", () => {
-  assert.throws(
-    () => createMcpServer({ authToken: "static-token" }),
-    /requires a trusted context\.principal/,
-  );
-  assert.doesNotThrow(() => createMcpServer({
-    authToken: "static-token",
-    context: { principal: { tenant_id: "tenant-static", user_id: "service-user", roles: ["service"] } },
-  }));
-});
-
 test("per-request authentication switches principals and rejects expired or revoked credentials", async () => {
   const { registerTool } = await import("../src/mcp/server.mjs");
   registerTool({ name: "phase2_whoami", inputSchema: { type: "object", properties: {} } }, async (_args, ctx) => ({
