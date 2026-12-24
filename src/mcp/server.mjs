@@ -257,7 +257,7 @@ export function createMcpServer({ context = {}, authenticateRequest, requireAuth
         }
 
         try {
-          const result = await handleRpc(method, params, context);
+          const result = await handleRpc(method, params, requestContext, requireAuthenticatedPrincipal, perRequestAuthenticated);
           if (result !== null) responses.push(rpcResult(id, result));
         } catch (e) {
           responses.push(rpcError(id, e.code ?? -32603, e.message ?? "internal error"));
