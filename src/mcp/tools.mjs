@@ -226,7 +226,7 @@ export function registerAgentryTools(deps) {
         message: "strategy must be assess, local, or improve.",
       }) }], isError: true };
     }
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const cap = scoped.graph.getCapability(args.capability_id);
     if (!cap || cap.retired_at) {
       return { content: [{ type: "text", text: JSON.stringify({ ok: false, code: "CAPABILITY_NOT_FOUND", capability_id: args.capability_id }) }], isError: true };
