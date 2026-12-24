@@ -230,6 +230,6 @@ export class Runtime {
     return this.invoke("watcher.polling", spec, { tenant: this.tenantId, user_id: this.config.userId || undefined, by: "runtime" });
   }
   notify(spec, channel = "notify.console") {
-    return this.invoke(channel, spec, { tenant: "local", by: "runtime" });
+    return this.invoke(channel, spec, { tenant: this.tenantId, user_id: this.config.userId || undefined, by: "runtime" });
   }
 }
