@@ -148,7 +148,7 @@ export class Runtime {
 
     this.events.emit("runtime.boot.completed", {
       capabilities: this.graph.capabilities().size,
-      watches: watcher.getWatches().size,
+      watches: watcher.getWatches(this.graph).size,
     });
 
     return {
