@@ -41,7 +41,7 @@ function decodeSegment(segment) {
 
 function safeString(value, max = 256) {
   return typeof value === "string" && value.length > 0 && value.length <= max
-    && value.trim() === value && !/[\\u0000-\\u001f\\u007f]/.test(value);
+    && value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
 function validateClaims(claims, nowSeconds) {
@@ -88,7 +88,7 @@ export function createDshMcpAuthenticator(secretText, {
     const authorization = req?.headers?.authorization;
     if (typeof authorization !== "string" || !authorization.startsWith("Bearer ")) throw unauthorized();
     const token = authorization.slice(7);
-    if (!token || token.length > 4096 || /\\s/.test(token)) throw unauthorized();
+    if (!token || token.length > 4096 || /\s/.test(token)) throw unauthorized();
     const parts = token.split(".");
     if (parts.length !== 3 || parts.some(part => !part)) throw unauthorized();
 
