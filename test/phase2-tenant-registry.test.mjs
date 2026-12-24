@@ -48,3 +48,38 @@ test("tenant runtime registry rejects empty and control-character tenant identif
     rmSync(baseDir, { recursive: true, force: true });
   }
 });
+
+
+test("tenant runtime registry isolates users within the same tenant", async () => {
+  const baseDir = mkdtempSync(join(tmpdir(), "agentry-user-runtimes-"));
+  const created = [];
+  const registry = new TenantRuntimeRegistry({
+    baseDir,
+    startRuntime: false,
+    runtimeFactory: config => {
+      const runtime = {
+        config,
+        deps: { graph: { dir: config.dir }, events: {}, config },
+        async boot() { created.push(config.dir); },
+        start() {},
+        stop() {},
+        invoke: async () => ({ ok: true }),
+      };
+      return runtime;
+    },
+  });
+  try {
+    const alice = await registry.forPrincipal({ tenant_id: "tenant-a", user_id: "alice", roles: ["member"] });
+    const aliceAgain = await registry.forPrincipal({ tenant_id: "tenant-a", user_id: "alice", roles: ["member"] });
+    const bob = await registry.forPrincipal({ tenant_id: "tenant-a", user_id: "bob", roles: ["member"] });
+    assert.equal(alice.graph.dir, aliceAgain.graph.dir);
+    assert.notEqual(alice.graph.dir, bob.graph.dir);
+    assert.equal(created.length, 2);
+    assert.equal(alice.config.tenantId, "tenant-a");
+    assert.equal(alice.config.userId, "alice");
+    assert.equal(bob.config.userId, "bob");
+  } finally {
+    registry.close();
+    rmSync(baseDir, { recursive: true, force: true });
+  }
+});
