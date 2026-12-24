@@ -1,5 +1,6 @@
 // Central role and service policy for MCP and the capability invocation boundary.
 // Roles and service grants are supplied only by a trusted identity resolver.
+import { errors } from "../errors.mjs";
 const READ_TOOLS = new Set(["reason", "check", "search", "status", "trace"]);
 
 function roleSet(principal) {
@@ -7,9 +8,7 @@ function roleSet(principal) {
 }
 
 function forbidden(message) {
-  const error = new Error(message);
-  error.code = "FORBIDDEN";
-  return error;
+  return errors.forbidden("mcp", message);
 }
 
 export function canUseTool(principal, toolName) {
