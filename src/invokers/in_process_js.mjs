@@ -7,22 +7,16 @@
 // (HTTP, MCP, browser, shell) ultimately either calls out to another process
 // or delegates here. This is the floor.
 
-import { pathToFileURL, fileURLToPath } from "node:url";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { realpathSync, statSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { errors } from "../errors.mjs";
 import { registerInvoker } from "../invoke.mjs";
+import { assertTrustedHandlerPath } from "../runtime/handler_trust.mjs";
 
 /**
  * A handler is: async (input, ctx) → { output, cost? } | throws
  * The ctx has { config, graph, events, invoke, task_id, tenant, capability }.
  */
 const HANDLERS = new Map();
-const BUILTIN_HANDLERS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../handlers");
-function isWithinPath(root, candidate) {
-  const rel = relative(resolve(root), resolve(candidate));
-  return rel !== "" && rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
-}
 
 export function registerHandler(id, fn) {
   if (typeof fn !== "function") throw errors.internal(`handler ${id} must be a function`);
@@ -39,20 +33,7 @@ export function listHandlers() {
  * we load it and register its handler under the capability's id.
  */
 export async function loadHandlerFromFile(id, filePath) {
-  let abs;
-  try {
-    const trustedRoot = realpathSync(BUILTIN_HANDLERS_DIR);
-    abs = realpathSync(resolve(filePath));
-    if (!statSync(abs).isFile() || !isWithinPath(trustedRoot, abs)) {
-      throw new Error("handler path is outside the built-in handler tree");
-    }
-  } catch {
-    throw errors.forbidden(
-      id,
-      "dynamic handler execution is disabled until an OS/container sandbox provider is integrated",
-      { reason: "sandbox_required" },
-    );
-  }
+  const abs = assertTrustedHandlerPath(id, filePath);
   const mod = await import(pathToFileURL(abs).href + `?v=${Date.now()}`);
   const fn = mod.default || mod.handler;
   if (typeof fn !== "function") {

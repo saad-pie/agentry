@@ -20,10 +20,10 @@
 // v0.15.25 — composition pre-check.
 
 import { pathToFileURL } from "node:url";
-import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { recordComposedDepGap } from "./agentry.capability_gap.mjs";
 import { validateOutputContract } from "./synthesize/validate/output-contract.mjs";
+import { assertTrustedHandlerPath } from "../runtime/handler_trust.mjs";
 
 export default async function agentryTrial(input, ctx) {
   const { capability_id, handler_path, seed_path, session } = input || {};
@@ -36,6 +36,20 @@ export default async function agentryTrial(input, ctx) {
   const trialSession = session || `trial_${capability_id.replace(/[^a-z0-9_.-]/gi, "_")}_${Date.now().toString(36)}`;
 
   events.emit("trial.started", { capability_id, handler_path, session: trialSession });
+
+  // A trial must never import generated code in the MCP process. Until a
+  // verified OS/container sandbox exists, only trusted built-in handlers
+  // beneath src/handlers may be imported.
+  let trustedHandlerPath;
+  try {
+    trustedHandlerPath = assertTrustedHandlerPath(capability_id, handler_path);
+  } catch (error) {
+    events.emit("trial.sandbox_required", { capability_id, handler_path, code: error?.code || "FORBIDDEN", reason: error?.meta?.reason || "sandbox_required" });
+    return {
+      output: { ok: false, phase: "sandbox_required", reason: "sandbox_required", error: error.message, session: trialSession, handler_path },
+      cost: { time_ms: Date.now() - started },
+    };
+  }
 
   // ── 1. Trial node (needed for prepareSession to read `requires`) ──
   let seedSpec = null;
@@ -166,8 +180,7 @@ export default async function agentryTrial(input, ctx) {
   // ── 3. Import ──
   let mod;
   try {
-    const abs = resolve(handler_path);
-    mod = await import(pathToFileURL(abs).href + `?trial=${Date.now()}`);
+    mod = await import(pathToFileURL(trustedHandlerPath).href + `?trial=${Date.now()}`);
   } catch (e) {
     events.emit("trial.import_failed", { capability_id, handler_path, error: e.message });
     _retire(ctx, capability_id, `trial import: ${e.message}`);
