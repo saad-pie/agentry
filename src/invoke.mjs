@@ -6,6 +6,32 @@
 
 import { errors, ok, fail } from "./errors.mjs";
 import { recordRun } from "./graph/runs.mjs";
+import { assertCapabilityPermission } from "./mcp/authorization.mjs";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const BUILTIN_HANDLERS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "handlers");
+function isWithinPath(root, candidate) {
+  if (typeof root !== "string" || !root || typeof candidate !== "string" || !candidate) return false;
+  const rel = relative(resolve(root), resolve(candidate));
+  return rel !== "" && rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
+}
+function requiresGeneratedHandlerSandbox(capability) {
+  if (capability.shared === true || capability.source === "shared:promoted") return true;
+  if (typeof capability.source === "string"
+    && (capability.source === "generated"
+      || capability.source.startsWith("synthesized")
+      || capability.source.startsWith("dsh_synth"))) return true;
+  if (typeof capability.handler_file === "string" && capability.handler_file.length > 0) {
+    try {
+      const trustedRoot = realpathSync(BUILTIN_HANDLERS_DIR);
+      const handlerPath = realpathSync(capability.handler_file);
+      return !statSync(handlerPath).isFile() || !isWithinPath(trustedRoot, handlerPath);
+    } catch { return true; }
+  }
+  return false;
+}
 
 /**
  * The Invoker registry. An invoker is a function:
@@ -42,12 +68,30 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
   const { graph, events } = deps;
   const startedAt = Date.now();
 
+  try {
+    assertCapabilityPermission(capabilityId, context);
+  } catch (err) {
+    events.emit("invoke.denied", { capability_id: capabilityId, code: err.code || "FORBIDDEN", tenant: context.tenant ?? null, user_id: context.user_id ?? null });
+    return { ...fail(err), ms: Date.now() - startedAt };
+  }
+
   // 1. Resolve the capability
   const cap = graph.getCapability(capabilityId);
   if (!cap) {
     const err = errors.invalidCapability(capabilityId);
     events.emit("invoke.failed", { capability_id: capabilityId, code: err.code, task_id: context.task_id });
     await observeGap(deps, { capabilityId, error: err, context });
+    return { ...fail(err), ms: Date.now() - startedAt };
+  }
+
+  if (requiresGeneratedHandlerSandbox(cap)) {
+    const err = errors.forbidden(capabilityId, "generated handler execution is disabled until an OS/container sandbox provider is integrated", { reason: "sandbox_required" });
+    events.emit("invoke.denied", { capability_id: capabilityId, code: err.code, reason: "sandbox_required", tenant: context.tenant ?? null, user_id: context.user_id ?? null });
+    return { ...fail(err), ms: Date.now() - startedAt };
+  }
+  if (cap.trial === true) {
+    const err = errors.invalidSpec(capabilityId, "capability is quarantined while its trial is in progress");
+    events.emit("invoke.trial_quarantined", { capability_id: capabilityId, task_id: context.task_id ?? null });
     return { ...fail(err), ms: Date.now() - startedAt };
   }
 
@@ -71,6 +115,9 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     invoker: cap.invoked_via,
     task_id: context.task_id ?? null,
     tenant: context.tenant ?? null,
+    user_id: context.user_id ?? null,
+    request_id: context.request_id ?? null,
+    roles: Array.isArray(context.roles) ? context.roles : [],
     input_keys: input && typeof input === "object" ? Object.keys(input) : [],
   });
 
@@ -86,7 +133,13 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       // invoke other capabilities through the same boundary.
       invoke: (otherCapId, otherInput, otherCtx = {}) =>
         invoke(deps, otherCapId, otherInput, {
+          ...context,
           ...otherCtx,
+          tenant: context.tenant ?? otherCtx.tenant,
+          user_id: context.principal ? context.user_id : (context.user_id ?? otherCtx.user_id),
+          request_id: context.principal ? context.request_id : (context.request_id ?? otherCtx.request_id),
+          roles: context.principal ? context.roles : (context.roles ?? otherCtx.roles),
+          principal: context.principal ?? otherCtx.principal ?? null,
           task_id: otherCtx.task_id ?? context.task_id,
         }),
     });
@@ -119,6 +172,9 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
       capability_id: capabilityId,
       session_id: inputSession,
       tenant: context.tenant || null,
+      user_id: context.user_id || null,
+      request_id: context.request_id || null,
+      roles: Array.isArray(context.roles) ? context.roles : [],
       by: context.by || null,
       task_id: context.task_id || null,
       ok: result.ok,
@@ -133,7 +189,7 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
 
   // v0.60.0-phase2.1 — mark ephemeral on first success AND fire promote
   // immediately (fire-and-forget). Runtime tick stays as backstop.
-  if (result.ok && cap.tier === "ephemeral" && !cap.first_succeeded_at) {
+  if (!context.principal && result.ok && cap.tier === "ephemeral" && !cap.first_succeeded_at) {
     try {
       graph.putCapability({ id: capabilityId, first_succeeded_at: Date.now() });
       const _deps = deps;
@@ -153,6 +209,9 @@ export async function invoke(deps, capabilityId, input = {}, context = {}) {
     capability_id: capabilityId,
     invoker: cap.invoked_via,
     task_id: context.task_id ?? null,
+    tenant: context.tenant ?? null,
+    user_id: context.user_id ?? null,
+    request_id: context.request_id ?? null,
     code: result.ok ? null : result.error.code,
     ms,
   });

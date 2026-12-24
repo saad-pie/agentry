@@ -18,6 +18,8 @@
 
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
+import { normalizePrincipal } from "./principal.mjs";
+import { createDshMcpAuthenticator } from "./dsh_auth.mjs";
 
 const DEFAULT_PORT = 7863;
 const DEFAULT_HOST = "127.0.0.1";
@@ -79,7 +81,7 @@ function json(res, status, body, extraHeaders = {}) {
 }
 
 // ---------- request handlers ----------
-async function handleRpc(method, params, ctx) {
+async function handleRpc(method, params, ctx, requireAuthenticatedPrincipal = false, perRequestAuthenticated = false) {
   switch (method) {
     case "initialize": {
       return {
@@ -113,6 +115,11 @@ async function handleRpc(method, params, ctx) {
     }
 
     case "tools/call": {
+      if (requireAuthenticatedPrincipal && (!perRequestAuthenticated || !ctx?.principal)) {
+        const error = new Error("authenticated principal required for MCP tool execution");
+        error.code = -32001;
+        throw error;
+      }
       const { name, arguments: args = {} } = params || {};
       const entry = TOOLS.get(name);
       if (!entry) {
@@ -154,7 +161,7 @@ async function handleRpc(method, params, ctx) {
 }
 
 // ---------- HTTP server ----------
-export function createMcpServer({ context = {} } = {}) {
+export function createMcpServer({ context = {}, authenticateRequest, requireAuthenticatedPrincipal = false } = {}) {
   const sessions = new Set();
 
   const server = createServer(async (req, res) => {
@@ -213,6 +220,19 @@ export function createMcpServer({ context = {} } = {}) {
 
     // JSON-RPC POST
     if (req.method === "POST") {
+      let requestContext = context;
+      let perRequestAuthenticated = false;
+      if (typeof authenticateRequest === "function") {
+        try {
+          const principal = normalizePrincipal(await authenticateRequest(req));
+          requestContext = { ...context, principal };
+          perRequestAuthenticated = true;
+        } catch {
+          return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+        }
+      } else if (requireAuthenticatedPrincipal) {
+        return json(res, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+      }
       const body = await readBody(req);
       let parsed;
       try {
@@ -232,12 +252,12 @@ export function createMcpServer({ context = {} } = {}) {
 
         // Notifications (no id) — handle, don't respond
         if (id === undefined || id === null) {
-          try { await handleRpc(method, params, context); } catch { /* ignore */ }
+          try { await handleRpc(method, params, requestContext, requireAuthenticatedPrincipal, perRequestAuthenticated); } catch { /* ignore */ }
           continue;
         }
 
         try {
-          const result = await handleRpc(method, params, context);
+          const result = await handleRpc(method, params, requestContext, requireAuthenticatedPrincipal, perRequestAuthenticated);
           if (result !== null) responses.push(rpcResult(id, result));
         } catch (e) {
           responses.push(rpcError(id, e.code ?? -32603, e.message ?? "internal error"));
@@ -266,10 +286,17 @@ export function createMcpServer({ context = {} } = {}) {
  * Start the MCP server. Returns a promise resolved once listening.
  * Registers tools via registerTool() BEFORE calling this.
  */
-export function startMcpServer({ port, host, context } = {}) {
+export function startMcpServer({ port, host, context, authenticateRequest, requireAuthenticatedPrincipal } = {}) {
   const p = Number(port || process.env.AGENTRY_MCP_PORT || DEFAULT_PORT);
   const h = host || process.env.AGENTRY_MCP_HOST || DEFAULT_HOST;
-  const server = createMcpServer({ context });
+  const dshAuthEnabled = process.env.AGENTRY_MCP_DSH_AUTH === "1";
+  const requestAuthenticator = authenticateRequest || (dshAuthEnabled
+    ? createDshMcpAuthenticator(process.env.AGENTRY_AUTH_BRIDGE_KEY || "")
+    : undefined);
+  const requirePrincipal = requireAuthenticatedPrincipal === true
+    || process.env.AGENTRY_MCP_REQUIRE_PRINCIPAL === "1"
+    || dshAuthEnabled;
+  const server = createMcpServer({ context, authenticateRequest: requestAuthenticator, requireAuthenticatedPrincipal: requirePrincipal });
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
