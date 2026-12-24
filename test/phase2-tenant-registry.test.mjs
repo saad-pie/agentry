@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TenantRuntimeRegistry } from "../src/runtime/tenant_registry.mjs";
+import * as watcher from "../src/handlers/watcher.polling.mjs";
 
 test("tenant runtime registry creates isolated data roots and reuses each tenant runtime", async () => {
   const baseDir = mkdtempSync(join(tmpdir(), "agentry-tenants-"));
@@ -82,4 +83,16 @@ test("tenant runtime registry isolates users within the same tenant", async () =
     registry.close();
     rmSync(baseDir, { recursive: true, force: true });
   }
+});
+
+test("watcher state is isolated by runtime graph", () => {
+  const graphA = {};
+  const graphB = {};
+  watcher.clearWatches(graphA);
+  watcher.clearWatches(graphB);
+  watcher.getWatches(graphA).set("watch-a", { id: "watch-a" });
+  assert.equal(watcher.getWatches(graphA).size, 1);
+  assert.equal(watcher.getWatches(graphB).size, 0);
+  watcher.clearWatches(graphA);
+  watcher.clearWatches(graphB);
 });
