@@ -38,7 +38,7 @@ export class TenantRuntimeRegistry {
   }
 
   _tenantDir(tenantId) {
-    if (typeof tenantId !== "string" || !tenantId.trim() || tenantId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(tenantId)) {
+    if (typeof tenantId !== "string" || !tenantId.trim() || tenantId.length > 256 || /[\u0000-\u001f\u007f]/.test(tenantId)) {
       const error = new Error("authenticated tenant_id must be a non-empty string of at most 256 characters");
       error.code = "INVALID_TENANT";
       throw error;
@@ -48,7 +48,7 @@ export class TenantRuntimeRegistry {
   }
 
   _userDir(tenantId, userId) {
-    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId)) {
+    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\u0000-\u001f\u007f]/.test(userId)) {
       const error = new Error("authenticated user_id must be a non-empty string of at most 256 characters");
       error.code = "INVALID_USER";
       throw error;
@@ -86,7 +86,7 @@ export class TenantRuntimeRegistry {
   async get(tenantId, userId = null) {
     if (this.closed) throw new Error("tenant runtime registry is closed");
     this._tenantDir(tenantId);
-    if (userId !== null && (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId))) {
+    if (userId !== null && (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\u0000-\u001f\u007f]/.test(userId))) {
       const error = new Error("authenticated user_id must be a non-empty string of at most 256 characters");
       error.code = "INVALID_USER";
       throw error;
@@ -150,7 +150,7 @@ export class TenantRuntimeRegistry {
       error.code = "INVALID_TENANT";
       throw error;
     }
-    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(userId)) {
+    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 || /[\u0000-\u001f\u007f]/.test(userId)) {
       const error = new Error("authenticated principal requires a valid non-empty user_id");
       error.code = "INVALID_USER";
       throw error;
