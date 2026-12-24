@@ -96,7 +96,7 @@ export function registerAgentryTools(deps) {
     },
   }, async (args, ctx) => {
     const { scoped, tenantId } = await requestDeps(deps, ctx, "search");
-    const r = await scoped.invoke("agentry.search", args, { tenant: "mcp", by: "mcp.search" });
+    const r = await scoped.invoke("agentry.search", args, { tenant: tenantId, by: "mcp.search" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -117,7 +117,7 @@ export function registerAgentryTools(deps) {
     },
   }, async (args, ctx) => {
     const { scoped, tenantId } = await requestDeps(deps, ctx, "build");
-    const r = await scoped.invoke("agentry.build_from_candidate", args, { tenant: "mcp", by: "mcp.build" });
+    const r = await scoped.invoke("agentry.build_from_candidate", args, { tenant: tenantId, by: "mcp.build" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }] };
   });
@@ -151,7 +151,7 @@ export function registerAgentryTools(deps) {
     },
   }, async (args, ctx) => {
     const { scoped, tenantId } = await requestDeps(deps, ctx, "build_from_plan");
-    if (typeof scoped.graph.invalidateCache === "function") deps.graph.invalidateCache();
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const r = await scoped.invoke("agentry.build_from_plan", args, { tenant: tenantId, by: "mcp.build_from_plan" });
     if (!r.ok) return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: r.error?.code, message: r.error?.message } }, null, 2) }], isError: true };
     return { content: [{ type: "text", text: JSON.stringify(r.output, null, 2) }], isError: r.output?.ok === false };
@@ -169,8 +169,9 @@ export function registerAgentryTools(deps) {
       },
       required: ["capability_id"],
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "invoke");
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const r = await scoped.invoke(args.capability_id, args.input || {}, { tenant: tenantId, by: "mcp.invoke" });
     return {
       content: [{ type: "text", text: JSON.stringify({
@@ -352,8 +353,9 @@ export function registerAgentryTools(deps) {
         verbose: { type: "boolean", description: "Default true. Include per-capability list." },
       },
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
+  }, async (args, ctx) => {
+    const { scoped } = await requestDeps(deps, ctx, "status");
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const caps = scoped.graph.capabilities();
     const invokable = [];
     const SKIP = new Set(["agent","edge","capability_gap","watch_instance","proposal","synthesis_attempt","task","message"]);
@@ -379,8 +381,9 @@ export function registerAgentryTools(deps) {
         limit: { type: "number", description: "Default 1000." },
       },
     },
-  }, async (args, _ctx) => {
-    if (typeof deps.graph.invalidateCache === "function") deps.graph.invalidateCache();
+  }, async (args, ctx) => {
+    const { scoped, tenantId } = await requestDeps(deps, ctx, "trace");
+    if (typeof scoped.graph.invalidateCache === "function") scoped.graph.invalidateCache();
     const r = await scoped.invoke("agentry.trace", {
       capability_id: args.capability_id,
       gap_id: args.gap_id,
