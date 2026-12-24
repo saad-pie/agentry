@@ -13,7 +13,13 @@ export class TenantRuntimeRegistry {
     this.pending = new Map();
     this.closed = false;
     mkdirSync(this.baseDir, { recursive: true, mode: 0o700 });
+    const baseStat = lstatSync(this.baseDir);
+    if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) throw new Error("Agentry data directory must be a private real directory");
+    chmodSync(this.baseDir, 0o700);
+    const securedBaseStat = lstatSync(this.baseDir);
+    if (securedBaseStat.isSymbolicLink() || !securedBaseStat.isDirectory() || (securedBaseStat.mode & 0o077) !== 0) throw new Error("Agentry data directory permissions could not be secured");
     this.baseReal = realpathSync(this.baseDir);
+    if (this.baseReal !== this.baseDir) throw new Error("Agentry data directory cannot resolve through a symbolic link");
     this.sharedCapabilitiesDir = resolve(sharedCapabilitiesDir || join(this.baseDir, "shared-capabilities"));
     mkdirSync(this.sharedCapabilitiesDir, { recursive: true, mode: 0o700 });
     if (lstatSync(this.sharedCapabilitiesDir).isSymbolicLink()) throw new Error("shared capability directory cannot be a symbolic link");
