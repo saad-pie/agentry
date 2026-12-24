@@ -28,5 +28,7 @@ jobs:
         run: npm ci
       - name: Check JavaScript syntax
         run: npm run lint
+      - name: Check diagnostic shell syntax
+        run: bash -n scripts/diagnostics/discovery-smoke.sh
       - name: Run regression tests
         run: npm test
