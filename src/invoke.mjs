@@ -7,16 +7,8 @@
 import { errors, ok, fail } from "./errors.mjs";
 import { recordRun } from "./graph/runs.mjs";
 import { assertCapabilityPermission } from "./mcp/authorization.mjs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { realpathSync, statSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { assertTrustedHandlerPath } from "./runtime/handler_trust.mjs";
 
-const BUILTIN_HANDLERS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "handlers");
-function isWithinPath(root, candidate) {
-  if (typeof root !== "string" || !root || typeof candidate !== "string" || !candidate) return false;
-  const rel = relative(resolve(root), resolve(candidate));
-  return rel !== "" && rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
-}
 function requiresGeneratedHandlerSandbox(capability) {
   if (capability.shared === true || capability.source === "shared:promoted") return true;
   if (typeof capability.source === "string"
@@ -24,11 +16,8 @@ function requiresGeneratedHandlerSandbox(capability) {
       || capability.source.startsWith("synthesized")
       || capability.source.startsWith("dsh_synth"))) return true;
   if (typeof capability.handler_file === "string" && capability.handler_file.length > 0) {
-    try {
-      const trustedRoot = realpathSync(BUILTIN_HANDLERS_DIR);
-      const handlerPath = realpathSync(capability.handler_file);
-      return !statSync(handlerPath).isFile() || !isWithinPath(trustedRoot, handlerPath);
-    } catch { return true; }
+    try { assertTrustedHandlerPath(capability.id, capability.handler_file); return false; }
+    catch { return true; }
   }
   return false;
 }
