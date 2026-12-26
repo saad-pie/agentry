@@ -77,3 +77,23 @@ The current Hugging Face Space blocks the unprivileged user namespaces required 
 6. Verify two different Firebase UIDs receive different workspaces, sessions and agent IDs and cannot access each other's resources.
 7. Verify status is only visible to the authenticated owner.
 8. Keep OpenBot disabled until a supported sandbox and optional per-user integration are available.
+
+## Verification update (2026-12-26)
+
+### Additional fixes
+
+- DSH main `5e036a3ac9d16b675c6c659025605361e18cc036`: corrected an over-escaped Firebase UID validator that rejected valid UIDs containing digits. Added regression coverage for numeric UIDs and control-character rejection.
+- DSH Dockerfile now syntax-checks `agent-enrollment.mjs` and runs the two enrollment test files during the image build.
+- Site main `a24a1d6290a588501dc00b826cf84a2f17047ced`: the Cloudflare proxy now preserves the canonical Agentry Site Origin for the persistent-agent enrollment and status routes. Added tests for both routes and hostile-origin rejection.
+
+### Verification evidence and remaining blockers
+
+- The latest Site commit has a successful Cloudflare Workers Builds status. The configured Worker build command is `npm test`, followed by `npx wrangler deploy`; therefore the Worker test command and deployment build completed successfully for that commit.
+- A targeted validator probe confirms that a numeric Firebase UID is accepted and a control-character UID is rejected. This is not a substitute for executing the DSH Node test suite.
+- The DSH entrypoint shell and Agentry runtime status tools currently fail internally. The DSH enrollment tests have therefore not been executed in the live DSH environment.
+- The public Hugging Face Space still reports Build error. Its displayed failing Docker command does not include the newer enrollment module check or enrollment test command present in GitLab DSH main. The Space is therefore not verified as running the latest DSH main revision.
+- GitLab project metadata records the Hugging Face Space as the DSH repository's import source; this alone does not establish an active GitLab-to-Hugging-Face push deployment. No available connector action exposes the Space's current source SHA or controls its deployment.
+- Firebase Hosting deployment and the latest frontend mirror/deployment remain unverified.
+- No real-user step-up, activation, restart-persistence, or two-user isolation test has been completed.
+
+**Completion status:** implementation fixes are committed; Site Worker build/test/deploy status is successful; DSH runtime deployment and end-to-end acceptance remain blocked and must not be reported as complete.
