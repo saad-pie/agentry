@@ -65,5 +65,8 @@ Success means a functioning, tested, reusable team—not merely a generated desc
 - Replacing working Agentry or DSH foundations.
 - Exposing the entire internal ecosystem to ordinary users.
 
+## Long-term mission and creator economy
+See [AGENTRY-MISSION-AND-ECONOMY.md](AGENTRY-MISSION-AND-ECONOMY.md) for the founder's free-first ambition: multimodal creation for everyone, inspectable end-to-end workflows, micro-jobs and creator earning opportunities, and optional paid usage only beyond the sustainable free baseline. This is a long-term direction, not a claim that these capabilities are already implemented.
+
 ## Living-document policy
 Capture new ideas in [AGENTRY-VISION-REGISTRY.md](AGENTRY-VISION-REGISTRY.md), update contracts in [AGENTRY-ARCHITECTURE.md](AGENTRY-ARCHITECTURE.md), and change delivery order in [AGENTRY-ROADMAP.md](AGENTRY-ROADMAP.md). A design document is never proof of implementation.
