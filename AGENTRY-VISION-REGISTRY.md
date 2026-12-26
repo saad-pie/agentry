@@ -85,3 +85,12 @@ Preserve the user's original wording when practical. Keep interpretation separat
 - Mark deferred/rejected ideas rather than silently deleting them.
 - Promote ideas to planned only when scope, dependencies, and acceptance criteria are clear.
 - Update architecture and roadmap when a decision materially changes the design.
+
+
+### DEC-007 — Free-first multimodal creation and creator economy
+- **Decision:** Preserve the long-term ambition of a genuinely free-by-default, multimodal AI creation platform that helps people create useful products and earn from them.
+- **Meaning:** Agentry should coordinate models and specialist agents with vision, hearing/audio understanding, voice, real-time interaction, and authorised tool/device action. It should support end-to-end creation (including games, animation, music, video, film, and software), inspect and iteratively improve its outputs, and create legitimate earning pathways through creator products and paid micro-jobs for useful contributions.
+- **Economic principle:** Core useful access should be free wherever sustainably possible. Optional charges apply only when users need resources or capabilities beyond the sustainable free baseline. No guaranteed earnings or misleading free claims.
+- **Status:** Accepted as long-term product ambition; not a claim of current implementation.
+- **Date:** 2026-12-26.
+- **Canonical detail:** [AGENTRY-MISSION-AND-ECONOMY.md](AGENTRY-MISSION-AND-ECONOMY.md).
