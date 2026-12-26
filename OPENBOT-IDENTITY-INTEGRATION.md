@@ -1,35 +1,23 @@
 # OpenBot Identity Integration — Final Decision
 
-**Status:** Approved architecture decision; implementation pending  
+**Status:** Product decision final; technical federation adapter not yet implemented  
 **Date:** 2026-12-26  
-**Applies to:** Every Agentry user, not one bootstrap account
+**Applies to:** Every Agentry user
 
-## Decision
+## Product decision
 
-Agentry is the sole user-facing identity authority. A person signs in to Agentry once. Enabling the optional advanced-agent feature set requires a one-time step-up verification through the user's existing Agentry authentication provider. It must not require a separate OpenBot account, a second email-code flow, or account linking by matching email addresses.
+Agentry is the sole user-facing identity authority. A person signs in to Agentry once. Enabling optional advanced-agent features requires a step-up verification through the user's existing Agentry authentication provider. It must not require a separate OpenBot account or a second email-code sign-in.
 
-OpenBot is an optional capability provider managed by Agentry. It is not a second identity system users must manage.
-
-## Identity flow
-
-1. The user authenticates through the existing Agentry Firebase Authentication sign-in (Google or email/password).
-2. The user chooses **Enable advanced agent features** in Agentry.
-3. Agentry requests recent-authentication verification using the same Firebase provider already used by that account. The verification is a step-up check, not a new account-registration flow.
-4. Agentry's backend validates the Firebase identity and recent-authentication timestamp.
-5. Agentry's identity broker acts as an OpenID Connect (OIDC) issuer for OpenBot. It uses an authorization-code flow with PKCE, exact redirect-URI allowlisting, state and nonce validation, short-lived single-use codes, signed ID tokens, and published JWKS/discovery metadata.
-6. OpenBot authenticates the user through that OIDC provider. The stable OIDC subject is the Firebase UID, never the email address.
-7. Agentry provisions or retrieves the user's DSH/OpenBot integration and grants only the resources owned by that principal.
-
-OpenBot documents support for a platform OIDC identity provider. This is the intended federation point; Firebase ID tokens must not be sent to OpenBot as though OpenBot already trusted Firebase directly.
+OpenBot is an optional capability provider managed by Agentry, not a second identity system users should manage.
 
 ## User experience
 
-- Existing Agentry sign-in remains unchanged.
-- Basic Agentry features remain available without enabling OpenBot.
-- The first activation of advanced agent features asks the user to verify their identity again through their existing sign-in provider.
-- Once enabled, the user returns to Agentry without repeated OpenBot sign-in prompts.
-- Reverification may be requested again when the session is stale or a security-sensitive change requires it.
-- The activation screen explains which capabilities are being enabled and what data/resources they can access.
+1. The user signs in to Agentry through the existing Firebase Authentication provider (Google or email/password).
+2. The user selects **Enable advanced agent features**.
+3. Agentry requests recent-authentication verification using that same Firebase provider.
+4. Agentry verifies the fresh Firebase identity on the server.
+5. Agentry and the OpenBot integration provision the user's isolated DSH/OpenBot environment.
+6. The user returns to Agentry. No separate OpenBot sign-in is shown.
 
 Suggested UI copy:
 
@@ -39,36 +27,64 @@ Suggested UI copy:
 >
 > After verification, these features will be available in your Agentry workspace. You will not need a separate OpenBot account.
 
+## Verified OpenBot authentication behaviour
+
+The pinned OpenBot project is openbot-hub/openbot, version 0.96.5, running its Linux self-hosted server mode.
+
+Its self-hosted server documentation says:
+- The openbot login command signs the server into an OpenBot account using an email one-time code.
+- A server can instead be enrolled using a one-time server claim.
+- The normal user claim endpoint is POST /v2/server-claims and requires an existing OpenBot user session.
+- The administrative claim endpoint is POST /v2/admin/server-claims; it requires the OpenBot account-service operator's SERVER_CLAIMS_ADMIN_TOKEN and may create an account for the supplied email.
+- A claim is single-use and short-lived; redemption gives the server a session belonging to that OpenBot account.
+
+The OpenBot platform OIDC documentation describes a platform operator configuring an identity provider for a self-managed OpenBot platform. It is not evidence that the current standalone self-hosted server's account service accepts an Agentry Firebase token. Do not treat these two authentication paths as interchangeable.
+
+## Required technical approach
+
+A narrow federation adapter is required at the OpenBot account/server-enrollment boundary. A standalone Agentry OIDC issuer alone is insufficient for the currently deployed self-hosted-server login flow.
+
+Target flow:
+
+1. Firebase authenticates the user normally.
+2. The user completes a recent-authentication step-up through the same Firebase provider.
+3. Agentry backend validates the Firebase ID token, account status, email verification and recent authentication timestamp.
+4. Agentry issues a short-lived, single-use, audience-restricted signed assertion with the immutable Firebase UID as subject. It must not trust a UID or email supplied separately by the browser.
+5. An Agentry-controlled OpenBot federation adapter validates the assertion and maps the Firebase UID to one OpenBot account identity. Email is profile data, not the identity key.
+6. The adapter provisions/retrieves that user's OpenBot account and creates a one-time server enrollment claim for that identity.
+7. The HF-hosted OpenBot server redeems the claim and becomes owned by that user's mapped identity.
+8. Agentry provisions the user's single managed agent named **DSH** and scopes the ACP/MCP integration to that user's resources.
+
+The adapter must use durable storage for identity mappings, claim state, replay prevention and revocation. It must not rely on process memory or a shared global OpenBot owner account.
+
 ## Tenancy and authorization
 
-- Every Agentry user maps to a distinct OpenBot identity using the immutable Firebase UID as the OIDC subject.
-- Email is profile information only; it is not an account-linking key or tenant identifier.
-- Each user's agents, conversations, tasks, workspaces, credentials, and MCP grants must be isolated by that identity.
-- The managed agent is named **DSH**. It uses DSH through ACP; DSH may call back into the user's explicitly granted OpenBot tools through MCP.
-- ACP direction: OpenBot → DSH. MCP direction: DSH → OpenBot. Agentry owns provisioning, identity mapping, policy, grants, revocation, and audit.
-- No shared administrator identity, global user agent, wildcard grant, or cross-user workspace is permitted.
-- Revoking advanced features or disabling an Agentry account must revoke the associated OpenBot sessions and integration grants.
+- Every Agentry user maps to a distinct OpenBot account identity using Firebase UID as the stable external subject.
+- Every user's agents, conversations, tasks, workspaces, credentials and MCP grants are isolated.
+- The managed agent is named **DSH**. It uses DSH through ACP; DSH may call back into that user's explicitly granted OpenBot tools through MCP.
+- ACP direction: OpenBot → DSH. MCP direction: DSH → OpenBot.
+- Agentry owns provisioning, identity mapping, policy, grants, revocation and audit.
+- No shared administrator identity, global user agent, wildcard grant or cross-user workspace.
+- Disabling advanced features or disabling an Agentry account revokes its OpenBot sessions and grants.
 
-## Implementation constraints
+## Implementation constraints and blockers
 
-1. Verify the exact OpenBot build deployed in the HF Space supports the documented platform OIDC provider and required server-side user/agent isolation. Do not assume current online documentation is implemented in the pinned AppImage.
-2. Implement the OIDC broker in a persistent, trusted Agentry backend. It must use a durable single-use authorization-code store and signing-key rotation; do not implement replay protection with process memory alone.
-3. Never trust client-supplied UID, email, roles, tenant IDs, or service grants. Derive identity and permissions from verified Firebase tokens and Agentry-owned records.
-4. Require recent Firebase authentication at feature activation. Preserve the original Firebase provider; do not ask users to register a second credential.
-5. Keep the OpenBot runtime disabled until its Electron sandbox/isolation issue on the current HF Space is resolved through a supported deployment mode. Do not deploy with the unsafe no-sandbox workaround.
-6. Keep DSH as Agentry's default primary agent. OpenBot remains optional and user-selectable.
+1. Do not call OpenBot's administrative server-claim endpoint without the account-service operator credential. Agentry does not currently possess that credential.
+2. Do not ask users to complete OpenBot's separate email-code login; that violates the single-Agentry-sign-in product decision.
+3. Implement the federation adapter in an Agentry-controlled account-service integration. This likely requires maintaining a compatible OpenBot account-service fork/extension or an upstream-supported external identity hook. Confirm the minimum server/account API contract before implementation.
+4. Keep the OpenBot runtime disabled until its Electron sandbox/isolation issue on the current HF Space is resolved through a supported deployment mode. Do not deploy with the unsafe no-sandbox workaround.
+5. Keep DSH as Agentry's default primary agent. OpenBot remains optional and user-selectable.
 
 ## Acceptance criteria
 
-- Google and email/password Agentry accounts can each activate the feature using their existing provider.
-- A user with an active Agentry session completes step-up verification without creating or signing into a separate OpenBot account.
-- OIDC issuer, discovery document, JWKS, authorization-code/PKCE, nonce, audience, expiry, and single-use-code checks pass automated tests.
-- Replayed, expired, wrong-client, wrong-redirect, wrong-state, wrong-nonce, and wrong-user flows are rejected.
-- Two independent Agentry users receive different OpenBot subjects and cannot read, mutate, or invoke each other's agents, conversations, tasks, files, credentials, or MCP resources.
+- Google and email/password Agentry accounts activate with their existing provider through recent-authentication step-up.
+- No separate OpenBot account registration or email-code sign-in is shown.
+- Federation assertions are signed, short-lived, single-use, audience-restricted and replay-protected with durable state.
+- Two independent Agentry users map to different OpenBot identities and cannot access each other's agents, conversations, tasks, files, credentials or MCP resources.
 - DSH ACP and reverse OpenBot MCP calls are verified under the correct user identity.
-- Disabling the feature and revoking the Agentry user removes access.
-- The complete flow is runtime-tested on the actual HF deployment before being described as available.
+- Feature disablement and Agentry account revocation remove access.
+- The complete flow is tested against the exact pinned OpenBot build and deployed account service before it is described as available.
 
-## Current status
+## Current implementation status
 
-This document records the final product and identity decision. It does not claim the OIDC broker, step-up UI, OpenBot federation, multi-user provisioning, bidirectional ACP/MCP, or production runtime are implemented. The existing DSH Firebase assertion bridge is for DSH access and is not by itself an OpenBot OIDC provider. The existing OpenBot integration remains disabled by default pending a supported runtime isolation solution.
+This document records the final product decision and the verified authentication boundary. The Firebase step-up UI, federation adapter, OpenBot account provisioning, user-specific server claims, bidirectional ACP/MCP runtime verification and production enablement are not yet implemented. The existing Firebase-to-DSH assertion bridge authenticates DSH access only; it does not authenticate an OpenBot account.
