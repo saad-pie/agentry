@@ -1,90 +1,79 @@
-# OpenBot Identity Integration — Final Decision
+# Persistent DSH Agent and Optional OpenBot Integration
 
-**Status:** Product decision final; technical federation adapter not yet implemented  
+**Status:** DSH-native persistent-agent activation implemented in GitLab; deployment and runtime verification pending  
 **Date:** 2026-12-26  
 **Applies to:** Every Agentry user
 
-## Product decision
+## Final identity decision
 
-Agentry is the sole user-facing identity authority. A person signs in to Agentry once. Enabling optional advanced-agent features requires a step-up verification through the user's existing Agentry authentication provider. It must not require a separate OpenBot account or a second email-code sign-in.
+Agentry is the sole user-facing identity authority. Users sign in through the existing Firebase provider. Enabling the persistent DSH agent requires one recent-authentication step-up through that same provider. No separate OpenBot account, OpenBot email-code login, or second identity authority is part of the Agentry user experience.
 
-OpenBot is an optional capability provider managed by Agentry, not a second identity system users should manage.
+DSH remains the default and primary agent. OpenBot is optional and must not be required for ordinary Agentry use.
 
-## User experience
+## Implemented DSH-native activation path
 
-1. The user signs in to Agentry through the existing Firebase Authentication provider (Google or email/password).
-2. The user selects **Enable advanced agent features**.
-3. Agentry requests recent-authentication verification using that same Firebase provider.
-4. Agentry verifies the fresh Firebase identity on the server.
-5. Agentry and the OpenBot integration provision the user's isolated DSH/OpenBot environment.
-6. The user returns to Agentry. No separate OpenBot sign-in is shown.
+1. The user signs in to Agentry with the existing Firebase Google or email/password provider.
+2. The user opens the account menu and chooses Verify and activate under Persistent DSH Agent.
+3. Agentry reauthenticates through the same provider.
+4. The Cloudflare Worker validates the Firebase ID token against Firebase Identity Toolkit, verifies account/email eligibility and requires auth_time within five minutes.
+5. The Worker issues a 30-second, single-use HS256 assertion with audience agentry-openbot-enrollment, purpose openbot:enroll, immutable Firebase UID subject, verified email and unique JTI.
+6. The DSH auth plugin validates the assertion signature, issuer, audience, expiry, purpose, email claim and replay state. It also requires the assertion UID to match the currently authenticated Agentry DSH browser session and checks the request Origin.
+7. DSH ensures the user's private workspace and stable welcome session exist, renames that session DSH — Personal Agent, and stores a durable per-UID enrollment record linking the agent ID to that workspace and session.
+8. The account menu can query the authenticated user's activation status.
 
-Suggested UI copy:
+The enrollment record is private, durable JSON under /data/.dsh/agentry/agent-enrollments.json; the assertion replay cache uses the existing private replay store. The agent ID is a stable UID-derived opaque identifier. It does not grant cross-user access.
 
-> **Enable advanced agent features**
->
-> Agentry already knows who you are. To activate persistent agents, proactive tasks, computer use, browser automation, and agent collaboration, please verify your identity once more using your existing Agentry sign-in method.
->
-> After verification, these features will be available in your Agentry workspace. You will not need a separate OpenBot account.
+## Current implementation commits
 
-## Verified OpenBot authentication behaviour
+### Agentry Site
 
-The pinned OpenBot project is openbot-hub/openbot, version 0.96.5, running its Linux self-hosted server mode.
+- 8e37c1d3612dd27962a2e100e60df18863e3b075 — Firebase step-up assertion endpoint.
+- 15cd606bb162ccf878bbeb4b18d43a848887c959 — same-provider step-up UI and client activation flow.
+- 27aaeebfeeece7aea72167dfca315383ec402b9a — wait for the DSH browser session before loading activation status.
 
-Its self-hosted server documentation says:
-- The openbot login command signs the server into an OpenBot account using an email one-time code.
-- A server can instead be enrolled using a one-time server claim.
-- The normal user claim endpoint is POST /v2/server-claims and requires an existing OpenBot user session.
-- The administrative claim endpoint is POST /v2/admin/server-claims; it requires the OpenBot account-service operator's SERVER_CLAIMS_ADMIN_TOKEN and may create an account for the supplied email.
-- A claim is single-use and short-lived; redemption gives the server a session belonging to that OpenBot account.
+### DSH
 
-The OpenBot platform OIDC documentation describes a platform operator configuring an identity provider for a self-managed OpenBot platform. It is not evidence that the current standalone self-hosted server's account service accepts an Agentry Firebase token. Do not treat these two authentication paths as interchangeable.
+- ac7b2fdf8413961a642bb348dca0d8f6b2116115 — assertion-verified per-user enrollment endpoint and durable registry.
+- 8703f6fc840b8e7b38c095622ae780719edfe63f — bind each enrollment to the user's owned workspace.
+- c6c0599964bbcd9dc4e8c47978929869b8c68368 — bind each DSH agent to its persistent session.
+- 4375be1210ab7cf2dcdea52c94ea9e97b30d877a — enforce exact allowed Origins.
+- 2dea031484857f29832e385de8dbf7122257717a — isolate workspace fixtures in route tests.
 
-## Required technical approach
+## Tenancy and access
 
-A narrow federation adapter is required at the OpenBot account/server-enrollment boundary. A standalone Agentry OIDC issuer alone is insufficient for the currently deployed self-hosted-server login flow.
+- Firebase UID is the immutable per-user identity key.
+- Each user's DSH workspace, sessions and agent enrollment remain separately owned by the existing DSH authorization layer.
+- Enrollment never accepts a UID or email supplied by the browser as identity; it derives identity from the signed assertion and compares it with the signed DSH session cookie.
+- Assertions are short-lived, one-use, audience-restricted and replay-protected.
+- The DSH agent record is linked to one stable user workspace and one persistent DSH session.
+- No shared global owner, wildcard grant or cross-user resource access is introduced.
 
-Target flow:
+## OpenBot remains an optional adapter
 
-1. Firebase authenticates the user normally.
-2. The user completes a recent-authentication step-up through the same Firebase provider.
-3. Agentry backend validates the Firebase ID token, account status, email verification and recent authentication timestamp.
-4. Agentry issues a short-lived, single-use, audience-restricted signed assertion with the immutable Firebase UID as subject. It must not trust a UID or email supplied separately by the browser.
-5. An Agentry-controlled OpenBot federation adapter validates the assertion and maps the Firebase UID to one OpenBot account identity. Email is profile data, not the identity key.
-6. The adapter provisions/retrieves that user's OpenBot account and creates a one-time server enrollment claim for that identity.
-7. The HF-hosted OpenBot server redeems the claim and becomes owned by that user's mapped identity.
-8. Agentry provisions the user's single managed agent named **DSH** and scopes the ACP/MCP integration to that user's resources.
+The existing ACP and reverse-MCP integration code remains in the DSH repository. DSH's native ACP server was previously tested with a successful DSH response. The reverse MCP grant and full bidirectional runtime have not been verified.
 
-The adapter must use durable storage for identity mappings, claim state, replay prevention and revocation. It must not rely on process memory or a shared global OpenBot owner account.
+OpenBot's pinned standalone self-hosted server uses a separate account/claim flow. Its admin claim API requires an operator credential not available to Agentry. Do not ask users to sign in separately or silently create a shared OpenBot owner account.
 
-## Tenancy and authorization
+The current Hugging Face Space blocks the unprivileged user namespaces required by Chromium's supported Electron sandbox. The installer no longer passes --no-sandbox; the startup path fails closed. Do not bypass this gate. OpenBot cannot be enabled on the current Space until a sandbox-capable host is available.
 
-- Every Agentry user maps to a distinct OpenBot account identity using Firebase UID as the stable external subject.
-- Every user's agents, conversations, tasks, workspaces, credentials and MCP grants are isolated.
-- The managed agent is named **DSH**. It uses DSH through ACP; DSH may call back into that user's explicitly granted OpenBot tools through MCP.
-- ACP direction: OpenBot → DSH. MCP direction: DSH → OpenBot.
-- Agentry owns provisioning, identity mapping, policy, grants, revocation and audit.
-- No shared administrator identity, global user agent, wildcard grant or cross-user workspace.
-- Disabling advanced features or disabling an Agentry account revokes its OpenBot sessions and grants.
+## Not yet delivered / limitations
 
-## Implementation constraints and blockers
+- The DSH agent enrollment and UI commits are in GitLab main, but the latest DSH commits have not been runtime-tested because the Agentry shell tool became unavailable during this implementation.
+- The Cloudflare Worker build succeeded for the earlier UI commit; the later status-effect commit has no recorded build status yet.
+- Firebase Hosting deployment of the latest site UI is not confirmed.
+- Hugging Face Space deployment of the latest DSH auth plugin is not confirmed.
+- No live user step-up, activation, restart-persistence or two-user isolation test has been completed.
+- The current UI supports Google popup reauthentication and email/password reauthentication. Mobile Google popup/redirect behaviour still needs a real-device test.
+- This activation creates a persistent DSH-backed workspace agent identity and stable session. It does not yet enable OpenBot-only proactive scheduling, remote desktop, team collaboration or full computer-use capabilities.
+- Deactivation and complete user-data deletion are not implemented by this change. Do not report account deletion as successful until DSH data removal is implemented and verified.
 
-1. Do not call OpenBot's administrative server-claim endpoint without the account-service operator credential. Agentry does not currently possess that credential.
-2. Do not ask users to complete OpenBot's separate email-code login; that violates the single-Agentry-sign-in product decision.
-3. Implement the federation adapter in an Agentry-controlled account-service integration. This likely requires maintaining a compatible OpenBot account-service fork/extension or an upstream-supported external identity hook. Confirm the minimum server/account API contract before implementation.
-4. Keep the OpenBot runtime disabled until its Electron sandbox/isolation issue on the current HF Space is resolved through a supported deployment mode. Do not deploy with the unsafe no-sandbox workaround.
-5. Keep DSH as Agentry's default primary agent. OpenBot remains optional and user-selectable.
+## Acceptance criteria for full completion
 
-## Acceptance criteria
-
-- Google and email/password Agentry accounts activate with their existing provider through recent-authentication step-up.
-- No separate OpenBot account registration or email-code sign-in is shown.
-- Federation assertions are signed, short-lived, single-use, audience-restricted and replay-protected with durable state.
-- Two independent Agentry users map to different OpenBot identities and cannot access each other's agents, conversations, tasks, files, credentials or MCP resources.
-- DSH ACP and reverse OpenBot MCP calls are verified under the correct user identity.
-- Feature disablement and Agentry account revocation remove access.
-- The complete flow is tested against the exact pinned OpenBot build and deployed account service before it is described as available.
-
-## Current implementation status
-
-This document records the final product decision and the verified authentication boundary. The Firebase step-up UI, federation adapter, OpenBot account provisioning, user-specific server claims, bidirectional ACP/MCP runtime verification and production enablement are not yet implemented. The existing Firebase-to-DSH assertion bridge authenticates DSH access only; it does not authenticate an OpenBot account.
+1. Build the Site and DSH from the exact latest GitLab main commits.
+2. Deploy the Site to Firebase Hosting and DSH to the Hugging Face Space using their configured integrations.
+3. Verify Google and email/password step-up using the same Agentry provider.
+4. Verify missing, stale, expired, malformed, replayed and wrong-user assertions are rejected.
+5. Verify activation creates exactly one persistent DSH agent per Firebase UID and survives Space restart.
+6. Verify two different Firebase UIDs receive different workspaces, sessions and agent IDs and cannot access each other's resources.
+7. Verify status is only visible to the authenticated owner.
+8. Keep OpenBot disabled until a supported sandbox and optional per-user integration are available.
